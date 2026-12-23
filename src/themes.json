@@ -1,0 +1,6 @@
+{
+  "defaultPreference": "system",
+  "fallback": "light",
+  "light": { "canvas": "#f7f6ef", "foreground": "#303638", "accent": "#ff5626" },
+  "dark": { "canvas": "#303638", "foreground": "#f7f6ef", "accent": "#ff5626" }
+}

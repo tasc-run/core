@@ -2,7 +2,7 @@
 
 # Tasc / Core
 
-Operating system, WebAssembly runtime, TSX compiler, UI and SDK for Tasc. Starts with a host-side cartridge inspector.
+Operating system, WebAssembly runtime, TSX compiler, UI and SDK for Tasc. Start with the host-side cartridge inspector and UI preview.
 
 [Documentation](docs/index.md) · [Roadmap](https://github.com/orgs/tasc-run/projects/1) · [Discussions](https://github.com/tasc-run/.github/discussions) · [Contributing](https://github.com/tasc-run/.github/blob/main/CONTRIBUTING.md)
 
@@ -10,7 +10,7 @@ Operating system, WebAssembly runtime, TSX compiler, UI and SDK for Tasc. Starts
 
 **Early development — establishing the foundations.**
 
-The experimental host inspector checks cartridge manifests. The OS, compiler, runtime, UI and SDK are planned. Device support requires hardware validation.
+The experimental host tools validate cartridge manifests and render an SVG application list with System, Light and Dark preferences. The OS, compiler, runtime, compiled UI framework and SDK are planned. Device support requires hardware validation.
 
 ## Development
 
@@ -19,6 +19,7 @@ Use Node.js 22 or later. Clone [Registry](https://github.com/tasc-run/registry) 
 ```sh
 node --test
 node src/inspect.mjs ../registry/cartridges/field-notes.json
+node src/preview.mjs ../registry/cartridges/field-notes.json system dark > preview.svg
 ```
 
 See the [development guide](docs/index.md) for examples and limitations.

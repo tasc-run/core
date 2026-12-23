@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="520" height="228" viewBox="0 0 520 228" role="img" aria-labelledby="title description">
+  <title id="title">field-notes cartridge in dark mode</title>
+  <desc id="description">Applications in order: notes, clock.</desc>
+  <rect width="520" height="228" fill="#303638"/>
+  <rect x="28" y="27" width="10" height="10" fill="#ff5626" aria-hidden="true"/>
+  <g fill="#f7f6ef" font-family="monospace">
+    <text x="48" y="37" font-size="14" letter-spacing="1">CARTRIDGE</text>
+    <text x="492" y="37" font-size="14" text-anchor="end">DARK</text>
+    <text x="28" y="80" font-size="22" font-weight="bold">field-notes</text>
+    <path d="M28 104H492" stroke="#f7f6ef"/>
+    <text x="28" y="136" font-size="15">01</text>
+    <text x="80" y="137" font-size="19">notes</text>
+    <path d="M28 156H492" stroke="#f7f6ef"/>
+    <text x="28" y="188" font-size="15">02</text>
+    <text x="80" y="189" font-size="19">clock</text>
+  </g>
+</svg>

@@ -17,6 +17,30 @@ node src/inspect.mjs ../registry/cartridges/field-notes.json
 
 The second command prints `field-notes: notes, clock`. A malformed file or validation failure returns a nonzero exit code. This tool reads the entire file into memory. Use small local test files only.
 
+## Preview the cartridge UI
+
+The experimental host renderer turns a valid manifest into an ordered SVG list. These previews use the same Field Notes data.
+
+| Light | Dark |
+| --- | --- |
+| ![Field Notes in light mode, with notes followed by clock](field-notes-light.svg) | ![Field Notes in dark mode, with notes followed by clock](field-notes-dark.svg) |
+
+Run these commands from Core. The first two reproduce the checked-in examples. The last simulates a host reporting a dark appearance.
+
+```sh
+node src/preview.mjs ../registry/cartridges/field-notes.json light > light.svg
+node src/preview.mjs ../registry/cartridges/field-notes.json dark > dark.svg
+node src/preview.mjs ../registry/cartridges/field-notes.json system dark > system.svg
+```
+
+[Theme tokens](../src/themes.json) define the canvas, foreground and decorative accent. [resolveTheme(preference, system)](../src/theme.mjs) returns the selected mode and colors. An embedding host supplies its current appearance and can render again when it changes.
+
+- **System** (`system`, the default) follows the supplied appearance. Missing or unrecognized host information falls back to Light.
+- **Light** (`light`) and **Dark** (`dark`) override the supplied appearance. Unknown preferences are rejected.
+- The CLI accepts `light` or `dark` as its optional final argument. It does not read OS settings or persist a preference.
+
+The [view](../src/cartridge-view.mjs) uses a single foreground for text and dividers. Orange marks the header decoratively. The mode has a text label. Tests compare the SVG output to both examples and check the foreground against its canvas at the 4.5:1 AA threshold for normal text. Actual fonts depend on the viewer.
+
 ## Device work
 
-Firmware, native services, WebAssembly execution, the TSX compiler, UI and SDK are planned. Before claiming support for the LILYGO T-Deck Pro, record the board revision and toolchain, verify boot, display and keyboard on the device, and measure memory and power use. Passing the host tests does not establish hardware support.
+Firmware, native services, WebAssembly execution, the TSX compiler, compiled UI framework and SDK are planned. The SVG example runs only on the host. Before claiming support for the LILYGO T-Deck Pro, record the board revision and toolchain, verify boot, display and keyboard on the device, and measure memory and power use. Passing the host tests does not establish hardware support.
