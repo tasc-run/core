@@ -1,3 +1,5 @@
+<img align="right" width="76" height="76" alt="" src="https://raw.githubusercontent.com/tasc-run/workspace/main/design-system/identity/core.svg">
+
 # Tasc / Core
 
 Operating system, WebAssembly runtime, TSX compiler, UI and SDK for Tasc. Starts with a host-side cartridge inspector.
