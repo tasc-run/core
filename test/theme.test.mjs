@@ -1,3 +1,4 @@
+import metrics from '../src/ui/components.json' with { type: 'json' };
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -34,6 +35,9 @@ for (const mode of ['light', 'dark']) {
     assert.ok((high + 0.05) / (low + 0.05) >= 4.5);
     const svg = renderCartridge(manifest, mode);
     assert.equal(svg, readFileSync(new URL('../docs/field-notes-' + mode + '.svg', import.meta.url), 'utf8'));
+    assert.doesNotMatch(svg, /[ \t]+$/m);
+    assert.ok(svg.includes('font-family="' + metrics.font + '"'));
+    assert.match(svg, /font-family="monospace"[^>]*>CARTRIDGE</);
     assert.equal(svg.split(accent).length, 2);
     assert.ok(svg.includes('fill="' + accent + '" aria-hidden="true"'));
     assert.ok(svg.indexOf('>notes<') < svg.indexOf('>clock<'));

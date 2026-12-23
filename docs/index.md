@@ -39,7 +39,22 @@ node src/preview.mjs ../registry/cartridges/field-notes.json system dark > syste
 - **Light** (`light`) and **Dark** (`dark`) override the supplied appearance. Unknown preferences are rejected.
 - The CLI accepts `light` or `dark` as its optional final argument. It does not read OS settings or persist a preference.
 
-The [view](../src/cartridge-view.mjs) uses a single foreground for text and dividers. Orange marks the header decoratively. The mode has a text label. Tests compare the SVG output to both examples and check the foreground against its canvas at the 4.5:1 AA threshold for normal text. Actual fonts depend on the viewer.
+The [view](../src/cartridge-view.mjs) uses the shared sans-serif font for IDs and a monospace status label. Rows use muted numbering and theme-specific dividers. Orange marks the header decoratively. The mode has a text label. Tests compare the SVG output to both examples and check the foreground against its canvas at the 4.5:1 AA threshold for normal text. Actual fonts depend on the viewer.
+
+## Shared controls
+
+| Light | Dark |
+| --- | --- |
+| ![Light theme with focused System selector, action button and selected Core row](components-light.svg) | ![Dark theme with focused System selector, action button and selected Core row](components-dark.svg) |
+
+The [component metrics](../src/ui/components.json) and theme colors drive a [320-pixel host preview](../src/ui/components.mjs). Both examples show System with a supplied host appearance. The outline shows keyboard focus and the check identifies the selected row. The cartridge list shares the 64-pixel rows and status marker.
+
+```sh
+node src/ui/sheet.mjs light > docs/components-light.svg
+node src/ui/sheet.mjs dark > docs/components-dark.svg
+```
+
+These standalone SVGs can be copied into a static site. They illustrate states without handling input. The host supplies fonts. Device typography, focus navigation, rendering and physical dimensions still require implementation and validation.
 
 ## Device work
 

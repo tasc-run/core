@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="344" viewBox="0 0 320 344" role="img" aria-labelledby="title description">
+  <title id="title">Tasc controls in dark mode</title>
+  <desc id="description">Early development. Theme set to System. Try the experiment. Core and Specs. Theme selector focused. Core selected</desc>
+  <rect width="320" height="344" fill="#303638"/>
+  <g fill="#f7f6ef" font-family="Helvetica Neue, Helvetica, Arial, sans-serif">
+    <rect x="24" y="24" width="10" height="10" fill="#ff5626" aria-hidden="true"/>
+    <text x="44" y="29" dominant-baseline="central" font-family="monospace" font-size="13" letter-spacing=".055em">EARLY DEVELOPMENT</text>
+    <g font-size="16" font-weight="400" dominant-baseline="central">
+      <text x="24" y="82">Theme</text>
+      <rect x="180" y="56" width="120" height="52" rx="7" fill="none" stroke="#ff805a" stroke-width="2"/>
+      <rect x="184.5" y="60.5" width="111" height="43" rx="2.5" fill="none" stroke="#f7f6ef" stroke-width="1"/>
+      <text x="198" y="82">System</text>
+      <path d="M272 79.5l5 5 5 -5" stroke="#f7f6ef" stroke-width="2" fill="none"/>
+    </g>
+    <rect x="24" y="128" width="212" height="44" rx="3" fill="#f7f6ef"/>
+    <g fill="#303638" font-weight="500" dominant-baseline="central">
+      <text x="38" y="150" font-size="16">Try the experiment</text>
+      <text x="212" y="150" text-anchor="middle" font-size="20">→</text>
+    </g>
+    <g font-size="18" dominant-baseline="central">
+      <path d="M24 196h272" stroke="#5e6566" stroke-width="1"/>
+      <text x="24" y="228" fill="#f7f6ef" font-size="16">✓</text>
+      <text x="56" y="228" font-weight="500">Core</text>
+      <text x="296" y="228" text-anchor="end">↗</text>
+    </g>
+    <g font-size="18" dominant-baseline="central">
+      <path d="M24 260h272" stroke="#5e6566" stroke-width="1"/>
+      <text x="24" y="292" font-weight="400">Specs</text>
+      <text x="296" y="292" text-anchor="end">↗</text>
+    </g>
+  </g>
+</svg>

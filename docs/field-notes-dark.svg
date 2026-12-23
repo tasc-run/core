@@ -1,17 +1,21 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="520" height="228" viewBox="0 0 520 228" role="img" aria-labelledby="title description">
+<svg xmlns="http://www.w3.org/2000/svg" width="520" height="252" viewBox="0 0 520 252" role="img" aria-labelledby="title description">
   <title id="title">field-notes cartridge in dark mode</title>
   <desc id="description">Applications in order: notes, clock.</desc>
-  <rect width="520" height="228" fill="#303638"/>
-  <rect x="28" y="27" width="10" height="10" fill="#ff5626" aria-hidden="true"/>
-  <g fill="#f7f6ef" font-family="monospace">
-    <text x="48" y="37" font-size="14" letter-spacing="1">CARTRIDGE</text>
+  <rect width="520" height="252" fill="#303638"/>
+  <g fill="#f7f6ef" font-family="Helvetica Neue, Helvetica, Arial, sans-serif">
+    <rect x="28" y="27" width="10" height="10" fill="#ff5626" aria-hidden="true"/>
+    <text x="48" y="32" dominant-baseline="central" font-family="monospace" font-size="13" letter-spacing=".055em">CARTRIDGE</text>
     <text x="492" y="37" font-size="14" text-anchor="end">DARK</text>
     <text x="28" y="80" font-size="22" font-weight="bold">field-notes</text>
-    <path d="M28 104H492" stroke="#f7f6ef"/>
-    <text x="28" y="136" font-size="15">01</text>
-    <text x="80" y="137" font-size="19">notes</text>
-    <path d="M28 156H492" stroke="#f7f6ef"/>
-    <text x="28" y="188" font-size="15">02</text>
-    <text x="80" y="189" font-size="19">clock</text>
+    <g font-size="18" dominant-baseline="central">
+      <path d="M28 104h464" stroke="#5e6566" stroke-width="1"/>
+      <text x="28" y="136" fill="#c0c5bf" font-size="16">01</text>
+      <text x="60" y="136" font-weight="400">notes</text>
+    </g>
+    <g font-size="18" dominant-baseline="central">
+      <path d="M28 168h464" stroke="#5e6566" stroke-width="1"/>
+      <text x="28" y="200" fill="#c0c5bf" font-size="16">02</text>
+      <text x="60" y="200" font-weight="400">clock</text>
+    </g>
   </g>
 </svg>

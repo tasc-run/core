@@ -1,0 +1,13 @@
+{
+  "font": "Helvetica Neue, Helvetica, Arial, sans-serif",
+  "control": { "height": 44, "radius": 3, "inset": 14, "size": 16, "stroke": 1 },
+  "select": { "width": 112, "arrowInset": 14, "arrowWidth": 10, "arrowHeight": 5, "arrowStroke": 2 },
+  "button": { "width": 212, "gap": 18, "arrowSize": 20 },
+  "row": { "height": 64, "size": 18, "gap": 14 },
+  "status": { "size": 13, "marker": 10, "gap": 10 },
+  "focus": { "width": 2, "offset": 3 },
+  "states": {
+    "light": { "muted": "#4a504e", "line": "#c4c5bd", "focus": "#a72a00" },
+    "dark": { "muted": "#c0c5bf", "line": "#5e6566", "focus": "#ff805a" }
+  }
+}

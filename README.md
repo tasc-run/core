@@ -10,7 +10,7 @@ Operating system, WebAssembly runtime, TSX compiler, UI and SDK for Tasc. Start 
 
 **Early development — establishing the foundations.**
 
-The experimental host tools validate cartridge manifests and render an SVG application list with System, Light and Dark preferences. The OS, compiler, runtime, compiled UI framework and SDK are planned. Device support requires hardware validation.
+The experimental host tools validate cartridge manifests and render an SVG application list with System, Light and Dark preferences. The [shared control previews](docs/index.md#shared-controls) illustrate focus and selection on the host. The OS, compiler, runtime, compiled UI framework and SDK are planned. Device support requires hardware validation.
 
 ## Development
 
