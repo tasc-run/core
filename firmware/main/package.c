@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "package.h"
+#include "../drivers/device.h"
 
 #include <string.h>
 
@@ -14,22 +15,30 @@ bool package_open(Package *out, const uint8_t *data, size_t size,
 {
     if (!out || !data || !trusted_id || !pin ||
         size < PACKAGE_HEADER + 8 + PACKAGE_DIGEST ||
-        size > PACKAGE_HEADER + 65536 + PACKAGE_DIGEST) return false;
+        size > PACKAGE_V1_HEADER + 65536 + PACKAGE_DIGEST) return false;
+    const uint8_t format = data[4];
+    const size_t header = format == 1 ? PACKAGE_V1_HEADER : PACKAGE_HEADER;
     const uint8_t permissions = data[6], id_size = data[7];
     const uint32_t length = little32(data + 8), revision = little32(data + 12);
-    if (memcmp(data, "TASC", 4) || data[4] != 0 || data[5] != 1 ||
+    if (memcmp(data, "TASC", 4) || format > 1 || data[5] != 1 ||
         (permissions != NOTES_READ && permissions != NOTES_ALL) ||
-        length != size - PACKAGE_HEADER - PACKAGE_DIGEST || !revision ||
+        length < 8 || length > 65536 || size != header + length + PACKAGE_DIGEST || !revision ||
         !id_size || id_size > 32 || id_size != strlen(trusted_id) ||
         memcmp(data + 16, trusted_id, id_size)) return false;
     for (size_t i = 16 + id_size; i < PACKAGE_HEADER; ++i) {
         if (data[i]) return false;
     }
-    const uint8_t *module = data + PACKAGE_HEADER;
+    const uint32_t minimum = FEATURE_DISPLAY | FEATURE_STORAGE;
+    const uint32_t required = format ? little32(data + 48) : minimum;
+    const uint32_t optional = format ? little32(data + 52) : 0;
+    if ((required & minimum) != minimum || (required & optional) ||
+        ((required | optional) & ~FEATURE_ALL)) return false;
+    const uint8_t *module = data + header;
     if (memcmp(module, "\0asm\1\0\0\0", 8) ||
         memcmp(module + length, pin, PACKAGE_DIGEST) ||
         !package_matches(data, size - PACKAGE_DIGEST, pin)) return false;
-    *out = (Package){module, length, revision, permissions};
+    *out = (Package){.module = module, .size = length, .revision = revision,
+                     .required = required, .optional = optional, .requested = permissions, .format = format};
     return true;
 }
 

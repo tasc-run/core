@@ -2,7 +2,7 @@
 #pragma once
 #include "notes_vm.h"
 
-enum { APP_COUNT = 8, BANK_SIZE = 0x11000, APP_BYTES = PACKAGE_HEADER + 65536 + PACKAGE_DIGEST };
+enum { APP_COUNT = 8, BANK_SIZE = 0x11000, APP_BYTES = PACKAGE_V1_HEADER + 65536 + PACKAGE_DIGEST };
 
 // One atomic NVS record selects one of two banks per slot. Bank 0 is an
 // explicit uninstall. Missing records alone can select a factory package.

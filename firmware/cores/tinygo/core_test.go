@@ -9,6 +9,19 @@ import (
 	"unsafe"
 )
 
+func TestCapabilityMasks(t *testing.T) {
+	const all = ^uint32(0)
+	const high = 1 << 31
+	if coreEnabled(0, all, all) != 0 || coreEnabled(all, 0, all) != 0 || coreEnabled(all, all, 0) != 0 {
+		t.Fatal("enabled a capability without support, readiness or permission")
+	}
+	enabled := coreEnabled(high|7, high|11, high|13)
+	if enabled != high|1 || coreMissing(enabled, 0) != 0 ||
+		coreMissing(enabled, high|3) != 2 || coreMissing(1, high|1) != high {
+		t.Fatal("incorrect capability mask")
+	}
+}
+
 type fixture struct {
 	state coreState
 	draft [limit + 1]byte

@@ -58,6 +58,8 @@ These standalone SVGs can be copied into a static site. They illustrate states w
 
 ## Browser and device
 
+The [driver](../firmware/drivers/) describes the board. Rust and TinyGo combine its capabilities with runtime readiness and policy. Open **Device & display** to check availability. A [package](../firmware/apps/) can require a feature or query an optional one during execution. App permissions remain separate.
+
 Home, Status, About, Notes and Settings use native Tasc UI. The menu, field values, actions, headers and status lines share one system text setting. [The renderer](../firmware/main/ui.c) draws a 240 × 320 one-bit frame on both firmware targets and as a separate freestanding WebAssembly module in the browser. TypeScript maps pointer coordinates and UTF-16 selections to the same [layout](../simulator/caret.ts) and UTF-8 boundaries. See [Tasc Terminal](../firmware/fonts/) for type sizes and calibration.
 
 The [Core simulator](https://sim.tasc.run/core/) runs the [Rust and TinyGo sources compiled to WebAssembly](../simulator/wasm/). On either engine, open **Home → Settings** to change text size and theme. Open Status to check the Core identity. Save a note, switch engines, then reopen Notes. Browser storage and the QEMU flash are separate.

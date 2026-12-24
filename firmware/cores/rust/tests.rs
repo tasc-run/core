@@ -1,6 +1,20 @@
 // SPDX-License-Identifier: MPL-2.0
 use super::*;
 
+#[test]
+fn capability_masks() {
+    let all = u32::MAX;
+    let high = 1 << 31;
+    assert_eq!(tasc_enabled(0, all, all), 0);
+    assert_eq!(tasc_enabled(all, 0, all), 0);
+    assert_eq!(tasc_enabled(all, all, 0), 0);
+    let enabled = tasc_enabled(high | 7, high | 11, high | 13);
+    assert_eq!(enabled, high | 1);
+    assert_eq!(tasc_missing(enabled, 0), 0);
+    assert_eq!(tasc_missing(enabled, high | 3), 2);
+    assert_eq!(tasc_missing(1, high | 1), high);
+}
+
 struct Device {
     state: CoreState,
     draft: Note,

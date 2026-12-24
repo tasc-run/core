@@ -290,7 +290,7 @@ void ui_system(Page page, unsigned selection, unsigned size, unsigned identity,
         toolbar(layout, "About", true);
         field(layout, 0, "System", "Tasc");
         field(layout, 1, target ? "Firmware" : "Runtime", target ? detail : "WebAssembly");
-        field(layout, 2, "Target", target ? target : "Browser");
+        field(layout, 2, "Model", BOARD_MODEL);
         break;
     default:
         return;

@@ -49,6 +49,16 @@ const (
 //export tasc_identity
 func coreIdentity() uint32 { return 2 }
 
+//export tasc_enabled
+func coreEnabled(supported, ready, allowed uint32) uint32 {
+	return supported & ready & allowed
+}
+
+//export tasc_missing
+func coreMissing(enabled, required uint32) uint32 {
+	return required &^ enabled
+}
+
 // The platform owns non-overlapping state, input and 513-byte draft buffers.
 // Only a successful readback replaces the committed note.
 //

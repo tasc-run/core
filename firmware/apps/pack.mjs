@@ -10,19 +10,20 @@ function read(path, limit) {
   return readFileSync(path);
 }
 
-function json(path, count) {
+function json(path) {
   const text = new TextDecoder('utf-8', { fatal: true }).decode(read(path, 4096));
   const value = JSON.parse(text);
   // Both JSON inputs are flat. Reject shadowed keys even when JSON.parse
   // would keep only the last occurrence, including escaped key spellings.
-  if (text.match(/"(?:[^"\\]|\\.)*"\s*:/g)?.length !== count || Object.keys(value).length !== count) {
+  if (!value || typeof value !== 'object' || Array.isArray(value) ||
+      text.match(/"(?:[^"\\]|\\.)*"\s*:/g)?.length !== Object.keys(value).length) {
     throw new Error('Invalid or duplicate JSON keys');
   }
   return value;
 }
 
 function pack(manifest, wasm) {
-  return createPackage(json(manifest, 5), read(wasm, maxModuleBytes));
+  return createPackage(json(manifest), read(wasm, maxModuleBytes));
 }
 
 function update(path, bytes) {
@@ -33,7 +34,8 @@ function update(path, bytes) {
 }
 
 function bundle(directory, examples = false) {
-  const trusted = json(join(import.meta.dirname, 'trusted.json'), 2);
+  const trusted = json(join(import.meta.dirname, 'trusted.json'));
+  if (Object.keys(trusted).length !== 2) throw new Error('Expected two trusted packages');
   const files = new Map();
   let header = '#pragma once\n';
   for (const app of ['rust', 'go']) {

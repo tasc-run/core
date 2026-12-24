@@ -4,17 +4,20 @@
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 body{max-width:1040px;margin:0 auto;padding:0 clamp(20px,5vw,56px);font:17px/1.45 "Helvetica Neue",Helvetica,Arial,sans-serif;background:var(--bg);color:var(--fg)}
-header,footer,.keys,figcaption{display:flex;align-items:center;gap:12px}
+header,footer,.keys,.screen-spec{display:flex;align-items:center;gap:12px}
 header{border-bottom:1px solid var(--fg);padding:22px 0;gap:22px}
 header strong{display:block;width:77px;aspect-ratio:278 / 102;background:currentColor;mask:url(/wordmark.svg) center / contain no-repeat}
-small,figcaption,#state,summary{font:12px/1.5 ui-monospace,monospace;text-transform:uppercase;letter-spacing:.04em}
-small,figcaption span{margin-left:auto}
+small,.screen-spec,#state,summary{font:12px/1.5 ui-monospace,monospace;text-transform:uppercase;letter-spacing:.04em}
+small,.screen-spec span{margin-left:auto}
 main{display:grid;grid-template-columns: minmax(240px,360px) minmax(320px,1fr);align-items:center;gap:clamp(36px,8vw,108px);padding:clamp(36px,8vh,96px) 0}
 figure{margin:0}
 @media(min-width:721px) and (min-height:560px){figure{position:sticky;top:24px;align-self:start}}
 canvas{display:block;width:100%;image-rendering:pixelated;background:var(--bg);outline:1px solid var(--fg);outline-offset:-1px;touch-action:manipulation}
 canvas.interactive{cursor:pointer}
 figcaption{margin-top:12px}
+#device-profile{font-size:14px;border-top:1px solid var(--line);margin-top:12px;padding-top:12px;overflow-wrap:anywhere}
+#device-profile p{margin:6px 0 0}
+#device-profile b,#package-preview b{margin-right:4px}
 #state{display:flex;align-items:center;gap:8px;margin:0}
 #state:before{content:"";height:9px;width:9px;background:#ff5626}
 .cores{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:18px 0 8px}
@@ -75,4 +78,4 @@ dialog p{margin:14px 0;font-size:15px}
   #installed li{padding:9px 0}
   #manager .core-hint{margin-bottom:0}
 }
-@media(max-width:720px){header{gap:12px;font-size:15px;padding:14px 0}main{display:flex;flex-direction:column;gap:28px;padding:26px 0}section{max-width:410px;width:100%}figure{width:min(65vw,260px)}small{font-size:10px;text-align:right}strong{width:60px}button{font-size:15px;padding:0 9px}figcaption{font-size:10px}}
+@media(max-width:720px){header{gap:12px;font-size:15px;padding:14px 0}main{display:flex;flex-direction:column;gap:28px;padding:26px 0}section{max-width:410px;width:100%}figure{width:min(65vw,260px)}small{font-size:10px;text-align:right}header strong{width:60px}button{font-size:15px;padding:0 9px}.screen-spec{font-size:10px}}

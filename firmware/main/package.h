@@ -6,13 +6,14 @@
 
 enum {
     NOTES_READ = 1, NOTES_WRITE = 2, NOTES_ALL = NOTES_READ | NOTES_WRITE,
-    PACKAGE_HEADER = 48, PACKAGE_DIGEST = 32
+    PACKAGE_HEADER = 48, PACKAGE_V1_HEADER = 56, PACKAGE_DIGEST = 32
 };
 
 typedef struct {
     const uint8_t *module;
     uint32_t size, revision;
-    uint8_t requested;
+    uint32_t required, optional;
+    uint8_t requested, format;
 } Package;
 
 // Supplied by the platform. Verify the header and payload against the reviewed pin.

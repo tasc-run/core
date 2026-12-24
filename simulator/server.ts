@@ -4,9 +4,10 @@ import { stripTypeScriptTypes } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { resolveTheme, type Mode } from '../src/theme.ts';
 import metrics from '../src/ui/components.json' with { type: 'json' };
+import { board } from '../firmware/drivers/device.ts';
 
 // Serve only the prototype and its public assets, even when Core is mounted in full.
-const files = ['index.html', 'style.css', 'cartridge.css', 'app.ts', 'model.ts', 'keyboard.ts', 'wordmark.svg', 'symbol.svg',
+const files = ['index.html', 'style.css', 'cartridge.css', 'app.ts', 'model.ts', 'keyboard.ts', 'wordmark.svg', 'symbol.svg', 'profile.ts',
   'core/index.html', 'core/screen.ts', 'core/display.ts', 'core/scale.ts', 'caret.ts', 'wasm/ui.ts', 'wasm/ui.wasm', 'wasm/driver.ts', 'wasm/rust.wasm', 'wasm/tinygo.wasm'];
 
 function palette(mode: Mode) {
@@ -32,13 +33,25 @@ function tokens() {
 // Export the same allowlist for the public snapshot and the loopback server.
 export function simulatorAssets() {
   const assets = new Map<string, [string, string | Buffer]>([['/tokens.css', ['text/css', tokens()]]]);
+  // Serve only the selected driver description, never the firmware tree.
+  const driver = readFileSync(new URL('../firmware/drivers/device.ts', import.meta.url), 'utf8');
+  assets.set('/device.ts', ['text/javascript', stripTypeScriptTypes(driver)]);
   assets.set('/TascTerminal-Regular.ttf', ['font/ttf', readFileSync(new URL('./TascTerminal-Regular.ttf', import.meta.url))]);
   for (const file of files) {
     const route = '/' + file.replace(/index\.html$/, '');
     const source = readFileSync(new URL(file, import.meta.url));
     if (file.endsWith('.wasm')) assets.set(route, ['application/wasm', source]);
-    else if (file.endsWith('.ts')) assets.set(route, ['text/javascript', stripTypeScriptTypes(source.toString())]);
-    else assets.set(route, [file.endsWith('.html') ? 'text/html' : file.endsWith('.css') ? 'text/css' : 'image/svg+xml', source.toString()]);
+    else if (file.endsWith('.ts')) assets.set(route, ['text/javascript',
+      stripTypeScriptTypes(source.toString()).replace("'../firmware/drivers/device.ts'", "'./device.ts'")]);
+    else if (file.endsWith('.html')) {
+      const { diagonal, width, height, pitch } = board.display;
+      const panel = diagonal + '″ e-paper · ' + width + ' × ' + height + ' pixels';
+      assets.set(route, ['text/html', source.toString().replaceAll('{{model}}', board.model)
+        .replace('{{panel}}', panel).replace('{{pitch}}', String(pitch))
+        .replace('{{width}}', (width * pitch).toFixed(2)).replace('{{height}}', (height * pitch).toFixed(2))
+        .replace('{{ppi}}', String(Math.round(25.4 / pitch)))]);
+    }
+    else assets.set(route, [file.endsWith('.css') ? 'text/css' : 'image/svg+xml', source.toString()]);
   }
   return assets;
 }

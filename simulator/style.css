@@ -10,7 +10,12 @@ select { appearance: none; width: 112px; padding-right: 32px; background: var(--
 .select { position: relative; display: inline-flex }
 .select::after { content: ''; pointer-events: none; position: absolute; width: 7px; height: 7px; border: solid var(--ink); border-width: 0 2px 2px 0; transform: rotate(45deg); right: var(--chevron); top: calc(50% - 6px) }
 header, .brand, .picker, .bar, dl div, .actions { display: flex; align-items: center; justify-content: space-between; gap: 12px }
-header { padding: 21px 0; border-bottom: 1px solid }
+header { padding: 21px 0; border-bottom: 1px solid; flex-wrap:wrap }
+.device-model { font: 14px/1.3 var(--face); letter-spacing:-.02em; font-weight:500 }
+.device-model::before { content:''; display:inline-block; width:7px; height:7px; margin-right:8px; background:var(--accent); vertical-align:2px }
+.device-features { padding:12px 0 0; border-top:1px solid var(--line); margin:14px 0 6px }
+.device-features dt { font-weight:600 }
+.device-features dd { margin:2px 0 10px; line-height:1.45 }
 .brand { font-weight: 500; font-size: 17px; letter-spacing: -.025em }
 .wordmark { display: block; width: 77px; aspect-ratio: 278 / 102; background: currentColor; mask: url(/wordmark.svg) center / contain no-repeat }
 .brand .wordmark { margin-right: 6px; color:inherit }
@@ -157,6 +162,7 @@ h1 { margin:7cqw 0 6cqw; font-size:12cqw; outline:0 }
   header { padding: 15px 0 }
   .brand { gap: 6px; font-size: 15px }
   .brand .wordmark { width: 60px }
+  .device-model { font-size:13px }
 }
 
 @font-face {

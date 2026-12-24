@@ -1,5 +1,5 @@
 idf_component_register(SRCS "main.c" "shell.c" "screen.c" "ui.c" "notes_vm.c" "package.c"
-                            "app_manager.c" "app_store.c"
+                            "app_manager.c" "app_store.c" "capabilities.c"
                        INCLUDE_DIRS "."
                        PRIV_REQUIRES esp_driver_uart nvs_flash esp_app_format esp_system mbedtls esp_partition)
 
@@ -20,7 +20,8 @@ target_link_libraries(${COMPONENT_LIB} PRIVATE m3)
 
 set(apps "${CMAKE_CURRENT_LIST_DIR}/../apps")
 set(packages "${CMAKE_BINARY_DIR}/apps")
-set(pkg_inputs "${apps}/pack.mjs" "${apps}/package.ts" "${apps}/trusted.json")
+set(pkg_inputs "${apps}/pack.mjs" "${apps}/package.ts" "${apps}/trusted.json"
+    "${apps}/../drivers/device.ts" "${apps}/../drivers/device.h" "${apps}/../drivers/build.ts")
 file(READ "${apps}/sha256.json" digests)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${apps}/sha256.json")
 foreach(app rust go)
@@ -34,6 +35,7 @@ foreach(app rust go)
     list(APPEND pkg_inputs "${binary}" "${apps}/${app}.json")
 endforeach()
 add_custom_command(OUTPUT "${packages}/rust.tasc" "${packages}/go.tasc" "${packages}/trusted.h"
+    COMMAND node "${apps}/../drivers/build.ts"
     COMMAND node "${apps}/pack.mjs" bundle "${packages}"
     DEPENDS ${pkg_inputs}
     COMMENT "Packing approved Tasc apps"

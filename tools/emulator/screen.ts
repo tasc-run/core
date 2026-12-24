@@ -3,8 +3,15 @@ import { caretAt, homeRows, layoutFor, settingsRows } from '../../simulator/care
 
 type Core = 'rust' | 'tinygo';
 type App = { id: string; revision: number; requested: string[] };
-type Inspection = App & { digest: string; bytes: number };
-type Device = { core: Core; package: App | null; apps: (App & { active: boolean; bundled: boolean })[]; access: 'read' | 'write' };
+type Features = { requires: string[]; optional: string[] };
+type Inspection = App & Features & { digest: string; bytes: number };
+type Device = {
+  core: Core;
+  device: { model: string; id: string; supported: string[]; enabled: string[] };
+  package: App | null;
+  apps: (App & Features & { active: boolean; bundled: boolean })[];
+  access: 'read' | 'write';
+};
 type Display = { size: number; theme: 'system' | 'light' | 'dark'; saved: boolean };
 type Frame = Device & { display: Display; pixels: string; boot: string[]; output: string[]; revision: string; note?: string };
 const shortcutNames = new Map([['notes-rust', 'Rust'], ['notes-go', 'Go']]);
@@ -152,35 +159,57 @@ function clearPreview() {
   preview.querySelector('details')!.open = false;
 }
 
-function renderApps(device: Device) {
-  const pkg = device.package;
+const featureNames: Record<string, string> = { wifi: 'Wi-Fi', bluetooth: 'Bluetooth', gnss: 'GNSS', lora: 'LoRa', imu: 'IMU' };
+function featureName(name: string) {
+  return featureNames[name] ?? name;
+}
+
+function missingFeatures(required: string[], enabled: string[]) {
+  return required.filter(name => !enabled.includes(name)).map(featureName);
+}
+
+function renderProfile({ model, id, supported, enabled }: Device['device']) {
+  const label = document.querySelector<HTMLElement>('#device-model')!;
+  label.textContent = model;
+  label.title = id;
+  document.querySelector('#device-enabled')!.textContent = enabled.map(featureName).join(', ') || 'None';
+  document.querySelector('#device-unavailable')!.textContent = missingFeatures(supported, enabled).join(', ') || 'None';
+  document.querySelector<HTMLElement>('#device-profile')!.hidden = false;
+}
+
+function renderApps({ package: pkg, apps, device }: Device) {
   document.querySelector('#current-app')!.textContent = pkg
-    ? pkg.id + ' · rev ' + pkg.revision : device.apps.length ? 'No active app' : 'No apps installed';
+    ? pkg.id + ' · rev ' + pkg.revision : apps.length ? 'No active app' : 'No apps installed';
   document.querySelector('#app-hint')!.textContent = !pkg
     ? 'Open App Manager and choose a trusted .tasc file to install Notes.'
     : pkg.requested.includes('write') ? 'Each app has its own access to the shared note.'
     : 'This package only requests read access to the shared note.';
   access.hidden = !pkg;
-  const bundled = device.apps.filter(app => app.bundled);
+  const bundled = apps.filter(app => app.bundled);
   accessLabel.textContent = (pkg && bundled.some(app => app.active) && shortcutNames.get(pkg.id) || 'Note') + ' access';
   for (const button of shortcuts.querySelectorAll('button')) {
-    button.hidden = !bundled.some(app => app.id === 'notes-' + button.dataset.key!.slice(4));
+    const app = bundled.find(app => app.id === 'notes-' + button.dataset.key!.slice(4));
+    button.hidden = !app;
+    button.toggleAttribute('data-incompatible', Boolean(app && missingFeatures(app.requires, device.enabled).length));
   }
   shortcuts.hidden = !shortcuts.querySelector('button:not([hidden])');
-  document.querySelector('#app-count')!.textContent = device.apps.length + ' / 8 slots';
+  document.querySelector('#app-count')!.textContent = apps.length + ' / 8 slots';
   installed.replaceChildren();
-  for (const app of device.apps) {
+  for (const app of apps) {
+    const missing = missingFeatures(app.requires, device.enabled);
     const row = document.createElement('li');
     row.dataset.active = String(app.active);
     const label = document.createElement('span');
     label.textContent = app.id;
     const meta = document.createElement('small');
     meta.textContent = app.revision ? 'Rev ' + app.revision + (app.active ? ' · Active' : '') : 'Unreadable';
+    if (missing.length) meta.textContent += ' · Requires unavailable features: ' + missing.join(', ');
     label.append(meta);
     row.append(label);
     for (const action of app.active || !app.revision ? ['remove'] : ['launch', 'remove']) {
       const button = document.createElement('button');
       button.dataset[action] = app.id;
+      if (action === 'launch' && missing.length) button.dataset.incompatible = 'true';
       button.textContent = action === 'launch' ? 'Launch' : 'Remove';
       button.setAttribute('aria-label', button.textContent + ' ' + app.id);
       button.addEventListener('click', () => send(action, app.id));
@@ -198,28 +227,39 @@ function updateControls() {
       (key.startsWith('app-') && active?.package?.id === 'notes-' + key.slice(4)) ||
       (Boolean(active?.package) && key === 'access-' + active?.access);
     button.setAttribute('aria-pressed', String(running));
-    button.disabled = busy || running || !active || (key === 'access-write' && !active.package?.requested.includes('write'));
+    button.disabled = busy || running || !active || button.hasAttribute('data-incompatible') ||
+      (key === 'access-write' && !active.package?.requested.includes('write'));
   }
   openManager.disabled = busy || !active;
   notes.disabled = busy || !active?.package;
   for (const button of manager.querySelectorAll('button')) {
-    button.disabled = busy || (!active && button.id !== 'close-manager');
+    button.disabled = busy || (!active && button.id !== 'close-manager') || button.hasAttribute('data-incompatible');
   }
   apply.disabled = busy || !active || !candidate;
   updateEditor();
 }
 
 function review(info: Inspection, bytes: ArrayBuffer) {
+  const { enabled } = active!.device;
+  const missing = missingFeatures(info.requires, enabled);
+  const availability = (names: string[]) => names.map(name =>
+    featureName(name) + (enabled.includes(name) ? ' (available)' : ' (unavailable)')).join(', ') || 'None';
   const previous = active!.apps.find(app => app.id === info.id);
   const action = previous ? 'update' : 'install';
   document.querySelector('#package-name')!.textContent = info.id;
   const revision = previous ? previous.revision + ' → ' + info.revision : String(info.revision);
-  document.querySelector('#package-info')!.textContent = 'Revision ' + revision + ' · ' + info.bytes +
-    ' bytes · Requests ' + (info.requested.includes('write') ? 'read and write' : 'read only');
+  document.querySelector('#package-info')!.textContent = 'Revision ' + revision + ' · ' + info.bytes + ' bytes';
+  document.querySelector('#package-required')!.textContent = availability(info.requires);
+  document.querySelector('#package-optional')!.textContent = availability(info.optional);
+  document.querySelector('#package-permission')!.textContent = info.requested.includes('write')
+    ? 'Requests read and write.' : 'Requests read only.';
   document.querySelector('#digest')!.textContent = info.digest;
   apply.textContent = previous ? 'Update' : 'Install';
   preview.hidden = false;
-  if (previous?.revision === 0) {
+  candidate = undefined;
+  if (missing.length) {
+    managerStatus.textContent = 'Cannot ' + action + '. Required features unavailable in QEMU: ' + missing.join(', ') + '.';
+  } else if (previous?.revision === 0) {
     managerStatus.textContent = 'Restart the device. If this app stays unreadable, remove it before reinstalling.';
   } else if (previous && info.revision <= previous.revision) {
     managerStatus.textContent = 'Choose a revision newer than ' + previous.revision + ' to update this app.';
@@ -245,8 +285,8 @@ file.addEventListener('change', () => {
   const selected = file.files?.[0];
   clearPreview();
   if (!selected) return;
-  if (!/\.tasc$/i.test(selected.name) || selected.size < 88 || selected.size > 65616) {
-    managerStatus.textContent = 'Choose a .tasc file between 88 and 65,616 bytes.';
+  if (!/\.tasc$/i.test(selected.name) || selected.size < 88 || selected.size > 65624) {
+    managerStatus.textContent = 'Choose a .tasc file between 88 and 65,624 bytes.';
     return;
   }
   send('inspect', selected);
@@ -315,8 +355,9 @@ async function send(key: string, payload?: string | File | ArrayBuffer, digest?:
     const { pixels, boot, output: lines, note: text } = frame;
     display = frame.display;
     draw(pixels);
-    active = { core: frame.core, package: frame.package, apps: frame.apps, access: frame.access };
+    active = { core: frame.core, device: frame.device, package: frame.package, apps: frame.apps, access: frame.access };
     revision = frame.revision;
+    renderProfile(frame.device);
     renderApps(active);
     output.textContent = [...boot, ...lines].join('\n');
     output.scrollTop = output.scrollHeight;

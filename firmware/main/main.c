@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "shell.h"
 #include "app_manager.h"
+#include "capabilities.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -63,6 +64,9 @@ static bool init_storage(char *restored)
     }
     static const NotesStorage drivers = {load_note, save_note, load_access, save_access};
     const AppStore *store = result == ESP_OK ? app_store_init() : NULL;
+    // Virtual input comes through the UART monitor. No radio or sensor driver
+    // has reported readiness. Storage depends on the real init result.
+    device_configure(store ? QEMU_READY : QEMU_READY & ~FEATURE_STORAGE, FEATURE_ALL);
     return store && manager_start(&drivers, store, restored);
 }
 

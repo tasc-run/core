@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
 #pragma once
 #include "core.h"
+#include "../drivers/device.h"
 #include <stdbool.h>
 
 // One bit per pixel, most significant bit first. The driver supplies the palette.
-enum { WIDTH = 240, HEIGHT = 320, STRIDE = WIDTH / 8 };
+enum { WIDTH = BOARD_WIDTH, HEIGHT = BOARD_HEIGHT, STRIDE = WIDTH / 8 };
+_Static_assert(WIDTH == 240 && HEIGHT == 320 && BOARD_BITS == 1, "Unsupported display layout");
 extern uint8_t pixels[HEIGHT][STRIDE];
 
 typedef enum { BODY, COMPACT, SMALL, MINI, TITLE } Face;

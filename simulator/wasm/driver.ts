@@ -16,6 +16,8 @@ type CoreExports = {
   memory: WebAssembly.Memory;
   _initialize?: () => void;
   tasc_identity(): number;
+  tasc_enabled(supported: number, ready: number, allowed: number): number;
+  tasc_missing(enabled: number, required: number): number;
   tasc_step(event: number, state: number, input: number, length: number, draft: number): number;
 };
 
@@ -87,6 +89,9 @@ export async function startCore(kind: CoreKind, storage?: DeviceStorage, binary?
   reboot();
   return {
     get state() { return snapshot(); },
+    enabled: (supported: number, ready: number, allowed: number) =>
+      wasm.tasc_enabled(supported, ready, allowed) >>> 0,
+    missing: (enabled: number, required: number) => wasm.tasc_missing(enabled, required) >>> 0,
     command(line: string, adjust?: (action: DisplayAction) => void) {
       // Only save() can begin a write transaction.
       if (line.startsWith('write ') || line.startsWith('note ')) throw Error('Use the note editor.');

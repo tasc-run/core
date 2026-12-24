@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "shell.h"
+#include "capabilities.h"
 #include "screen.h"
 #include "ui.h"
 
@@ -74,6 +75,7 @@ static void show(Shell *shell)
     case ABOUT:
         p->line("About");
         p->line(p->version);
+        p->line(BOARD_MODEL);
         break;
     case NOTES:
         p->line("Notes");
@@ -102,6 +104,7 @@ void shell_boot(Shell *shell, const Platform *platform)
     platform->line(banner);
     tasc_step(BOOT, &shell->core, (const uint8_t *)shell->input,
               ready ? (uint32_t)strlen(shell->input) : UINT32_MAX, shell->draft);
+    if (!shell->core.storage) device_disable(FEATURE_STORAGE);
     report(shell);
     show(shell);
     platform->line(shell->core.storage ? "System ready." : "System degraded.");
@@ -181,6 +184,11 @@ static void adjust_display(Shell *shell, unsigned action)
 static bool execute(Shell *shell)
 {
     const Platform *p = shell->platform;
+    const bool list_features = !strcmp(shell->input, "features");
+    if (list_features || !strncmp(shell->input, "feature ", 8)) {
+        device_report(p->line, list_features ? NULL : shell->input + 8);
+        return false;
+    }
     if (!strcmp(shell->input, "prefs")) {
         static const char *const themes[] = {"system", "light", "dark"};
         char line[32];
@@ -197,6 +205,7 @@ static bool execute(Shell *shell)
         p->line("PM END");
         if (refresh) {
             tasc_step(BOOT, &shell->core, (const uint8_t *)restored, strlen(restored), shell->draft);
+            if (!shell->core.storage) device_disable(FEATURE_STORAGE);
             if (p->available() && shell->core.storage)
                 tasc_step(COMMAND, &shell->core, (const uint8_t *)"notes", 5, shell->draft);
             show(shell);
@@ -236,6 +245,7 @@ static bool execute(Shell *shell)
         bool ok = p->save_note((const char *)shell->draft) && p->load_note(shell->input);
         action = tasc_step(WRITE_RESULT, &shell->core, (const uint8_t *)shell->input,
                            ok ? (uint32_t)strlen(shell->input) : UINT32_MAX, shell->draft);
+        if (!shell->core.storage) device_disable(FEATURE_STORAGE);
     }
     switch (action) {
     case TEXT_PREV:
@@ -252,6 +262,7 @@ static bool execute(Shell *shell)
         show(shell);
         break;
     case HELP:
+        p->line("Device: features | feature <name>");
         p->line("Commands: help status home up down open back splash frame reboot notes");
         p->line("Notes: write <text> | note set <UTF-8 hex> | note clear");
         p->line("Settings: settings | up/down | left/right/open | text-prev | text-next | theme-prev | theme-next");

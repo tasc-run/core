@@ -8,6 +8,16 @@ import "unsafe"
 //export tasc_identity
 func tasc_identity() uint32 { return coreIdentity() }
 
+//export tasc_enabled
+func tasc_enabled(supported, ready, allowed uint32) uint32 {
+	return coreEnabled(supported, ready, allowed)
+}
+
+//export tasc_missing
+func tasc_missing(enabled, required uint32) uint32 {
+	return coreMissing(enabled, required)
+}
+
 //export tasc_step
 func tasc_step(event uint32, state unsafe.Pointer, input *byte, length uint32, draft *byte) uint32 {
 	return coreStep(event, (*coreState)(state), input, length, draft)

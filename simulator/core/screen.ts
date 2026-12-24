@@ -3,6 +3,7 @@ import './scale.ts';
 import { connectDisplay } from './display.ts';
 import { startCore, type CoreKind } from '../wasm/driver.ts';
 import { attachKeyboard } from '../keyboard.ts';
+import { capabilities, showFeatures, storageReady } from '../profile.ts';
 
 const element = (id: string) => document.getElementById(id)!;
 const button = (id: string) => element(id) as HTMLButtonElement;
@@ -14,8 +15,6 @@ const resetKeyboard = attachKeyboard(editor, send);
 const status = element('storage');
 let device: Awaited<ReturnType<typeof startCore>> | undefined;
 let loading = false;
-let storage: Storage | undefined;
-try { storage = window.localStorage; } catch { /* The Core reports unavailable storage. */ }
 
 function dirty() {
   return device?.state.page === 'Notes' && editor.value !== device.state.note;
@@ -34,6 +33,7 @@ function feedback() {
   element('saved').textContent = size + ' / 512 bytes · ' + (editor.readOnly ? 'Read only' :
     size > 512 ? 'Too long' : invalid ? 'Invalid text' : dirty() ? size ? 'Unsaved' : 'Use Clear' : size ? 'Saved' : 'Empty note');
   const state = device?.state;
+  if (state && !loading) showFeatures(capabilities(state.storage, device));
   display?.update(loading ? undefined : state);
 }
 
@@ -59,7 +59,8 @@ function render(focus = false) {
   const details = element('details');
   details.hidden = state.page !== 'Status' && state.page !== 'About';
   details.textContent = state.page === 'Status' ? name + ' Core. Runtime WebAssembly. Browser storage ' +
-    (state.storage ? 'ready.' : 'unavailable.') : 'Tasc. Runtime WebAssembly. Target Browser.';
+    (state.storage ? 'ready.' : 'unavailable.') : 'Tasc. Runtime WebAssembly. Model ' +
+      document.querySelector('.device-model')!.textContent + '.';
   for (const [i, item] of menu.entries()) {
     item.classList.toggle('highlight', i === state.selection);
     item.setAttribute('aria-current', String(i === state.selection));
@@ -79,9 +80,11 @@ async function start(kind: CoreKind) {
   loading = true;
   status.textContent = 'Starting WebAssembly…';
   render();
+  let storage: Storage | undefined;
+  try { storage = window.localStorage; } catch { /* The Core reports unavailable storage. */ }
   try {
     display ??= await connectDisplay(element('frame') as HTMLCanvasElement, editor, storage);
-    device = await startCore(kind, storage);
+    device = await startCore(kind, storageReady(storage) ? storage : undefined);
   } catch {
     loading = false;
     render();
@@ -96,6 +99,15 @@ function send(line: string) {
   if (!device || loading || !discard()) return;
   if (!['Home', 'Settings'].includes(device.state.page) && ['up', 'down', 'open'].includes(line)) return;
   device.command(line, display?.adjust);
+  if (device.state.page === 'Notes') {
+    const notes = capabilities(device.state.storage, device).app('Notes');
+    if (!notes.compatible) {
+      device.command('home');
+      render(true);
+      status.textContent = 'Notes needs ' + notes.missing.join(', ') + '. Settings is still available.';
+      return;
+    }
+  }
   render(true);
 }
 
@@ -124,7 +136,7 @@ for (const item of document.querySelectorAll<HTMLButtonElement>('[data-setting]'
   item.onclick = () => send(item.dataset.setting!);
 }
 for (const id of ['home', 'back']) button(id).onclick = () => send(id);
-button('restart').onclick = () => device ? send('reboot') : start('rust');
+button('restart').onclick = () => start(device?.state.identity === 2 ? 'tinygo' : 'rust');
 button('save').onclick = () => save(editor.value);
 button('clear').onclick = () => { if (confirm('Clear the saved Core note and discard edits?')) save(''); };
 editor.oninput = feedback;

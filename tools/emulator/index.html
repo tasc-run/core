@@ -13,7 +13,15 @@
   <main>
     <figure>
       <canvas width="240" height="320" aria-label="Monochrome screen received from firmware"></canvas>
-      <figcaption>240 × 320 <span>1 bit per pixel · Tasc Terminal</span></figcaption>
+      <figcaption>
+        <div class="screen-spec">240 × 320 <span>1 bit per pixel · Tasc Terminal</span></div>
+        <div id="device-profile" hidden>
+          <strong id="device-model"></strong> · QEMU simulation
+          <p><b>Available</b> <span id="device-enabled"></span></p>
+          <p><b>Unavailable</b> <span id="device-unavailable"></span></p>
+          <p>QEMU has no access to physical sensors or radios.</p>
+        </div>
+      </figcaption>
     </figure>
     <section>
       <p id="state" role="status">Connecting to QEMU…</p>
@@ -75,11 +83,13 @@
     <div id="package-preview" hidden>
       <h3 id="package-name"></h3>
       <p id="package-info"></p>
+      <p><b>Required features</b> <span id="package-required"></span></p>
+      <p><b>Optional features</b> <span id="package-optional"></span></p>
       <details>
         <summary>SHA-256</summary>
         <code id="digest"></code>
       </details>
-      <p>This app will start immediately with read-only access to the shared note.</p>
+      <p><b>Notes permission</b> <span id="package-permission"></span> Apps start with read-only access to the shared note. Write access needs a separate grant.</p>
       <button id="apply-package">Install</button>
     </div>
     <div class="manager-bar">

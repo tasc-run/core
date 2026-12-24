@@ -32,7 +32,7 @@ if (core === 'rust') {
   run('tinygo', 'clang', '-target', 'xtensa', '-mcpu=esp32s3', '-ffunction-sections',
     '-fdata-sections', '-Oz', '-c', ir, '-o', sections);
   run('xtensa-esp32s3-elf-ld', '-r', '--gc-sections', '-u', 'tasc_identity',
-    '-u', 'tasc_step', '-o', object, sections);
+    '-u', 'tasc_step', '-u', 'tasc_enabled', '-u', 'tasc_missing', '-o', object, sections);
   run('xtensa-esp32s3-elf-objcopy', '--strip-unneeded', object);
   const imports = execFileSync('xtensa-esp32s3-elf-nm', ['-u', object], { encoding: 'utf8' });
   for (const line of imports.trim().split('\n')) {

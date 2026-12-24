@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { inspect, runDevice } from './console.mjs';
+import { featureProbe } from './feature-probe.mjs';
 import { createPackage, maxModuleBytes } from '/project/apps/package.ts';
 
 const rust = readFileSync('apps/rust.wasm');
@@ -49,6 +50,26 @@ export async function managerTest(layout, path) {
   let frame;
   await boot(async device => {
     const start = await device.snapshot('notes');
+    assert.equal(start.device.model, 'LILYGO T-Deck Pro');
+    assert.deepEqual(start.device.enabled, ['display', 'keyboard', 'touch', 'storage']);
+    assert.ok(start.device.supported.includes('gnss'));
+    for (const [name, result] of [['display', 'enabled'], ['gnss', 'unavailable'], ['unknown', 'unsupported']]) {
+      device.send('feature ' + name);
+      await device.until('FEATURE ' + name + ' ' + result);
+    }
+    const unavailable = createPackage({ ...manifest, id, revision: 3, requires: [...manifest.requires, 'gnss'] }, rust);
+    await assert.rejects(deploy(device, 'install', unavailable), /Required feature unavailable: gnss/);
+    const probe = createPackage({ ...manifest, id: 'probe', optional: ['keyboard', 'gnss'] }, featureProbe(rust));
+    const checked = await deploy(device, 'install', probe);
+    assert.deepEqual(checked.apps.find(app => app.id === 'probe').optional, ['keyboard', 'gnss']);
+    assert.equal(checked.access, 'read');
+    await device.manage('remove', Buffer.from('probe'));
+    const legacy = createPackage({ format: 'tasc.app.v0', id: 'legacy', revision: 1,
+      abi: manifest.abi, permissions: manifest.permissions }, rust);
+    const oldApp = await deploy(device, 'install', legacy);
+    assert.deepEqual(oldApp.apps.find(app => app.id === 'legacy').requires, ['display', 'storage']);
+    await device.manage('remove', Buffer.from('legacy'));
+    console.log('PASS', core, 'driver capabilities, v0 compatibility, v1 guest feature query and required GNSS denial');
     assert.deepEqual(start.apps.map(app => app.id), ['notes-rust', 'notes-go']);
     assert.equal(start.package.id, 'notes-rust');
     await assert.rejects(deploy(device, 'update', first), /not installed/);
@@ -62,6 +83,7 @@ export async function managerTest(layout, path) {
     frame = (await device.snapshot('save', note)).pixels;
     await assert.rejects(deploy(device, 'install', first), /already installed/);
     await assert.rejects(deploy(device, 'update', first), /higher revision/);
+    await assert.rejects(deploy(device, 'update', unavailable), /Required feature unavailable: gnss/);
     await assert.rejects(deploy(device, 'update', incompatible()), /Incompatible Notes app/);
     const damaged = Buffer.from(second);
     damaged[60] ^= 1;

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "core.h"
+#include "capabilities.h"
 #include "app_manager.h"
 #include "trusted.h"
 
@@ -98,7 +99,17 @@ static void check_package(void)
     assert(!package_open(&pkg, bytes, size, "notes-go", pin));
     assert(!package_open(&pkg, bytes, size - 1, "notes-rust", pin));
     assert(!package_open(&pkg, bytes, 0, "notes-rust", pin));
-    const size_t offsets[] = {0, 4, 5, 6, 7, 8, 16, 47, 48, size - 1};
+    assert(pkg.required == (FEATURE_DISPLAY | FEATURE_STORAGE));
+    assert(pkg.optional == (FEATURE_KEYBOARD | FEATURE_TOUCH));
+    bytes[48] = FEATURE_STORAGE;
+    assert(!package_open(&pkg, bytes, size, "notes-rust", pin));
+    bytes[48] = FEATURE_DISPLAY;
+    assert(!package_open(&pkg, bytes, size, "notes-rust", pin));
+    bytes[48] = FEATURE_DISPLAY | FEATURE_STORAGE;
+    bytes[52] |= FEATURE_STORAGE;
+    assert(!package_open(&pkg, bytes, size, "notes-rust", pin));
+    bytes[52] &= ~FEATURE_STORAGE;
+    const size_t offsets[] = {0, 4, 5, 6, 7, 8, 16, 47, 51, 55, 56, size - 1};
     for (unsigned i = 0; i < sizeof offsets / sizeof offsets[0]; i++) {
         bytes[offsets[i]] ^= 0x80;
         assert(!package_open(&pkg, bytes, size, "notes-rust", pin));
@@ -202,6 +213,11 @@ int main(void)
     char text[NOTE_BYTES + 1];
     check_package();
     const NotesStorage drivers = {read_note, write_note, get_policy, persist};
+    device_configure(QEMU_READY, FEATURE_ALL & ~FEATURE_DISPLAY);
+    assert(manager_start(&drivers, &store, text) && !manager_available());
+    assert(!manager_command("launch notes-rust", stored, text));
+    assert(!notes_app("go", stored));
+    device_configure(QEMU_READY, FEATURE_ALL);
     fail_hash = true;
     assert(manager_start(&drivers, &store, text) && !manager_available());
     fail_hash = false;

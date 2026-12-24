@@ -41,6 +41,13 @@ try {
     if (instance.exports.tasc_identity() !== identity || typeof instance.exports.tasc_step !== 'function') {
       throw Error('Unexpected Core build: ' + file);
     }
+    // WebAssembly i32 results arrive in JavaScript as signed numbers.
+    const { tasc_enabled, tasc_missing } = instance.exports;
+    const enabled = tasc_enabled(0x80000007, 0x8000000b, 0x8000000d) >>> 0;
+    if (enabled !== 0x80000001 || (tasc_missing(enabled, 0x80000003) >>> 0) !== 2 ||
+        (tasc_missing(0, 0x80000000) >>> 0) !== 0x80000000) {
+      throw Error('Unexpected Core capability masks: ' + file);
+    }
     outputs.set(file, bytes);
   }
   const manifest = Object.fromEntries(files.map(file => [file, digest(outputs.get(file) ?? read(file))]));

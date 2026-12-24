@@ -5,6 +5,7 @@ import {
   load, save, timer, durations, remaining, toggle, countdown,
 } from './model.ts';
 import { attachKeyboard, type MenuAction } from './keyboard.ts';
+import { capabilities, showFeatures, storageReady } from './profile.ts';
 
 function $<T extends HTMLElement = HTMLElement>(id: string): T {
   const element = document.querySelector<T>('#' + id);
@@ -16,6 +17,12 @@ let storage: Storage | undefined;
 try { storage = window.localStorage; } catch { /* Continue in memory. */ }
 
 const state = load(storage);
+let profile = capabilities(storageReady(storage));
+function storageUnavailable() {
+  profile = capabilities(false);
+  showFeatures(profile);
+  $('storage').textContent = 'Browser storage unavailable. Changes last only until reload.';
+}
 const theme = $<HTMLSelectElement>('appearance');
 const deviceSize = $<HTMLSelectElement>('device-size');
 for (const { size } of layouts) deviceSize.add(new Option(size + ' px', String(size)));
@@ -31,8 +38,9 @@ applySize(loadTextSize(storage).size);
 deviceSize.onchange = () => {
   const size = Number(deviceSize.value);
   applySize(size);
-  $('size-status').textContent = saveTextSize(storage, size)
-    ? 'System uses your device theme.' : 'Text size not saved.';
+  const saved = saveTextSize(storage, size);
+  if (!saved) storageUnavailable();
+  $('size-status').textContent = saved ? 'System uses your device theme.' : 'Text size not saved.';
 };
 const minutes = $<HTMLSelectElement>('minutes');
 const note = $<HTMLTextAreaElement>('note');
@@ -45,9 +53,8 @@ let clock = timer();
 let bootTimeout: number | undefined;
 
 function persist() {
-  const saved = save(storage, state);
-  $('storage').textContent = saved ? 'Both cartridges share one note in this browser.' :
-    'Browser storage unavailable. Changes last only until reload.';
+  const saved = profile.enabled.includes('storage') && save(storage, state);
+  if (!saved) storageUnavailable();
   $('saved').textContent = saved ? 'Saved in browser' : 'In memory only';
 }
 
@@ -98,6 +105,11 @@ function show(name: Page, focus = true, previous: typeof screen | null = screen)
   for (const [i, label] of items.entries()) {
     const button = document.createElement('button');
     button.textContent = label;
+    if (!isCartridge(label)) {
+      const check = profile.app(label);
+      button.disabled = !check.compatible;
+      if (!check.compatible) button.textContent += ' · needs ' + check.missing.join(', ');
+    }
     if (screen === 'Cartridges') button.setAttribute('aria-pressed', String(label === state.cartridge));
     button.onfocus = () => highlight(i, false);
     button.onclick = () => isCartridge(label) ? selectCartridge(label) : show(label);
@@ -188,7 +200,9 @@ function tick() {
   }
 }
 
-if (storage) $('saved').textContent = 'Local note';
-else persist();
+if (profile.enabled.includes('storage')) {
+  showFeatures(profile);
+  $('saved').textContent = 'Local note';
+} else persist();
 boot();
 setInterval(tick, 1000);

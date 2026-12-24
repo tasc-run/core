@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "notes_vm.h"
 #include "core.h"
+#include "capabilities.h"
 #include "wasm3.h"
 
 #include <stdio.h>
@@ -32,6 +33,16 @@ static uint8_t *buffer(Vm *vm)
     uint8_t *memory = m3_GetMemory(vm->module, &size, 0);
     if (!memory || size != PAGE_BYTES || vm->offset > size - NOTE_BYTES) return NULL;
     return memory + vm->offset;
+}
+
+static m3ApiRawFunction(feature)
+{
+    m3ApiReturnType(int32_t)
+    m3ApiGetArg(uint32_t, bit)
+    const Vm *vm = m3_GetUserData(runtime);
+    uint32_t declared = vm->package.required | vm->package.optional;
+    // One bit per call. This is discovery only, never a permission grant.
+    m3ApiReturn(bit && !(bit & (bit - 1)) && (bit & declared & device_enabled()))
 }
 
 // Copies are limited to the exact buffer advertised by this module. Neither
@@ -124,6 +135,10 @@ static bool link_app(Vm *vm)
     if (memory != 0) return false;
     CHECK(m3_LinkRawFunction(vm->module, "tasc", "note_read", "i(ii)", note_read));
     CHECK(m3_LinkRawFunction(vm->module, "tasc", "note_write", "i(ii)", note_write));
+    if (vm->package.format == 1) {
+        M3Result result = m3_LinkRawFunction(vm->module, "tasc", "feature", "i(i)", feature);
+        if (result && result != m3Err_functionLookupFailed) return false;
+    }
     CHECK(m3_CompileModule(vm->module));
     IM3Function init;
     M3Result lookup = m3_FindFunctionIn(&init, vm->module, "_initialize");
@@ -183,6 +198,7 @@ void vm_storage(const NotesStorage *drivers)
 
 Vm *vm_prepare(const Package *package, uint8_t grants, const char *current, char *restored)
 {
+    if (device_missing(package->required)) return NULL;
     Vm *next = calloc(1, sizeof *next);
     if (!next) return NULL;
     next->package = *package;

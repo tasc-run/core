@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "app_manager.h"
 #include "core.h"
+#include "capabilities.h"
 #include "trusted.h"
 
 #include <stdio.h>
@@ -13,6 +14,7 @@ extern const uint8_t _binary_go_tasc_start[], _binary_go_tasc_end[];
 typedef struct {
     AppRecord record;
     uint32_t revision;
+    uint32_t required, optional;
     uint8_t requested;
 } App;
 
@@ -74,6 +76,8 @@ static bool open_package(int slot, App *app, Package *package, uint8_t **owned)
     }
     if (!package_open(package, bytes, r->length, r->id, r->pin)) goto invalid;
     app->revision = package->revision;
+    app->required = package->required;
+    app->optional = package->optional;
     app->requested = package->requested;
     return true;
 invalid:
@@ -207,10 +211,11 @@ bool notes_app(const char *name, const char *current)
     else vm_report(apps[running].record.id);
     for (int i = 0; i < APP_COUNT; ++i) {
         const App *app = &apps[i];
-        if (app->revision) printf("INSTALLED %s %lu %s %s\n", app->record.id,
+        if (app->revision) printf("INSTALLED %s %lu %s %s %08lx %08lx\n", app->record.id,
             (unsigned long)app->revision, app->requested & NOTES_WRITE ? "read,write" : "read",
-            app->record.bank ? "local" : "bundled");
-        else if (app->record.id[0]) printf("INSTALLED %s 0 invalid local\n", app->record.id);
+            app->record.bank ? "local" : "bundled",
+            (unsigned long)app->required, (unsigned long)app->optional);
+        else if (app->record.id[0]) printf("INSTALLED %s 0 invalid local 00000000 00000000\n", app->record.id);
     }
     return true;
 }
@@ -271,6 +276,15 @@ static const char *append(const char *encoded)
     return NULL;
 }
 
+static const char *requirements(const App *app)
+{
+    uint32_t missing = device_missing(app->required);
+    if (!missing) return NULL;
+    static char reason[72];
+    snprintf(reason, sizeof reason, "Required feature unavailable: %s", device_first_feature(missing));
+    return reason;
+}
+
 static const char *finish(const char *current, char *restored)
 {
     int slot = upload.slot;
@@ -282,6 +296,11 @@ static const char *finish(const char *current, char *restored)
     if (app.revision <= apps[slot].revision) {
         free(owned);
         return "Update requires a higher revision";
+    }
+    const char *missing = requirements(&app);
+    if (missing) {
+        free(owned);
+        return missing;
     }
     Vm *candidate = vm_prepare(&package, NOTES_READ, current, restored);
     if (!candidate) {
@@ -345,7 +364,9 @@ bool manager_command(char *args, const char *current, char *restored)
             error = remove_app(find(args + 7), current, restored);
             refresh = !error;
         } else if (!strncmp(args, "launch ", 7)) {
-            if (!launch(find(args + 7), current, restored)) error = "Cannot launch app";
+            int slot = find(args + 7);
+            if (slot >= 0) error = requirements(&apps[slot]);
+            if (!error && !launch(slot, current, restored)) error = "Cannot launch app";
             refresh = !error;
         } else if (!*args) error = "Invalid input";
         else if (strcmp(args, "cancel")) error = "Unknown manager command";

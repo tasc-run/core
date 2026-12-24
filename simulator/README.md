@@ -2,13 +2,15 @@
 
 Open [Cartridges](https://sim.tasc.run/) for Notes, Clock and Timer or [System Core](https://sim.tasc.run/core/) to run the [Rust and TinyGo WebAssembly builds](wasm/) directly in your browser. System Core draws Home, Status, About, Notes and Settings with the [firmware renderer](../firmware/main/ui.c) compiled to WebAssembly. The browser presents the pixels and handles input and local storage. Core handles navigation, validation and confirmation of writes. The two cores share one 512-byte note. Cartridge mode has independent storage. Clearing site data removes both notes.
 
+The header names the simulated **LILYGO T-Deck Pro**. In System Core, **Home → About** shows the same model. Expand **Device & display** for the [driver profile](../firmware/drivers/) and the features available in your session. Cartridges supplies Clock and Timer from the browser. With storage blocked, Cartridges keeps a temporary note in memory and Core leaves Notes closed.
+
 Open **Home → Settings**. Tap the left or right arrow on **Text size** for 12, 14, 15 (default) or 17 px, or on **Theme** for System (default), Light or Dark. System follows the host appearance. With the simulated keyboard use Alt then E or X to move and Enter to cycle. Back returns to the Settings row on Home.
 
-Use Settings on the device in both simulator modes. The separate Display panel controls the scale of the entire preview. Both Core builds share the theme under `tasc.core.theme`. **Not saved** means the choice may be lost on reload. [Tasc Terminal](../firmware/fonts/) scales the text, headers, menu rows, status lines and actions across the device. Both simulators on the same origin remember the size in `tasc.system.text-size.v1` when storage is available. The cartridge prototype also offers **Settings → Text** and uses the TrueType face with HTML controls. The physical key legends stay fixed.
+Use Settings on the device in both simulator modes. The separate **Device & display** panel controls the scale of the entire preview. Both Core builds share the theme under `tasc.core.theme`. **Not saved** means the choice may be lost on reload. [Tasc Terminal](../firmware/fonts/) scales the text, headers, menu rows, status lines and actions across the device. Both simulators on the same origin remember the size in `tasc.system.text-size.v1` when storage is available. The cartridge prototype also offers **Settings → Text** and uses the TrueType face with HTML controls. The physical key legends stay fixed.
 
 From Home, open Status or About, then use Back to return to the selected row. The browser shows its own WebAssembly runtime and storage, while the firmware reports heap and board details. Press **N** on Home for Notes.
 
-**Display** adjusts the entire device separately. **1:1** uses one CSS pixel per panel pixel where space allows. **Calibrate** lets you match 47.04 mm with a ruler. **Fit** uses the available space.
+**Device & display** adjusts the entire device separately. **1:1** uses one CSS pixel per panel pixel where space allows. **Calibrate** lets you match 47.04 mm with a ruler. **Fit** uses the available space.
 
 Save some text in Notes with Rust, switch to TinyGo, then open Notes again. Try the reverse direction and reload the tab. The [local firmware lab](https://lab.tasc.run/) separately tests the ESP32-S3 image, UART, App Manager and flash in QEMU.
 

@@ -1,7 +1,9 @@
 {
-  "format": "tasc.app.v0",
+  "format": "tasc.app.v1",
   "id": "notes-go",
   "revision": 1,
   "abi": "tasc.notes.v0",
-  "permissions": ["notes.read", "notes.write"]
+  "permissions": ["notes.read", "notes.write"],
+  "requires": ["display", "storage"],
+  "optional": ["keyboard", "touch"]
 }

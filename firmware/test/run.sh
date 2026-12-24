@@ -6,7 +6,7 @@ out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 run_suite() {
     "${CC:-cc}" -std=c17 -Wall -Wextra -Werror -pedantic -Imain -DEXPECTED_ID="$1" \
-        main/shell.c main/screen.c main/ui.c test/shell_test.c "$out/$2.a" -lpthread -ldl -lm -o "$out/check"
+        main/shell.c main/screen.c main/ui.c main/capabilities.c test/shell_test.c "$out/$2.a" -lpthread -ldl -lm -o "$out/check"
     "$out/check"
 }
 rustc --edition 2021 --test cores/rust/lib.rs -o "$out/rust-tests"
@@ -29,6 +29,6 @@ if [ -n "${WASM3_ROOT:-}" ]; then
     "${CC:-cc}" -std=gnu17 -O2 -Imain -I"$src" -I"$out" -DESP32 -DM3_IN_IRAM -DM3_HAS_TAIL_CALL=0 \
         -Dd_m3HasGasMetering=1 -Dd_m3MaxNativeStack=20480 \
         test/notes_vm_test.c main/app_manager.c main/notes_vm.c main/package.c "$out/guests.o" "$src"/m3_*.c \
-        -Wl,-z,noexecstack -lm -o "$out/notes-vm"
+        main/capabilities.c "$out/rust.a" -Wl,-z,noexecstack -lpthread -ldl -lm -o "$out/notes-vm"
     "$out/notes-vm"
 fi

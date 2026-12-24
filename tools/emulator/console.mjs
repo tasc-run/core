@@ -10,6 +10,18 @@ import { prepareFlash, qemuArgs } from './flash.mjs';
 const { parsePackage, maxPackageBytes } = await import(new URL(
   import.meta.dirname === '/emulator' ? '/project/apps/package.ts' : '../../firmware/apps/package.ts', import.meta.url));
 export { maxPackageBytes };
+const { board, featureMask, features, namesFor } = await import(new URL(
+  import.meta.dirname === '/emulator' ? '/project/drivers/device.ts' : '../../firmware/drivers/device.ts', import.meta.url));
+
+export function deviceReport(lines) {
+  const found = lines.filter(line => line.startsWith('DEVICE '));
+  const match = /^DEVICE (\d+) ([a-z0-9-]+) ([a-f0-9]{8}) ([a-f0-9]{8}) (.+)$/.exec(found[0]);
+  if (!match || found.length !== 1 || Number(match[1]) !== board.version ||
+      match[2] !== board.id || match[5] !== board.model) throw Error('Invalid device profile');
+  const supported = parseInt(match[3], 16), enabled = parseInt(match[4], 16);
+  if (supported !== featureMask(board.supported) || (enabled & ~supported)) throw Error('Invalid device features');
+  return { id: match[2], model: match[5], supported: namesFor(supported), enabled: namesFor(enabled) };
+}
 
 function rejected(reason) {
   return Object.assign(new Error(reason), { code: 'APP_MANAGER' });
@@ -17,8 +29,9 @@ function rejected(reason) {
 
 export function inspect(bytes) {
   try {
-    const { manifest: { id, revision, permissions }, digest } = parsePackage(bytes);
-    return { id, revision, requested: permissions.map(p => p.slice(6)), digest, bytes: bytes.length };
+    const { manifest: { id, revision, permissions }, required, optional, digest } = parsePackage(bytes);
+    return { id, revision, requested: permissions.map(p => p.slice(6)), digest, bytes: bytes.length,
+      requires: namesFor(required), optional: namesFor(optional) };
   } catch {
     throw rejected('Invalid .tasc package. Check the file, digest and Notes ABI.');
   }
@@ -74,11 +87,14 @@ function inventory(lines, pkg) {
   // refreshed page. Validate the inventory belonging to the final report.
   const header = lines.findLastIndex(line => line.startsWith('PACKAGE ') || line === 'NO APP');
   for (const line of lines.slice(header + 1).filter(line => line.startsWith('INSTALLED '))) {
-    const fields = /^INSTALLED ([a-z][a-z0-9-]{0,31}) (0|[1-9]\d*) (read(?:,write)?|invalid) (bundled|local)$/.exec(line);
+    const fields = /^INSTALLED ([a-z][a-z0-9-]{0,31}) (0|[1-9]\d*) (read(?:,write)?|invalid) (bundled|local) ([a-f0-9]{8}) ([a-f0-9]{8})$/.exec(line);
     if (!fields || apps.some(app => app.id === fields[1]) || apps.length >= 8) throw new Error('Invalid inventory');
     const [, id, revision, requested, source] = fields;
+    const required = parseInt(fields[5], 16), optional = parseInt(fields[6], 16);
+    if ((required & optional) || ((required | optional) & ~featureMask(features))) throw Error('Invalid package features');
     if ((revision === '0') !== (requested === 'invalid')) throw new Error('Invalid slot');
     apps.push({ id, revision: Number(revision), requested: requested === 'invalid' ? [] : requested.split(','),
+      requires: namesFor(required), optional: namesFor(optional),
       active: id === pkg?.id, bundled: source === 'bundled' });
   }
   if (pkg && !apps.some(app => app.active && app.revision === pkg.revision &&
@@ -208,6 +224,7 @@ class Console {
     }
     if (!select && command !== 'status') this.send('app');
     this.send('prefs');
+    this.send('features');
     this.send('frame');
     const log = await this.until('FRAME 240 320');
     const rows = await this.until('END FRAME');
@@ -230,10 +247,10 @@ class Console {
     }
     if (select && pkg?.id !== 'notes-' + command.slice(4)) throw new Error('Unconfirmed app selection');
     const state = { core: this.core, app: wasm?.app ?? 'none', wasm, package: pkg,
-      apps: inventory(log, pkg), access: pkg?.access ?? 'read', display: displayReport(log),
+      apps: inventory(log, pkg), access: pkg?.access ?? 'read', display: displayReport(log), device: deviceReport(log),
       boot: this.banner, pixels: rows.join(''), output: [] };
     for (const line of log) {
-      if (line.startsWith('DISPLAY ')) continue;
+      if (line.startsWith('DISPLAY ') || line.startsWith('DEVICE ')) continue;
       if (line.startsWith('NOTE ')) {
         if (!/^NOTE (?:[0-9a-f]{2}){0,512}$/.test(line)) throw new Error('Notes unavailable');
         state.note = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(Buffer.from(line.slice(5), 'hex'));

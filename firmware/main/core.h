@@ -18,6 +18,10 @@ typedef struct {
 _Static_assert(sizeof(CoreState) == 516, "Core ABI size mismatch");
 
 uint32_t tasc_identity(void);
+// The driver supplies the board profile and successful probes. Core intersects
+// these with policy before comparing an app's required features.
+uint32_t tasc_enabled(uint32_t supported, uint32_t ready, uint32_t allowed);
+uint32_t tasc_missing(uint32_t enabled, uint32_t required);
 // BOOT and WRITE_RESULT receive the stored bytes or UINT32_MAX on I/O failure.
 // COMMAND receives a complete line without the delimiter. On WRITE the driver
 // must persist draft and return WRITE_RESULT with the same draft and readback.

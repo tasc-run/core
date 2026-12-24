@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "shell.h"
+#include "capabilities.h"
 #include "ui.h"
 
 #include <assert.h>
@@ -262,10 +263,15 @@ static void notes(void)
     assert(!strcmp(output, "NOTE ERROR\n") && !strcmp(stored, "Verify"));
     fail_load = false;
     reset_output();
+    device_configure(QEMU_READY, FEATURE_ALL);
     shell_boot(&shell, &platform);
+    assert(!device_missing(FEATURE_STORAGE));
     corrupt_readback = true;
     send("write New\n");
     assert(!strcmp(output, "NOTE ERROR\n") && !shell.core.storage);
+    assert(device_missing(FEATURE_STORAGE | FEATURE_DISPLAY) == FEATURE_STORAGE);
+    send("feature storage\n");
+    assert(!strcmp(output, "FEATURE storage unavailable\n"));
     assert(!strcmp(shell.core.note, "Verify"));
     send("write blocked\n");
     assert(!strcmp(output, "NOTE ERROR\n") && !strcmp(stored, "New"));
@@ -348,7 +354,9 @@ static void settings(void)
     assert(display_writes == saved);
     display_read_failed = false;
     storage_ready = false;
+    device_configure(QEMU_READY, FEATURE_ALL);
     shell_boot(&shell, &device);
+    assert(device_missing(FEATURE_STORAGE) == FEATURE_STORAGE);
     assert(!shell.core.storage && shell.theme == UI_DARK && shell.text_size == 17);
     send("settings\ntext-prev\n");
     assert(!shell.display_error && display.text_size == 15 && writes == before);
@@ -388,7 +396,17 @@ int main(void)
     frame();
     assert(strcmp(home, output) != 0);
     send("open\r");
-    assert(strcmp(output, "About\n0.1.0-dev\n") == 0);
+    assert(strcmp(output, "About\n0.1.0-dev\nLILYGO T-Deck Pro\n") == 0);
+    device_configure(QEMU_READY | FEATURE_IMU, FEATURE_ALL & ~FEATURE_IMU);
+    send("feature imu\n");
+    assert(!strcmp(output, "FEATURE imu unavailable\n"));
+    device_configure(QEMU_READY | FEATURE_IMU, FEATURE_ALL);
+    send("feature imu\n");
+    assert(!strcmp(output, "FEATURE imu enabled\n"));
+    device_configure(QEMU_READY, FEATURE_ALL);
+    send("features\n");
+    assert(strstr(output, "DEVICE 1 lilygo-t-deck-pro "));
+    assert(device_missing(FEATURE_DISPLAY | FEATURE_IMU) == FEATURE_IMU);
     frame();
     send("back\nup\nopen\n");
     assert(shell.core.page == STATUS && strstr(output, "Heap free: 98765 bytes\n"));

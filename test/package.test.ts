@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -11,6 +11,7 @@ import { createPackage, parsePackage } from '../firmware/apps/package.ts';
 const apps = join(import.meta.dirname, '../firmware/apps');
 const manifest = { format: 'tasc.app.v0', id: 'notes-rust', revision: 1, abi: 'tasc.notes.v0',
   permissions: ['notes.read', 'notes.write'] };
+const v1 = { ...manifest, format: 'tasc.app.v1', requires: ['display', 'storage'], optional: ['keyboard', 'touch'] };
 const rust = readFileSync(join(apps, 'rust.wasm'));
 const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest();
 
@@ -24,12 +25,75 @@ test('the v0 layout is canonical, little-endian and covers the header and module
   assert.deepEqual(pkg.subarray(26, 48), Buffer.alloc(22));
   assert.deepEqual(pkg.subarray(48, -32), rust);
   assert.deepEqual(pkg.subarray(-32), sha256(pkg.subarray(0, -32)));
-  assert.deepEqual(parsePackage(pkg).manifest, manifest);
+  const parsed = parsePackage(pkg);
+  assert.deepEqual(parsed.manifest, manifest);
+  assert.equal(parsed.required, 9);
+  assert.equal(parsed.optional, 0);
+  assert.equal(parsed.digest, '74d78bb1252c76e2d4306c276de82b3616df210914e8d003963e5385b46d2f25');
   assert.deepEqual(createPackage({ ...manifest, permissions: [...manifest.permissions].reverse() }, rust), pkg);
   const readonly = { ...manifest, id: 'a'.repeat(32), revision: 0xffffffff, permissions: ['notes.read'] };
   const readPackage = createPackage(readonly, rust);
   assert.equal(readPackage[6], 1);
   assert.deepEqual(parsePackage(readPackage).manifest, readonly);
+});
+
+test('v1 includes canonical required and optional feature masks in the digest', () => {
+  const pkg = createPackage(v1, rust);
+  assert.equal(pkg.length, rust.length + 88);
+  assert.equal(pkg[4], 1);
+  assert.equal(pkg.readUInt32LE(48), 9);
+  assert.equal(pkg.readUInt32LE(52), 6);
+  assert.deepEqual(pkg.subarray(56, -32), rust);
+  assert.deepEqual(pkg.subarray(-32), sha256(pkg.subarray(0, -32)));
+  assert.deepEqual(createPackage({ ...v1, requires: ['storage', 'display'], optional: ['touch', 'keyboard'] }, rust), pkg);
+  const parsed = parsePackage(pkg);
+  assert.deepEqual(parsed.manifest, v1);
+  assert.equal(parsed.required, 9);
+  assert.equal(parsed.optional, 6);
+  const withSensor = { ...v1, requires: [...v1.requires, 'gnss'], optional: [] };
+  assert.deepEqual(parsePackage(createPackage(withSensor, rust)).manifest, withSensor);
+  pkg[52] ^= 2;
+  assert.throws(() => parsePackage(pkg), /digest/);
+});
+
+test('v1 rejects missing, malformed, unknown, repeated and overlapping declarations', () => {
+  for (const requires of [null, 'display', {}, [], ['display'], ['storage'], ['display', 'storage', 'display'],
+    ['display', 'storage', null], ['display', 'storage', 'keyboard'], ['display', 'storage', 'unknown']]) {
+    assert.throws(() => createPackage({ ...v1, requires }, rust));
+  }
+  for (const optional of [undefined, 'touch', {}, [false], ['touch', 'touch'], ['storage'], ['unknown']]) {
+    assert.throws(() => createPackage({ ...v1, optional }, rust));
+  }
+  assert.throws(() => createPackage({ ...manifest, requires: v1.requires }, rust));
+  assert.throws(() => createPackage({ ...v1, format: 'tasc.app.v0' }, rust));
+  for (const [required, optional] of [[1, 0], [8, 0], [9, 8], [11, 2], [0x80000009, 0], [9, 0x80000000]]) {
+    const pkg = createPackage(v1, rust);
+    pkg.writeUInt32LE(required, 48);
+    pkg.writeUInt32LE(optional, 52);
+    sha256(pkg.subarray(0, -32)).copy(pkg, pkg.length - 32);
+    assert.throws(() => parsePackage(pkg));
+  }
+});
+
+test('only v1 can import a single optional tasc.feature function', () => {
+  // Minimal inspection fixture. Re-export imports so no code section is needed.
+  const name = (s: string) => [s.length, ...Buffer.from(s)];
+  const func = (s: string) => [...name('tasc'), ...name(s), 0, 0];
+  const feature = func('feature');
+  function moduleWith(...extra: number[][]) {
+    const imports = [2 + extra.length, ...func('note_read'), ...func('note_write'), ...extra.flat()];
+    const exports = [4, ...name('memory'), 2, 0, ...name('buffer'), 0, 0, ...name('load'), 0, 0, ...name('save'), 0, 1];
+    const bytes = Buffer.from([0, 97, 115, 109, 1, 0, 0, 0, 1, 6, 1, 0x60, 1, 0x7f, 1, 0x7f,
+      2, imports.length, ...imports, 5, 4, 1, 1, 1, 1, 7, exports.length, ...exports]);
+    assert.ok(WebAssembly.validate(bytes));
+    return bytes;
+  }
+  const wasm = moduleWith(feature);
+  assert.deepEqual(parsePackage(createPackage(v1, wasm)).wasm, wasm);
+  assert.throws(() => createPackage(manifest, wasm), /Unexpected WebAssembly import/);
+  assert.throws(() => createPackage(v1, moduleWith(feature, feature)), /Unexpected WebAssembly import/);
+  const global = [...name('tasc'), ...name('feature'), 3, 0x7f, 0];
+  assert.throws(() => createPackage(v1, moduleWith(global)), /Unexpected WebAssembly import/);
 });
 
 test('reject invalid manifest shapes, versions, IDs, revisions and permissions', () => {
@@ -91,6 +155,8 @@ test('CLI packs and inspects a module, rejects duplicate keys and protects exist
   const args = [cli, 'pack', input, join(apps, 'rust.wasm'), output];
   writeFileSync(input, '{"\\u0069d":"other",' + JSON.stringify(manifest).slice(1));
   assert.match(run(...args).stderr, /duplicate/);
+  writeFileSync(input, '{"\\u0072equires":["wifi"],' + JSON.stringify(v1).slice(1));
+  assert.match(run(...args).stderr, /duplicate/);
   writeFileSync(input, JSON.stringify(manifest));
   assert.equal(run(...args).status, 0);
   assert.match(run(...args).stderr, /EEXIST/);
@@ -109,14 +175,18 @@ test('manager examples update the same ID from Rust to Go without changing the f
   for (const [index, guest] of ['rust', 'go'].entries()) {
     const revision = index + 1;
     const sample = parsePackage(readFileSync(join(out, 'field-notes-v' + revision + '.tasc')));
-    assert.deepEqual(sample.manifest, { ...manifest, id: 'field-notes', revision });
+    assert.deepEqual(sample.manifest, { ...v1, id: 'field-notes', revision });
     assert.deepEqual(sample.wasm, readFileSync(join(apps, guest + '.wasm')));
   }
 });
 
 test('bundle verifies both pins before writing, and leaves matching files unchanged', t => {
-  const dir = mkdtempSync(join(tmpdir(), 'tasc-bundle-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const root = mkdtempSync(join(tmpdir(), 'tasc-bundle-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const dir = join(root, 'apps');
+  mkdirSync(dir);
+  mkdirSync(join(root, 'drivers'));
+  copyFileSync(join(apps, '../drivers/device.ts'), join(root, 'drivers/device.ts'));
   for (const file of ['pack.mjs', 'package.ts', 'trusted.json', 'rust.json', 'rust.wasm', 'go.json', 'go.wasm']) {
     copyFileSync(join(apps, file), join(dir, file));
   }

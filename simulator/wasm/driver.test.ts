@@ -4,6 +4,8 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { test, type TestContext } from 'node:test';
 import { startCore } from './driver.ts';
+import { adapters, board, features, featureMask } from '../../firmware/drivers/device.ts';
+import { capabilities, coreNotes, storageReady } from '../profile.ts';
 
 const read = (file: string) => readFileSync(new URL(file, import.meta.url));
 
@@ -36,7 +38,55 @@ test('the browser binaries track both firmware sources and the compiler recipe',
   }
 });
 
+test('the browser and bundled Notes guests agree on the device contract', () => {
+  assert.deepEqual(features, ['display', 'keyboard', 'touch', 'storage', 'clock', 'timer',
+    'wifi', 'bluetooth', 'gnss', 'lora', 'imu', 'battery']);
+  for (const app of ['rust', 'go']) {
+    const { requires, optional } = JSON.parse(read('../../firmware/apps/' + app + '.json').toString());
+    assert.deepEqual(coreNotes, { requires, optional });
+  }
+});
+
+test('a storage object alone does not establish availability', () => {
+  const data = store();
+  data.setItem('tasc.core.note.v1', 'Keep');
+  const storage = { ...data, removeItem: (key: string) => data.values.delete(key) };
+  assert.ok(storageReady(storage));
+  assert.deepEqual([...data.values], [['tasc.core.note.v1', 'Keep']]);
+  function denied(): never { throw Error('Denied'); }
+  assert.equal(storageReady({ ...storage, getItem: denied }), false);
+  assert.equal(storageReady({ ...storage, setItem: denied }), false);
+  assert.equal(storageReady({ ...storage, setItem() {} }), false);
+  const profile = capabilities(false);
+  assert.equal(profile.app('Notes').compatible, true);
+  assert.equal(profile.app('Notes').has('storage'), false);
+  assert.equal(profile.app('Timer').has('timer'), true);
+  assert.equal(profile.app('Clock').has('clock'), true);
+});
+
 for (const kind of ['rust', 'tinygo'] as const) {
+  test(kind + ' resolves app requirements from board, driver readiness and policy', async t => {
+    serve(t);
+    const core = await startCore(kind, store());
+    const profile = capabilities(true, core);
+    assert.deepEqual(profile.enabled, adapters.core);
+    assert.ok(profile.unavailable.includes('gnss'));
+    assert.equal(profile.app('Notes').has('keyboard'), true);
+    assert.equal(profile.app('Clock').compatible, false);
+    const guest = profile.check({ requires: ['display'], optional: ['gnss'] });
+    assert.equal(guest.compatible, true);
+    assert.equal(guest.has('gnss'), false);
+    assert.equal(guest.has('touch'), false);
+    assert.deepEqual(profile.check({ requires: ['gnss'], optional: [] }).missing, ['gnss']);
+    for (const limited of [capabilities(false, core), capabilities(true, core, ['display', 'keyboard'])]) {
+      assert.deepEqual(limited.app('Notes').missing, ['storage']);
+      assert.equal(limited.app('Settings').compatible, true);
+    }
+    const gnss = featureMask(['gnss']);
+    assert.equal(core.enabled(featureMask(board.supported), gnss, gnss), gnss);
+    assert.equal(core.enabled(featureMask(['display']), gnss, gnss), 0);
+  });
+
   test(kind + ' executes the firmware menu and a validated write/readback in Wasm', async t => {
     serve(t);
     const data = store();

@@ -16,6 +16,8 @@ The [App Manager](firmware/#app-manager) installs, launches, updates and removes
 
 Try the [cartridge simulator](https://sim.tasc.run/) or run the [Rust and TinyGo system cores in WebAssembly](https://sim.tasc.run/core/) in your browser. See the [firmware lab](https://lab.tasc.run/) for local ESP32-S3 emulation.
 
+The [device profile](firmware/drivers/) identifies the LILYGO T-Deck Pro. Open **Device & display** to see which features the current session provides. Both cores check app requirements before activation. Sensor and radio drivers still need hardware work.
+
 [Tasc UI](firmware/fonts/) draws Home, Status, About, Notes and Settings with one 240 × 320 monochrome renderer in the Core simulator and local QEMU. Open **Home → Settings** to choose 12, 14, 15 or 17 px for Tasc Terminal and a System, Light or Dark theme. Both settings survive restarts and Core switches. The wider UI framework and physical e-paper tests remain open.
 
 ## Development

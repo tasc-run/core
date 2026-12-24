@@ -1,8 +1,10 @@
 # System Core in the browser
 
-The [browser Core mode](https://sim.tasc.run/core/) runs the [Rust](../../firmware/cores/rust/lib.rs) and [TinyGo](../../firmware/cores/tinygo/core.go) implementations of the [firmware Core interface](../../firmware/main/core.h). Both export `tasc_identity` and `tasc_step`. The two modules are compiled directly from the same sources used by the ESP32-S3 builds.
+The [browser Core mode](https://sim.tasc.run/core/) runs the [Rust](../../firmware/cores/rust/lib.rs) and [TinyGo](../../firmware/cores/tinygo/core.go) implementations of the [firmware Core interface](../../firmware/main/core.h). Both export `tasc_identity`, `tasc_step`, `tasc_enabled` and `tasc_missing`. The two modules are compiled directly from the same sources used by the ESP32-S3 builds.
 
-[The TypeScript driver](driver.ts) supplies one extra 64 KiB memory page for the state, input and draft buffers. The Core handles Home, Status, About, Notes, Settings, menu selection, input validation and write confirmation. Both builds start with one 64 KiB page. The Rust binary is 3,742 bytes and TinyGo is 5,116 bytes before transport compression. The Rust panic handler imports `env.abort`. TinyGo has no imports and needs initialization once per instance.
+[The TypeScript driver](driver.ts) supplies one extra 64 KiB memory page for the state, input and draft buffers. The Core handles Home, Status, About, Notes, Settings, menu selection, input validation and write confirmation. Both builds start with one 64 KiB page. The Rust binary is 3,796 bytes and TinyGo is 5,199 bytes before transport compression. The Rust panic handler imports `env.abort`. TinyGo has no imports and needs initialization once per instance.
+
+The driver assigns capability bits. Each Core uses unsigned 32-bit masks without storing device details. `tasc_enabled(supported, ready, allowed)` includes only bits set in all three masks. `tasc_missing(enabled, required)` returns the required bits that are absent from the enabled mask. In JavaScript, use `>>> 0` on each WebAssembly result to preserve the unsigned value when bit 31 is set.
 
 Open **Settings** from Home. Use Up or Down to select **Text size** or **Theme**, then Left or Right to cycle through values. Open also advances the selected value. Back or Home returns to the Settings entry in Home. Both Cores send the same change requests to the driver, which applies the display preferences separately from the note.
 
@@ -24,4 +26,4 @@ The recorded build used Rust 1.99.1 with the `wasm32-unknown-unknown` target, Ti
 node simulator/wasm/build.mjs
 ```
 
-This command compiles both implementations in a temporary directory, checks their identities and compares the binaries and [SHA-256 manifest](sha256.json) with the tracked files. Different toolchains may produce different bytes. For an intentional change, run `node simulator/wasm/build.mjs --update`, review the source and artifact changes and rerun `node --test`. The manifest checks consistency with the source files and compiler recipe. It does not authenticate a publisher.
+This command compiles both implementations in a temporary directory, checks their identities and capability masks and compares the binaries and [SHA-256 manifest](sha256.json) with the tracked files. Different toolchains may produce different bytes. For an intentional change, run `node simulator/wasm/build.mjs --update`, review the source and artifact changes and rerun `node --test`. The manifest checks consistency with the source files and compiler recipe. It does not authenticate a publisher.

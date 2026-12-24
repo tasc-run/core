@@ -146,6 +146,16 @@ pub extern "C" fn tasc_identity() -> u32 {
     1
 }
 
+#[no_mangle]
+pub extern "C" fn tasc_enabled(supported: u32, ready: u32, allowed: u32) -> u32 {
+    supported & ready & allowed
+}
+
+#[no_mangle]
+pub extern "C" fn tasc_missing(enabled: u32, required: u32) -> u32 {
+    required & !enabled
+}
+
 /// # Safety
 /// The driver owns disjoint buffers for the duration of this call. State must
 /// have been booted before commands or readback. Input has len readable bytes

@@ -1,7 +1,20 @@
 // SPDX-License-Identifier: MPL-2.0
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { displayReport, previewCommand } from './console.mjs';
+import { deviceReport, displayReport, previewCommand } from './console.mjs';
+
+test('the monitor accepts one known device and a subset of its supported features', () => {
+  const report = 'DEVICE 1 lilygo-t-deck-pro 00000fff 0000000f LILYGO T-Deck Pro';
+  const profile = deviceReport(['Home', report]);
+  assert.equal(profile.model, 'LILYGO T-Deck Pro');
+  assert.deepEqual(profile.enabled, ['display', 'keyboard', 'touch', 'storage']);
+  assert.ok(profile.supported.includes('gnss'));
+  for (const lines of [[], [report, report], [report.replace('DEVICE 1', 'DEVICE 2')],
+    [report.replace('Pro', 'Plus')], [report.replace('0000000f', '00001000')],
+    [report.replace('00000fff', '00000aff')]]) {
+    assert.throws(() => deviceReport(lines), /Invalid device/);
+  }
+});
 
 test('display preferences come from one confirmed firmware report', () => {
   for (const size of [12, 14, 15, 17]) {

@@ -2,6 +2,14 @@
 
 The [Rust](../../experiments/notes-wasm/notes.rs) and [Go](../../experiments/notes-wasm/notes.go) implementations of Notes are MPL-2.0 firmware inputs. Each WebAssembly module has a JSON manifest with an app ID, positive revision, ABI and requested permissions. Both request `notes.read` and `notes.write`. To package a read-only variant, declare only `notes.read`. The firmware controls the effective grant.
 
+## Device requirements
+
+The [bundled manifest](rust.json) uses `tasc.app.v1`. Its `requires` array lists the features the app needs to start. The Notes ABI requires at least `display` and `storage`. Its `optional` array lists features the app can use when enabled, such as `keyboard` and `touch`. Both arrays must be present. Each [feature name](../drivers/device.ts) can occur at most once across the two arrays. A feature declaration never grants access to data.
+
+Core checks requirements against the active device. For example, adding `gnss` to `requires` makes Notes incompatible with an adapter that provides no location service. Put it in `optional` if the app can continue without a position. A v1 module can import the `tasc.feature` function to query declared features. An enabled device feature alone does not provide an API for reading a sensor.
+
+Legacy `tasc.app.v0` packages retain their original bytes, import rules and five manifest fields. Core treats those packages as requiring `display` and `storage` with no optional features.
+
 ## Pack and inspect
 
 From Core, use Node.js 22.23.4 or newer. Choose a new output path for each `pack` invocation.
@@ -15,7 +23,9 @@ node pack.mjs bundle "$out/firmware"
 node pack.mjs examples "$out/examples"
 ```
 
-`inspect` verifies the header, lengths and SHA-256 trailer. It validates the Wasm module and checks import and export names and kinds without executing it. The firmware checks function signatures on activation. A digest covers the canonical 48-byte header and the module. Anyone can recompute it, so it cannot prove the identity of a publisher.
+`inspect` verifies the header, lengths and SHA-256 trailer. It validates the Wasm module and checks import and export names and kinds without executing it. The firmware checks function signatures on activation. A digest covers the header and module. Anyone can recompute it, so it cannot prove the identity of a publisher.
+
+The 56-byte v1 header extends the 48-byte v0 layout with two little-endian 32-bit masks at offsets 48 and 52 for required and optional features. Byte 4 selects the format. The first feature in the [driver list](../drivers/device.ts) occupies bit zero. The module limit remains 65,536 bytes. The entire v1 package can use up to 65,624 bytes including its 32-byte trailer.
 
 ## Test a local release
 

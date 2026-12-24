@@ -77,7 +77,8 @@ async function applications(layout, path) {
     const bytes = readFileSync('apps/' + app + '.wasm');
     const pkg = readFileSync(join(layout.build, 'apps', app + '.tasc'));
     assert.ok(image.includes(pkg), 'Missing embedded ' + app + ' package');
-    assert.ok(pkg.subarray(48, -32).equals(bytes));
+    assert.equal(pkg[4], 1);
+    assert.ok(pkg.subarray(56, -32).equals(bytes));
     assert.ok(createHash('sha256').update(pkg.subarray(0, -32)).digest().equals(pkg.subarray(-32)));
     sizes[app] = bytes.length;
   }
