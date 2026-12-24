@@ -104,7 +104,8 @@ async function serve() {
         || origin !== 'http://' + host || headers['x-tasc-console'] !== '1') return reply(403);
     const command = url.slice(7);
     const target = cores.find(name => command === 'boot-' + name);
-    const write = command === 'save' || command === 'clear' || Boolean(target);
+    const write = command === 'save' || command === 'clear' || Boolean(target)
+      || command === 'app-rust' || command === 'app-go' || command === 'reboot';
     if (!url.startsWith('/input/') || !(commands.has(command) || write)) return reply(400);
     let note;
     if (command === 'save') {
@@ -112,14 +113,15 @@ async function serve() {
       if (note === null) return reply(400);
     }
     // Only one UART request may be in flight. Never silently replace edits
-    // made by another tab or after a new monitor session.
+    // made by another tab or after a new monitor session. A lost reply can
+    // still follow a successful switch or write, so retire the revision first.
     if (busy) return reply(409);
     if (write && headers['x-tasc-revision'] !== revision) return reply(412);
     busy = true;
     try {
+      if (write) revision = randomUUID();
       if (target) await switchCore(target);
       const state = await device.snapshot(target ? 'frame' : command, note);
-      if (write) revision = randomUUID();
       reply(200, 'application/json', JSON.stringify({ ...state, revision }));
     } catch {
       if (target) console.error('No confirmed boot for ' + target);

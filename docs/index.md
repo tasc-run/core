@@ -58,6 +58,6 @@ These standalone SVGs can be copied into a static site. They illustrate states w
 
 ## Device work
 
-The TypeScript [browser simulator](../simulator/) runs independent host-side app prototypes. The [ESP32-S3 firmware](../firmware/) boots a Rust or TinyGo Core with common C drivers. The [QEMU monitor](../tools/emulator/) reads the one-bit framebuffer and can restart the virtual device with the other Core. See [the shared interface](../firmware/main/core.h) and [compatibility checks](../experiments/). The Rust and Go WebAssembly examples run on Node.js. Device-side WebAssembly and the compiler are planned.
+The TypeScript [browser simulator](../simulator/) runs independent host-side app prototypes. The [ESP32-S3 firmware](../firmware/) boots a Rust or TinyGo Core with common C drivers. The [QEMU monitor](../tools/emulator/) reads the one-bit framebuffer and can restart the virtual device with the other Core. Switch between the two [bundled WebAssembly implementations of Notes](../firmware/#webassembly-apps) without rebooting. See [the shared interface](../firmware/main/core.h) and [compatibility checks](../experiments/).
 
 No physical T-Deck Pro has been tested. Use the [first-board protocol](hardware/t-deck-pro.md) and [blank run record](hardware/run-template.md) to document the original firmware before any flash and test future Tasc builds separately.

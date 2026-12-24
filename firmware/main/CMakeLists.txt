@@ -1,6 +1,35 @@
-idf_component_register(SRCS "main.c" "shell.c" "screen.c"
+idf_component_register(SRCS "main.c" "shell.c" "screen.c" "notes_vm.c"
                        INCLUDE_DIRS "."
                        PRIV_REQUIRES esp_driver_uart nvs_flash esp_app_format esp_system)
+
+if(CONFIG_ESP_MAIN_TASK_STACK_SIZE LESS 32768)
+    message(FATAL_ERROR "WebAssembly needs the new stack defaults. Regenerate this build directory's sdkconfig.")
+endif()
+
+set(vm "$ENV{WASM3_ROOT}/source")
+if(NOT EXISTS "${vm}/wasm3.h")
+    message(FATAL_ERROR "Use the firmware Docker image or set WASM3_ROOT to the pinned wasm3 checkout.")
+endif()
+add_subdirectory("${vm}" "${CMAKE_BINARY_DIR}/wasm3")
+# Use the embedded defaults, with normal flash placement for interpreter code.
+target_compile_definitions(m3 PUBLIC ESP32 M3_IN_IRAM M3_HAS_TAIL_CALL=0
+    d_m3MaxNativeStack=20480 d_m3HasGasMetering=1)
+target_compile_options(m3 PRIVATE -O2 -freorder-blocks)
+target_link_libraries(${COMPONENT_LIB} PRIVATE m3)
+
+set(apps "${CMAKE_CURRENT_LIST_DIR}/../apps")
+file(READ "${apps}/sha256.json" digests)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${apps}/sha256.json")
+foreach(app rust go)
+    set(binary "${apps}/${app}.wasm")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${binary}")
+    file(SHA256 "${binary}" digest)
+    string(JSON expected GET "${digests}" "${app}.wasm")
+    if(NOT digest STREQUAL expected)
+        message(FATAL_ERROR "Unexpected ${app}.wasm digest. Check the Notes bundle.")
+    endif()
+    target_add_binary_data(${COMPONENT_LIB} "${binary}" BINARY)
+endforeach()
 
 set(cores "${CMAKE_CURRENT_LIST_DIR}/../cores")
 set(archive "${CMAKE_BINARY_DIR}/native/${TASC_CORE}/libtasc_core.a")

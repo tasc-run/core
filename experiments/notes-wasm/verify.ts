@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 import assert from 'node:assert/strict';
-import { launch, type Storage } from './host.ts';
+import { launch as instantiate, type Language, type Storage } from './host.ts';
+
+const directory = process.argv[2] === '--bundled' ? new URL('../../firmware/apps/', import.meta.url) : undefined;
+const launch = (language: Language, storage: Storage) => instantiate(language, storage, directory);
 
 const encode = (text: string) => new TextEncoder().encode(text);
 let saved: Uint8Array = new Uint8Array();

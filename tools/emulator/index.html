@@ -20,7 +20,12 @@
         <button data-key="boot-rust" aria-pressed="false" disabled>Rust<span>Reference</span></button>
         <button data-key="boot-tinygo" aria-pressed="false" disabled>TinyGo<span>Experimental</span></button>
       </div>
-      <p class="core-hint">Choose a Core to restart QEMU. Saved notes stay on this device.</p>
+      <div class="apps" role="group" aria-labelledby="app-label">
+        <span id="app-label">Notes <span>WebAssembly</span></span>
+        <button data-key="app-rust" aria-pressed="false" disabled>Rust</button>
+        <button data-key="app-go" aria-pressed="false" disabled>Go</button>
+      </div>
+      <p class="core-hint">Switch Notes apps without restarting. A restart or Core change loads the Rust app and keeps your saved note.</p>
       <div id="navigation">
         <h1>Device console</h1>
         <p>Use the arrow keys to select a row. Press Enter to open it and Escape to return home.</p>

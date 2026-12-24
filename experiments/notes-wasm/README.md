@@ -1,17 +1,28 @@
 # One note, two guest languages
 
-These small Rust and Go examples exercise the same interface from a TypeScript test host. The host can run either module, hand the saved bytes to a fresh instance of the other language, and check its result. The examples use one note and one trusted test host. This interface is experimental.
+The firmware bundles two implementations of Notes compiled to WebAssembly. Both use the same experimental interface. A separate TypeScript test host can pass saved bytes to a fresh instance of the other language and check its result.
 
 ## Run
 
-Use Rust with the `wasm32-unknown-unknown` standard library, TinyGo with `wasm-opt`, and Node.js 22.23.4 or newer. From Core run the following.
+From Core, use Node.js 22.23.4 or current Node.js 24 LTS or newer. This command checks the source, compiler recipe and [packaged modules](../../firmware/apps/) against the SHA-256 manifest and exercises both modules on the host. A clean checkout needs no guest compilers for this check.
+
+```sh
+node experiments/notes-wasm/bundle.mjs
+```
+
+Use `pnpm --dir ../workspace firmware:apps` for the separate QEMU integration test. The emulated ESP32-S3 runs the bundled modules inside the firmware. This test uses temporary flash, separate from the monitor and terminal.
+
+## Rebuild from source
+
+The packaged versions used Rust 1.99.1 with the `wasm32-unknown-unknown` target, Go 1.27.5, TinyGo 0.45.0 and Binaryen 134.a. Put `rustc`, `go`, `tinygo` and `wasm-opt` on PATH or set `WASMOPT` to the optimizer path. A different toolchain can produce different bytes.
 
 ```sh
 node experiments/notes-wasm/build.mjs
-node experiments/notes-wasm/verify.ts
 ```
 
-Once both examples have built, use `pnpm --dir ../workspace firmware:apps` to test against the emulated ESP32-S3. Node executes the modules in Docker. It stages the bytes from the guest, sends the write over UART and checks the firmware acknowledgment. Each read starts with the note restored by a new QEMU process using the same temporary flash. This test never uses the monitor's or terminal's saved notes.
+This compiles into the ignored `build/` directory, runs the same host tests there and compares the new hashes to the manifest. Digest checks alone cannot prove that a binary came from the listed sources. Rebuild independently when reviewing a change.
+
+For intentional updates run `node experiments/notes-wasm/build.mjs --update`. This compiles and tests both guests before replacing the packaged files and manifest. Run the bundle and QEMU checks again, then review and commit the source, recipe, manifest and modules together.
 
 ## Contract
 
@@ -21,4 +32,4 @@ Once both examples have built, use `pnpm --dir ../workspace firmware:apps` to te
 - `load() -> i32` returns the number of bytes read into the guest buffer or -1 on failure. The host reads only that range.
 - The test host loads only the two local examples. It has no WASI imports, application installation, resource metering or isolation for untrusted code.
 
-Rust 1.99.1 produced a 1,259-byte module. Go 1.27.5 with TinyGo 0.45.0 produced a 1,596-byte module. Each build used an 8 KiB stack and started with one 64 KiB WebAssembly memory page. File size and initial linear memory exclude the host, execution engine and firmware.
+The packaged Rust module is 1,259 bytes and the Go module is 1,596 bytes. Each build used an 8 KiB stack and started with one 64 KiB WebAssembly memory page. File size and initial linear memory exclude the host, execution engine and firmware.

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { limit, runDevice } from './console.mjs';
@@ -66,6 +66,74 @@ async function persistence(boot) {
   });
 }
 
+// Node only inspects the image and drives UART. No guest execution on the host.
+async function applications(layout, path) {
+  const { core, image } = layout;
+  const sizes = {};
+  for (const app of ['rust', 'go']) {
+    const bytes = readFileSync('apps/' + app + '.wasm');
+    assert.ok(image.includes(bytes), 'Missing embedded ' + app + ' guest');
+    sizes[app] = bytes.length;
+  }
+  let note = '';
+  await runDevice(layout, path, async device => {
+    await device.snapshot('notes');
+    for (const app of ['rust', 'go']) {
+      const start = await device.snapshot('app-' + app);
+      assert.equal(start.note, note);
+      assert.deepEqual(start.wasm, { app, bytes: sizes[app], reads: 1, writes: 0 });
+      const text = 'Caffè a Torino\n' + app + ' → ' + core + ' 🌍';
+      const saved = await device.snapshot('save', text);
+      assert.deepEqual(saved.wasm, { ...start.wasm, reads: 2, writes: 1 });
+      assert.deepEqual((await device.snapshot('save', text)).wasm, saved.wasm);
+      for (const invalid of ['app invalid', 'app ']) {
+        device.send(invalid);
+        await device.until('APP ERROR');
+      }
+      device.send('note set f4908080');
+      await device.until('NOTE ERROR');
+      const unchanged = await device.snapshot('notes');
+      assert.equal(unchanged.note, text);
+      assert.deepEqual(unchanged.wasm, saved.wasm);
+      note = app === 'rust' ? 'R'.repeat(limit) : 'è'.repeat(limit / 2);
+      const full = await device.snapshot('save', note);
+      assert.deepEqual(full.wasm, { ...start.wasm, reads: 3, writes: 2 });
+      const other = await device.snapshot(app === 'go' ? 'app-rust' : 'app-go');
+      assert.equal(other.note, note);
+      assert.equal(other.pixels, full.pixels);
+      assert.equal((await device.snapshot('reboot')).app, 'rust');
+      const restored = await device.snapshot('notes');
+      assert.equal(restored.note, note);
+      assert.equal(restored.pixels, full.pixels);
+      console.log('PASS', core, 'Core /', app, 'Wasm, 3 guest rejections, UTF-8, readback, 512 B, app switch and reboot');
+    }
+  });
+  await runDevice(layout, path, async device => {
+    assert.equal((await device.snapshot('notes')).note, note);
+    assert.equal((await device.snapshot('app-go')).note, note);
+    const cleared = await device.snapshot('clear');
+    assert.deepEqual(cleared.wasm, { app: 'go', bytes: sizes.go, reads: 2, writes: 1 });
+    assert.equal((await device.snapshot('app-rust')).note, '');
+    await device.snapshot('reboot');
+    assert.equal((await device.snapshot('notes')).note, '');
+    console.log('PASS', core, 'Go → Rust after cold boot and shared deletion');
+    const heap = async () => {
+      const { output } = await device.snapshot('status');
+      const match = output.join('\n').match(/Heap free: (\d+) bytes/);
+      assert.ok(match);
+      return Number(match[1]);
+    };
+    const before = await heap();
+    for (let i = 0; i < 5; i++) {
+      await device.snapshot('app-go');
+      await device.snapshot('app-rust');
+    }
+    const after = await heap();
+    assert.ok(after >= before - 256, 'Heap declined across guest reloads');
+    console.log('PASS', core, '10 guest switches, free heap', before, '→', after);
+  });
+}
+
 // Compare the actual UART and raster produced by independent firmware images.
 // Status contains a live heap reading, checked separately on every boot.
 async function switchTest(layouts, path) {
@@ -88,6 +156,7 @@ async function switchTest(layouts, path) {
       else contract = trace;
       console.log('PASS', core, 'loaded', Buffer.byteLength(note), 'bytes on shared test flash');
       if (next !== null) {
+        if (core === 'tinygo') await device.snapshot('app-go');
         const saved = await device.snapshot(next ? 'save' : 'clear', next);
         note = next;
         pixels = saved.pixels;
@@ -98,6 +167,7 @@ async function switchTest(layouts, path) {
 }
 
 const requested = process.argv[2] ?? 'both';
+const appsOnly = process.argv[3] === 'apps';
 const selected = requested === 'both' ? cores : [selectCore(requested)];
 const folder = mkdtempSync(join(tmpdir(), 'tasc-'));
 try {
@@ -105,6 +175,8 @@ try {
   for (const core of selected) {
     const layout = await buildImage(core);
     layouts.set(core, layout);
+    await applications(layout, join(folder, core + '-apps.bin'));
+    if (appsOnly) continue;
     await persistence(run => runDevice(layout, join(folder, core + '.bin'), run));
     console.log('PASS independent suite for', core);
   }

@@ -43,7 +43,7 @@ static bool save_note(const char *text)
 }
 
 static const Platform platform = {
-    "esp32s3", "0.1.0-dev", free_heap, init_storage, record, load_note, save_note
+    "esp32s3", "0.1.0-dev", free_heap, init_storage, record, load_note, save_note, NULL
 };
 
 static void reset_output(void)

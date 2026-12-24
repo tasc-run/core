@@ -33,5 +33,11 @@ ENV PATH="/opt/rust/bin:/opt/tinygo/bin:/opt/go/bin:${PATH}" \
 RUN --mount=type=bind,source=install-cores.sh,target=/tmp/install-cores.sh \
     bash /tmp/install-cores.sh "$TARGETARCH"
 ENV CARGO_NET_OFFLINE=true GOPROXY=off
+# Only compile the interpreter. No WASI or host filesystem bindings.
+RUN curl -fsSL --retry 3 https://codeload.github.com/wasm3/wasm3/tar.gz/28ecb9af6d2040e474a70f7cb7f43666740141fb -o /tmp/wasm3.tar.gz \
+    && echo '5ecbb8851bd9acb54a83be10f0536167cb0da13b007406578761672b0bd94b18  /tmp/wasm3.tar.gz' | sha256sum -c - \
+    && mkdir /opt/wasm3 && tar xzf /tmp/wasm3.tar.gz --strip-components=1 -C /opt/wasm3 --wildcards '*/source/*' '*/LICENSE' \
+    && rm /tmp/wasm3.tar.gz
+ENV WASM3_ROOT=/opt/wasm3
 ENTRYPOINT ["/bin/bash", "/opt/esp/entrypoint.sh"]
 CMD ["idf.py", "build"]

@@ -25,9 +25,11 @@ jobs:
           node-version: 24
       - name: Test the simulator and emulator tooling
         run: node --test
+      - name: Verify the bundled Notes guests and their source digests
+        run: node experiments/notes-wasm/bundle.mjs
       - name: Build the ESP-IDF environment
         run: docker build --tag tasc-local/firmware:dual-idf-6.1.1 docker/firmware
-      - name: Run both cores, common driver tests and cross-boot compatibility in QEMU
+      - name: Test both cores, bundled WebAssembly apps and cross-boot compatibility in QEMU
         run: |
           mkdir -p firmware/build
           docker run --rm --init --network none --cap-drop ALL \
@@ -41,6 +43,7 @@ jobs:
         with:
           name: tasc-qemu-only-${{ github.sha }}
           path: |
+            LICENSES/wasm3-MIT.txt
             firmware/build/rust/tasc.elf
             firmware/build/rust/tasc.bin
             firmware/build/rust/qemu_flash.bin

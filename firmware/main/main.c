@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "shell.h"
+#include "notes_vm.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -10,6 +11,9 @@
 #include "nvs.h"
 #include "nvs_flash.h"
 
+static bool load_note(char *text);
+static bool save_note(const char *text);
+
 static bool init_storage(void)
 {
     // Do not erase or reformat storage to recover from an initialization failure.
@@ -17,7 +21,7 @@ static bool init_storage(void)
     if (result != ESP_OK) {
         printf("NVS error: %s\n", esp_err_to_name(result));
     }
-    return result == ESP_OK;
+    return result == ESP_OK && notes_start(load_note, save_note);
 }
 
 static bool load_note(char *text)
@@ -73,8 +77,9 @@ void app_main(void)
         .free_heap = esp_get_free_heap_size,
         .init_storage = init_storage,
         .line = console_line,
-        .load_note = load_note,
-        .save_note = save_note,
+        .load_note = notes_load,
+        .save_note = notes_save,
+        .app = notes_app,
     };
     ESP_ERROR_CHECK(uart_driver_install(UART_NUM_0, 2048, 0, 0, NULL, 0));
     static Shell shell;

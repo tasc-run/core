@@ -19,6 +19,16 @@ In the [monitor](http://127.0.0.1:4178), choose the other Core to boot a new QEM
 
 The monitor and terminal each use a private virtual device. A Core change on one does not change the other's note. The launcher checks the flash layout before updating an image. If booting a new Core fails during a monitor switch, the monitor attempts to restore the previous image and restart it. An unexpected QEMU exit stops the monitor.
 
+## WebAssembly apps
+
+Open Notes and save some text. In **Notes / WebAssembly**, switch from Rust to Go. The text and pixels stay the same. Edit the note in Go, restart the firmware and open Notes again. Every boot starts the Rust app on the chosen Core. The saved note belongs to the device.
+
+Both images embed [two trusted modules](apps/) and a pinned [wasm3 interpreter](https://github.com/wasm3/wasm3/tree/28ecb9af6d2040e474a70f7cb7f43666740141fb) ([MIT](../LICENSES/wasm3-MIT.txt)). The [firmware adapter](main/notes_vm.c) validates each module, limits linear memory to one 64 KiB page and meters execution. The only imports are `tasc.note_read` and `tasc.note_write`. On every activation the app must reject invalid UTF-8, a control character and an oversized length before storage becomes available. A replacement must also load the current note exactly before the previous instance is released.
+
+The Core validates commands and skips unchanged edits. For a change the firmware calls the guest's `save`. Its write import must match the pending bytes exactly once. Only a successful return permits an NVS commit. The guest then reads back the stored bytes through `load` and the Core checks the result. A guest failure cannot trigger a native write fallback.
+
+Run `pnpm firmware:apps` from Workspace to test Rust and Go on both cores or add `--core tinygo` to test just that image. Node drives UART and checks the flash image. The ESP32-S3 executes the guest code. The optional [source rebuild and Node tests](../experiments/notes-wasm/) are separate.
+
 ## Build and verification
 
 With [Workspace](https://github.com/tasc-run/workspace/blob/main/docs/index.md#run-tasc-locally) alongside Core, use `pnpm --dir ../../workspace firmware:test` from this directory. It runs both host suites, boots both Xtensa images independently and alternates the cores on a single disposable flash. Passing `--core rust` or `--core tinygo` limits the QEMU run to that implementation and skips the cross-boot sequence.
@@ -36,7 +46,7 @@ idf.py -B build/rust -DTASC_CORE=rust build
 idf.py -B build/rust qemu --qemu-extra-args='-nic none' monitor
 ```
 
-Use `build/tinygo` and `-DTASC_CORE=tinygo` for TinyGo. Each build directory has its own generated configuration, `tasc.elf`, `tasc.bin`, bootloader and partition table. The GUI builds under `build/screen/<core>/`. Exit IDF Monitor with Ctrl+].
+Use `build/tinygo` and `-DTASC_CORE=tinygo` for TinyGo. Each build directory has its own generated configuration, `tasc.elf`, `tasc.bin`, bootloader and partition table. The GUI builds under `build/screen/<core>/`. Old generated configurations using the previous 6 KiB main stack are backed up as `sdkconfig.pre-wasm` and updated to 32 KiB. For custom builds set `CONFIG_ESP_MAIN_TASK_STACK_SIZE` to at least 32768. Exit IDF Monitor with Ctrl+].
 
 The UART0 console prints the first eight hexadecimal characters of the application ELF digest, `tasc.`, the firmware version, the target, free heap in bytes and the NVS initialization result. Successful initialization leads to Home and `System ready.`. If NVS initialization fails the shell remains available with `System degraded.` and the error code. It does not erase the partition to recover.
 
@@ -59,6 +69,8 @@ Send lowercase commands followed by CR, LF or CRLF. Input is not echoed. Backspa
 | `open` | Show the selected page |
 | `home`, `back` | Return to Home, preserving focus |
 | `status` | Refresh the heap reading and show the startup storage result |
+| `app` | Report the active Wasm module, its size, successful guest reads and writes, and rejection checks for this instance |
+| `app rust`, `app go` | Switch the Notes implementation without restarting the Core |
 | `notes` | Open the note and read `NOTE ` followed by its hex-encoded UTF-8 bytes |
 | `write Caffè` | Replace the note with a single UTF-8 line |
 | `note set 410a42` | Write two lines, A and B. Use hexadecimal pairs for multiline notes |
@@ -73,4 +85,4 @@ Run `down`, `open`, `frame`, then `back` to inspect About and return to the same
 
 - [main.c](main/main.c) supplies UART0, the ESP-IDF app descriptor, heap, NVS and software reset. The [adapter](main/shell.c) frames UART input and performs the selected Core's requested operations. A changed note requires a successful commit and matching readback before the Core reports success. A failed verification blocks further writes until reboot.
 - [screen.c](main/screen.c) draws the shell pages. The [wordmark](main/wordmark.h) is a reserved Tasc brand asset. Regenerate it with `sh test/wordmark.sh` using ImageMagick and the sibling [Workspace artwork](https://github.com/tasc-run/workspace/blob/main/design-system/wordmark.svg), then inspect the diff. No image tools are needed to build.
-- The shell has no application runtime, cartridge installer, physical display driver or update mechanism. The [Rust and Go guests](../experiments/notes-wasm/) run on the host. The browser simulator is a separate prototype.
+- Only the two bundled Notes modules are supported. There is no installer, WASI, isolation guarantee for untrusted code, physical display driver or update mechanism. The browser simulator is a separate prototype.

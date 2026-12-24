@@ -12,6 +12,13 @@ export const commands = new Set([
 ]);
 export const limit = 512;
 
+function appReport(lines) {
+  const found = lines.findLast(line => line.startsWith('WASM '));
+  const fields = /^WASM (rust|go) bytes=(\d+) reads=(\d+) writes=(\d+) checks=3$/.exec(found);
+  if (!fields || !Number(fields[2]) || !Number(fields[3])) throw new Error('Missing WebAssembly report');
+  return { app: fields[1], bytes: Number(fields[2]), reads: Number(fields[3]), writes: Number(fields[4]) };
+}
+
 class Console {
   constructor({ build, core }, path) {
     this.core = core;
@@ -68,11 +75,16 @@ class Console {
       || !lines.some(line => /^Heap free: [1-9]\d* bytes$/.test(line))) {
       throw new Error('Invalid boot report or mismatched ELF');
     }
-    this.banner = [...lines.slice(lines.indexOf(build)), 'System ready.'];
+    const report = appReport(lines);
+    if (report.app !== 'rust' || report.reads !== 1 || report.writes !== 0) throw new Error('Invalid startup app');
+    this.banner = [...lines.slice(lines.indexOf(build)).filter(line => !line.startsWith('WASM ')), 'System ready.'];
   }
 
   async snapshot(command, note) {
-    if (command === 'save') {
+    const select = command === 'app-rust' || command === 'app-go';
+    if (select) {
+      this.send('app ' + command.slice(4));
+    } else if (command === 'save') {
       const data = Buffer.from(note);
       if (!data.length || data.length > limit) throw new Error('Invalid note length');
       this.send('note set ' + data.toString('hex'));
@@ -85,13 +97,16 @@ class Console {
       this.send(command);
       if (command === 'reboot') await this.boot();
     }
+    if (!select && command !== 'status') this.send('app');
     this.send('frame');
     const log = await this.until('FRAME 240 320');
     const rows = await this.until('END FRAME');
     if (rows.length !== 320 || rows.some(row => !/^[0-9a-f]{60}$/.test(row))) {
       throw new Error('Invalid 240 × 320 monochrome frame');
     }
-    const state = { core: this.core, boot: this.banner, pixels: rows.join(''), output: [] };
+    const wasm = appReport(log);
+    if (select && wasm.app !== command.slice(4)) throw new Error('Unconfirmed app selection');
+    const state = { core: this.core, app: wasm.app, wasm, boot: this.banner, pixels: rows.join(''), output: [] };
     for (const line of log) {
       if (line.startsWith('NOTE ')) {
         if (!/^NOTE (?:[0-9a-f]{2}){0,512}$/.test(line)) throw new Error('Notes unavailable');

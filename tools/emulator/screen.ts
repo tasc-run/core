@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 type Core = 'rust' | 'tinygo';
-type Frame = { core: Core; pixels: string; boot: string[]; output: string[]; revision: string; note?: string };
+type App = 'rust' | 'go';
+type Frame = { core: Core; app: App; pixels: string; boot: string[]; output: string[]; revision: string; note?: string };
 const canvas = document.querySelector('canvas')!;
 const ctx = canvas.getContext('2d')!;
 const state = document.querySelector<HTMLElement>('#state')!;
@@ -13,8 +14,8 @@ const clear = document.querySelector<HTMLButtonElement>('[data-key=clear]')!;
 const serial = document.querySelector('details')!;
 const keys: Record<string, string> = { ArrowUp: 'up', ArrowDown: 'down', Enter: 'open', Escape: 'back' };
 const buttons = [...document.querySelectorAll('button')];
-const coreButtons = buttons.filter(button => button.dataset.key?.startsWith('boot-'));
-let active: Core | undefined;
+const selectors = buttons.filter(button => button.hasAttribute('aria-pressed'));
+let active: Pick<Frame, 'core' | 'app'> | undefined;
 let busy = false;
 let saved = '';
 let revision = '';
@@ -65,7 +66,8 @@ async function send(key: string) {
   busy = true;
   note.readOnly = true;
   for (const button of buttons) button.disabled = true;
-  state.textContent = switching ? 'Building and starting the selected Core…' : 'Reading serial output…';
+  state.textContent = switching ? 'Building and starting the selected Core…'
+    : key.startsWith('app-') ? 'Loading the Notes app…' : 'Reading serial output…';
   try {
     const response = await fetch('/input/' + key, {
       method: 'POST', headers: { 'X-Tasc-Console': '1', 'X-Tasc-Revision': revision },
@@ -73,6 +75,7 @@ async function send(key: string) {
       signal: AbortSignal.timeout(switching ? 360000 : 20000),
     });
     if (response.status === 412) {
+      active = undefined;
       state.textContent = 'Device changed elsewhere. Keep a copy of edits and press Home.';
       return;
     }
@@ -80,7 +83,7 @@ async function send(key: string) {
     const frame: Frame = await response.json();
     const { pixels, boot, output: lines, note: text } = frame;
     draw(pixels);
-    active = frame.core;
+    active = { core: frame.core, app: frame.app };
     revision = frame.revision;
     output.textContent = [...boot, ...lines].join('\n');
     output.scrollTop = output.scrollHeight;
@@ -90,9 +93,9 @@ async function send(key: string) {
     document.querySelector<HTMLElement>('#navigation')!.hidden = editing;
     editor.hidden = !editing;
     saved = note.value = text ?? '';
-    state.textContent = 'QEMU connected · ' + (active === 'rust' ? 'Rust' : 'TinyGo');
+    state.textContent = 'QEMU connected · ' + (active.core === 'rust' ? 'Rust' : 'TinyGo') + ' Core';
   } catch {
-    if (switching) active = undefined;
+    active = undefined;
     state.textContent = switching ? 'Core change unconfirmed. Press Home to reconnect.'
       : key === 'save' || key === 'clear'
       ? 'Write unconfirmed. Keep a copy and check QEMU.'
@@ -101,8 +104,8 @@ async function send(key: string) {
     busy = false;
     note.readOnly = false;
     for (const button of buttons) button.disabled = false;
-    for (const button of coreButtons) {
-      const running = button.dataset.key === 'boot-' + active;
+    for (const button of selectors) {
+      const running = button.dataset.key === 'boot-' + active?.core || button.dataset.key === 'app-' + active?.app;
       button.setAttribute('aria-pressed', String(running));
       button.disabled = running || !active;
     }

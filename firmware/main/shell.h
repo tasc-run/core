@@ -12,6 +12,7 @@ typedef struct {
     void (*line)(const char *text);
     bool (*load_note)(char *text);
     bool (*save_note)(const char *text);
+    bool (*app)(const char *name, const char *current);
 } Platform;
 
 typedef struct {

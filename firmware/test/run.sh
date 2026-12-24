@@ -18,3 +18,15 @@ run_suite 1 rust
 cp cores/tinygo/core.go test/host_go.go "$out/"
 (cd "$out" && CGO_ENABLED=1 go build -buildmode=c-archive -o tinygo.a core.go host_go.go)
 run_suite 2 tinygo
+
+# The firmware container includes GNU ld and the pinned interpreter. Link the
+# same module bytes against fake storage to exercise I/O failures off device.
+if [ -n "${WASM3_ROOT:-}" ]; then
+    (cd apps && ld -r -b binary rust.wasm go.wasm -o "$out/guests.o")
+    src="$WASM3_ROOT/source"
+    "${CC:-cc}" -std=gnu17 -O2 -Imain -I"$src" -DESP32 -DM3_IN_IRAM -DM3_HAS_TAIL_CALL=0 \
+        -Dd_m3HasGasMetering=1 -Dd_m3MaxNativeStack=20480 \
+        test/notes_vm_test.c main/notes_vm.c "$out/guests.o" "$src"/m3_*.c \
+        -Wl,-z,noexecstack -lm -o "$out/notes-vm"
+    "$out/notes-vm"
+fi

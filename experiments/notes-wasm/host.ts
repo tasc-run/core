@@ -16,9 +16,9 @@ interface Notes extends WebAssembly.Exports {
   save(length: number): number;
 }
 
-export async function launch(language: Language, storage: Storage) {
+export async function launch(language: Language, storage: Storage, directory = new URL('./build/', import.meta.url)) {
   if (!['rust', 'go'].includes(language)) throw new Error('Unknown example');
-  const bytes = await readFile(new URL(`./build/${language}.wasm`, import.meta.url));
+  const bytes = await readFile(new URL(`${language}.wasm`, directory));
   const module = await WebAssembly.compile(bytes);
   let app: Notes;
   function view(ptr: number, len: number) {

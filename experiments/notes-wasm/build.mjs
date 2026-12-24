@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: MPL-2.0
 import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
+import { checkBundle } from './bundle.mjs';
 
+if (process.argv.length > 3 || (process.argv[2] && process.argv[2] !== '--update')) {
+  throw new Error('Usage: node build.mjs [--update]');
+}
 const cwd = import.meta.dirname;
 mkdirSync(new URL('./build/', import.meta.url), { recursive: true });
 function run(tool, args) {
@@ -18,3 +22,4 @@ run('rustc', ['--edition', '2021', '--target', 'wasm32-unknown-unknown', '--crat
 run('tinygo', ['build', '-target=wasm-unknown', '-gc=none', '-scheduler=none', '-panic=trap',
   '-opt=z', '-no-debug', '-stack-size=8KB', '-o', 'build/go.wasm', 'notes.go']);
 run(process.execPath, ['verify.ts']);
+checkBundle(new URL('./build/', import.meta.url), process.argv[2] === '--update');

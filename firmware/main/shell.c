@@ -32,6 +32,7 @@ static void report(const Shell *shell)
     snprintf(line, sizeof line, "Heap free: %lu bytes", (unsigned long)p->free_heap());
     p->line(line);
     p->line(shell->core.storage ? "Storage: ready" : "Storage: unavailable");
+    if (p->app && shell->core.storage) p->app("", shell->core.note);
 }
 
 static void show(Shell *shell)
@@ -82,11 +83,20 @@ void shell_boot(Shell *shell, const Platform *platform)
 static bool execute(Shell *shell)
 {
     const Platform *p = shell->platform;
+    if (p->app && (!strcmp(shell->input, "app") || !strncmp(shell->input, "app ", 4))) {
+        const char *name = shell->used == 3 ? "" : shell->input + 4;
+        if (!shell->core.storage || shell->used == 4 || !p->app(name, shell->core.note)) {
+            p->line("APP ERROR");
+        } else if (*name) {
+            show(shell);
+        }
+        return false;
+    }
     uint32_t action = tasc_step(COMMAND, &shell->core, (const uint8_t *)shell->input,
                                 shell->used, shell->draft);
     if (action == WRITE) {
-        // The driver only performs I/O. The core decides whether readback
-        // matches the pending write and whether storage can still be used.
+        // The app must accept the edit before committing. The core checks
+        // readback and decides whether storage can still be used.
         bool ok = p->save_note((const char *)shell->draft) && p->load_note(shell->input);
         action = tasc_step(WRITE_RESULT, &shell->core, (const uint8_t *)shell->input,
                            ok ? (uint32_t)strlen(shell->input) : UINT32_MAX, shell->draft);
@@ -102,6 +112,7 @@ static bool execute(Shell *shell)
     case HELP:
         p->line("Commands: help status home up down open back splash frame reboot notes");
         p->line("Notes: write <text> | note set <UTF-8 hex> | note clear");
+        if (p->app) p->line("WebAssembly: app | app rust | app go");
         break;
     case FRAME:
         screen_dump(p->line);
