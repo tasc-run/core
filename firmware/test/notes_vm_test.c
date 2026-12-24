@@ -201,7 +201,7 @@ static void check_events(const NotesStorage *drivers)
     assert(!event_action(0, 0));
     EventFrame frame;
     package.required &= ~FEATURE_TIMER;
-    Vm *restricted = event_vm_new(&package, 0, &frame);
+    Vm *restricted = event_vm_new(&package, 0, NULL, &frame);
     assert(restricted && !event_vm_step(restricted, EVENT_TICK, 1, frame.state, &frame));
     assert(!event_vm_step(restricted, EVENT_TOGGLE, 0, frame.state, &frame));
     vm_free(restricted);
@@ -264,6 +264,51 @@ static void check_events(const NotesStorage *drivers)
     assert(manager_command("remove timer", stored, text) && !event_open() && !records[2].state);
     assert(!strcmp(stored, "Caffè") && !commits && notes_can_write());
     puts("PASS event packages, timers, grant reset, private checkpoints and Notes isolation");
+}
+
+static void check_widgets(const NotesStorage *drivers)
+{
+    static uint8_t bytes[APP_BYTES];
+    char text[NOTE_BYTES + 1];
+    size_t size = read_timer("../examples/calculator/dist/calculator.tasc", bytes);
+    upload(bytes, size, "calculator", false);
+    assert(manager_command("commit", stored, text) && event_widgets());
+    assert(records[2].format == RECORD_PRIVATE && records[2].grants == DATA_READ);
+    assert(!event_input("paste") && !event_input("paste-") && !event_input("paste-0a"));
+    assert(!event_input("paste-7f") && !event_input("paste-31ff") && !event_input("paste-333"));
+    unsigned before = record_writes;
+    assert(event_input("key-54") && event_input("key-42") && event_input("key-55") && event_input("key-61"));
+    assert(!strcmp(event_widgets()->value, "42") && record_writes == before);
+    assert(event_access(true) && record_writes == ++before);
+    assert(event_input("copy") && event_input("key-67") && event_input("paste"));
+    assert(!strcmp(event_widgets()->value, "42"));
+    assert(event_input("paste-2d312c35") && !strcmp(event_widgets()->value, "-1.5"));
+    assert(event_input("older") && !strcmp(event_widgets()->caption, "6 * 7"));
+    assert(event_input("newer") && !strcmp(event_widgets()->value, "-1.5"));
+    assert(event_input("older") && event_input("recall") && !strcmp(event_widgets()->value, "42"));
+    assert(record_writes == before);
+
+    size = read_timer("../examples/calculator/dist/calculator-go.tasc", bytes);
+    upload(bytes, size, "calculator", true);
+    assert(manager_command("commit", stored, text) && records[2].grants == DATA_READ);
+    assert(event_input("older") && !strcmp(event_widgets()->caption, "6 * 7"));
+    assert(event_input("erase-history") && event_input("older") && !strcmp(event_widgets()->caption, "No history"));
+    assert(manager_start(drivers, &store, text) && event_open() && !event_input("paste"));
+    assert(event_input("older") && !strcmp(event_widgets()->value, "42"));
+    assert(event_access(true));
+    fail_record = true;
+    assert(!event_input("erase-history") && !event_access(true));
+    fail_record = false;
+    assert(manager_start(drivers, &store, text) && event_open());
+    assert(event_input("older") && !strcmp(event_widgets()->value, "42"));
+    assert(manager_command("remove calculator", stored, text));
+    assert(!memcmp(records[2].data, (uint8_t[EVENT_DATA_BYTES]){0}, EVENT_DATA_BYTES));
+    upload(bytes, size, "calculator", false);
+    assert(manager_command("commit", stored, text) && event_input("older"));
+    assert(!strcmp(event_widgets()->caption, "No history"));
+    assert(manager_command("remove calculator", stored, text));
+    assert(!strcmp(stored, "Caffè") && !commits && notes_can_write());
+    puts("PASS private history, volatile clipboard, update, consent, failure recovery and slot reuse");
 }
 
 static void check_without_notes(const NotesStorage *drivers)
@@ -350,6 +395,7 @@ int main(void)
     assert(!notes_app("go", stored));
     device_configure(QEMU_READY, FEATURE_ALL);
     check_events(&drivers);
+    check_widgets(&drivers);
     fail_hash = true;
     assert(manager_start(&drivers, &store, text) && !manager_available());
     fail_hash = false;

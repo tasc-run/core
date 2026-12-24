@@ -7,17 +7,21 @@ type Core = 'rust' | 'tinygo';
 type App = { id: string; revision: number; requested: string[]; events?: boolean };
 type Features = { requires: string[]; optional: string[] };
 type Inspection = App & Features & { digest: string; bytes: number };
+type GuestUI = { title: string; caption: string; value: string; focus: number; columns: number; actions: string };
 type Device = {
+  launcher?: string;
   core: Core;
   device: { model: string; id: string; supported: string[]; enabled: string[] };
   package: App | null;
-  event?: { id: string; remaining: number; duration: number; running: boolean; access: 'write' | 'read'; error: boolean };
+  event?: { id: string; access: 'write' | 'read'; error: boolean } & (
+    { ui: GuestUI; running: false } | { ui?: undefined; remaining: number; duration: number; running: boolean }
+  );
   apps: (App & Features & { active: boolean; bundled: boolean })[];
   access: 'read' | 'write';
 };
 type Display = { size: number; theme: 'system' | 'light' | 'dark'; saved: boolean };
 type Runtime = { page: string; selection: number; power: number; ready: number; saved: boolean };
-type Frame = Device & { runtime: Runtime; display: Display; pixels: string; boot: string[]; output: string[]; revision: string; note?: string };
+type Frame = Device & { clipboard?: string; runtime: Runtime; display: Display; pixels: string; boot: string[]; output: string[]; revision: string; note?: string };
 const shortcutNames = new Map([['notes-rust', 'Rust'], ['notes-go', 'Go']]);
 const canvas = document.querySelector('canvas')!;
 const ctx = canvas.getContext('2d')!;
@@ -42,6 +46,7 @@ const shortcuts = document.querySelector<HTMLElement>('#shortcuts')!;
 const access = document.querySelector<HTMLElement>('#access')!;
 const notes = document.querySelector<HTMLButtonElement>('[data-key=notes]')!;
 const homeItems = ['Status', 'About', 'Notes', 'Settings', 'Timer'];
+const dataAccess = document.querySelector<HTMLButtonElement>('#data-access')!;
 const timerAccess = document.querySelector<HTMLButtonElement>('#timer-access')!;
 const buttons = [...document.querySelectorAll<HTMLButtonElement>('main [data-key]')];
 const selectors = buttons.filter(button => button.hasAttribute('aria-pressed'));
@@ -180,25 +185,35 @@ function renderProfile({ model, id, supported, enabled }: Device['device']) {
   document.querySelector<HTMLElement>('#device-profile')!.hidden = false;
 }
 
-function renderApps({ package: pkg, apps, device, event }: Device) {
-  const timer = apps.find(app => app.events && app.id === event?.id);
-  document.querySelector('#current-app')!.textContent = pkg
-    ? pkg.id + ' · rev ' + pkg.revision : apps.length ? 'No active app' : 'No apps installed';
-  document.querySelector<HTMLElement>('#timer-controls')!.hidden = !event;
-  if (timer && event) {
-    document.querySelector('#current-app')!.textContent = timer.id + ' · rev ' + timer.revision;
+function renderApps({ package: pkg, apps, device, event, launcher }: Device) {
+  const guest = apps.find(app => app.events && app.id === event?.id);
+  const ui = event?.ui;
+  const current = guest ?? pkg;
+  document.querySelector('[data-key=timer]')!.textContent = launcher || ui?.title || 'Timer';
+  document.querySelector('#current-app')!.textContent = current
+    ? (ui?.title ?? current.id) + ' · rev ' + current.revision : apps.length ? 'No active app' : 'No apps installed';
+  document.querySelector<HTMLElement>('#timer-controls')!.hidden = !event || !!ui;
+  document.querySelector<HTMLElement>('#guest-ui')!.hidden = !ui;
+  document.querySelector<HTMLElement>('#guest-actions')!.hidden = !ui || !guest?.requested.includes('write');
+  if (ui) {
+    dataAccess.textContent = event.access === 'write' ? 'Disable saving' : 'Enable saving';
+    document.querySelector('#guest-caption')!.textContent = ui.caption;
+    document.querySelector('#guest-value')!.textContent = ui.value;
+    document.querySelector('#guest-focus')!.textContent = event.error ? 'Input failed' : 'Selected ' + ui.actions[ui.focus];
+  } else if (guest && event && !event.ui) {
     document.querySelector('#countdown')!.textContent = Math.floor(event.remaining / 60) + ':' +
       String(event.remaining % 60).padStart(2, '0') + (event.running ? ' · Running' : ' · Paused') +
       (event.error ? ' · Not saved' : '');
     timerAccess.textContent = event.access === 'write' ? 'Disable auto-save' : 'Enable auto-save';
-    timerAccess.disabled = !timer.requested.includes('write');
+    timerAccess.disabled = !guest.requested.includes('write');
   }
   document.querySelector('#app-hint')!.textContent = !pkg
     ? 'Open App Manager and choose a trusted .tasc file to install Notes.'
     : pkg.requested.includes('write') ? 'Each app has its own access to the shared note.'
     : 'This package only requests read access to the shared note.';
-  if (event) document.querySelector('#app-hint')!.textContent =
-    'Up and Down change the preset. Enter starts or pauses. Auto-save stores private progress on this device.';
+  if (event) document.querySelector('#app-hint')!.textContent = ui
+    ? 'Tap a key, type its shortcut or move with the arrows and press Enter. Press Escape to return Home.'
+    : 'Up and Down change the preset. Enter starts or pauses. Auto-save stores private progress on this device.';
   access.hidden = !pkg || !!event;
   const bundled = apps.filter(app => app.bundled);
   accessLabel.textContent = (pkg && bundled.some(app => app.active) && shortcutNames.get(pkg.id) || 'Note') + ' access';
@@ -301,7 +316,10 @@ openManager.addEventListener('click', () => {
 });
 document.querySelector('#close-manager')!.addEventListener('click', () => manager.close());
 manager.addEventListener('cancel', event => { if (busy) event.preventDefault(); });
-manager.addEventListener('close', clearPreview);
+manager.addEventListener('close', () => {
+  clearPreview();
+  if (active?.event?.ui) canvas.focus({ preventScroll: true });
+});
 choose.addEventListener('click', () => file.click());
 for (const example of manager.querySelectorAll<HTMLButtonElement>('[data-example]')) {
   example.onclick = async () => {
@@ -348,6 +366,7 @@ async function send(key: string, payload?: string | File | ArrayBuffer, digest?:
   }
   if (key === 'remove' && !confirm('Remove ' + payload + ' from this device? ' +
       (active?.apps.some(app => app.id === payload && app.events) ? 'Its private progress will be deleted.' : 'Your saved note will stay.'))) return;
+  if (key === 'erase-history' && !confirm('Clear this app’s history on the device?')) return;
   if (key === 'save' && save.disabled) return;
   if (key === 'clear') {
     if (clear.disabled || !confirm('Delete the saved note and discard any edits?')) return;
@@ -358,7 +377,7 @@ async function send(key: string, payload?: string | File | ArrayBuffer, digest?:
   if (managing) {
     managerStatus.textContent = key === 'inspect' ? 'Checking package…' : 'Updating the device…';
   } else {
-    state.textContent = switching ? 'Building and starting the selected Core…'
+    state.textContent = switching ? 'Starting the selected Core…'
       : key.startsWith('access-') ? 'Saving access on the device…'
       : key.startsWith('app-') ? 'Loading the Notes app…' : 'Reading serial output…';
   }
@@ -392,7 +411,7 @@ async function send(key: string, payload?: string | File | ArrayBuffer, digest?:
     const { pixels, boot, output: lines, note: text } = frame;
     display = frame.display;
     draw(pixels);
-    active = { core: frame.core, device: frame.device, package: frame.package, apps: frame.apps, access: frame.access, event: frame.event };
+    active = { launcher: frame.launcher, core: frame.core, device: frame.device, package: frame.package, apps: frame.apps, access: frame.access, event: frame.event };
     revision = frame.revision;
     renderProfile(frame.device);
     renderApps(active);
@@ -403,7 +422,8 @@ async function send(key: string, payload?: string | File | ArrayBuffer, digest?:
     home = page === 'Home';
     selection = frame.runtime.selection;
     splash = page === 'Splash';
-    canvas.setAttribute('aria-label', 'Tasc · ' + page);
+    const screenName = active.event?.ui?.title ?? page;
+    canvas.setAttribute('aria-label', 'Tasc · ' + screenName);
     canvas.classList.add('interactive');
     if (editing && editor.hidden) serial.open = false;
     if (!editing && !editor.hidden) serial.open = true;
@@ -415,9 +435,16 @@ async function send(key: string, payload?: string | File | ArrayBuffer, digest?:
       if (!managing || key === 'launch') note.focus({ preventScroll: true });
     }
     state.textContent = 'QEMU connected · ' + (active.core === 'rust' ? 'Rust' : 'TinyGo') + ' Core'
-      + ' · ' + page + (frame.runtime.saved ? '' : ' · Power settings not saved')
+      + ' · ' + screenName + (frame.runtime.saved ? '' : ' · Power settings not saved')
       + (display.saved ? '' : ' · Display settings not saved');
-    if (!active.event && lines.includes('Timer')) state.textContent = 'Install Timer from App Manager to use it on this device.';
+    if (key === 'copy' && frame.clipboard) {
+      try {
+        await navigator.clipboard.writeText(frame.clipboard);
+        state.textContent = 'Copied ' + frame.clipboard + ' on device and computer.';
+      } catch { window.prompt('Copied on device. Copy this value to your computer', frame.clipboard); }
+    }
+    if (active.event?.error) state.textContent = 'App command failed. Check access and input.';
+    if (!active.event && page === 'Timer') state.textContent = 'Install an event app from App Manager to use this slot.';
     if (managing) {
       clearPreview();
       if (key === 'launch') manager.close();
@@ -442,13 +469,46 @@ async function send(key: string, payload?: string | File | ArrayBuffer, digest?:
   }
 }
 
-timerAccess.onclick = () => send(active?.event?.access === 'write' ? 'event-read' : 'event-write');
+dataAccess.onclick = timerAccess.onclick = () => send(active?.event?.access === 'write' ? 'event-read' : 'event-write');
 window.setInterval(() => {
   if (active?.event?.running && !manager.open && !busy && !document.hidden) void send('frame');
 }, 1000);
 for (const button of buttons) button.addEventListener('click', () => send(button.dataset.key!));
+// The UART allows one request at a time. Preserve rapid keystrokes while
+// discarding queued input after a session change or an app exit.
+let guestQueue = Promise.resolve();
+function guestInput(command: string, value?: string) {
+  const guest = active?.event;
+  const core = active?.core;
+  guestQueue = guestQueue.then(async () => {
+    if (!manager.open && active?.event?.ui && active.core === core && active.event.id === guest?.id)
+      await send(command, value);
+  });
+}
+
+function pasteNumber(input: string) {
+  const value = input.trim();
+  if (!/^[+-]?(?:\d{1,8}(?:[.,]\d{0,6})?|[.,]\d{1,6})$/.test(value)) {
+    state.textContent = 'Paste a number with up to 8 whole and 6 decimal digits.';
+    return;
+  }
+  guestInput('paste', value);
+}
+document.querySelector<HTMLButtonElement>('#paste-value')!.onclick = async () => {
+  const session = active;
+  let input;
+  try { input = await navigator.clipboard.readText(); }
+  catch { input = window.prompt('Paste a number'); }
+  if (input !== null && active === session && active?.event?.ui) pasteNumber(input);
+};
+document.addEventListener('paste', event => {
+  if (manager.open || !active?.event?.ui || !event.clipboardData) return;
+  event.preventDefault();
+  pasteNumber(event.clipboardData.getData('text/plain'));
+});
+
 canvas.addEventListener('click', async event => {
-  if (busy || manager.open || !active) return;
+  if (manager.open || !active || (busy && !active.event?.ui)) return;
   const bounds = canvas.getBoundingClientRect();
   const x = Math.floor((event.clientX - bounds.left) * canvas.width / bounds.width);
   const y = Math.floor((event.clientY - bounds.top) * canvas.height / bounds.height);
@@ -474,6 +534,14 @@ canvas.addEventListener('click', async event => {
   if (y < Math.max(44, layout.header)) {
     if (x < 48) send('back');
     else if (x >= 192) send('home');
+  } else if (active.event?.ui) {
+    const { actions, columns } = active.event.ui;
+    const top = layout.header + 52;
+    if (x < 10 || x >= 230 || y < top || y >= 314) return;
+    // Match the native renderer, which rounds each cell boundary down.
+    const col = Math.ceil((x - 10 + 1) * columns / 220) - 1;
+    const row = Math.ceil((y - top + 1) * (actions.length / columns) / (314 - top)) - 1;
+    guestInput('key-' + actions.charCodeAt(row * columns + col));
   } else if (active.event) {
     if (y >= 160 && y < 208 && !active.event.running && (x < 72 || x >= 168)) send(x < 72 ? 'up' : 'down');
     else if (y >= 211 && y < 256) timerAccess.click();
@@ -513,6 +581,11 @@ document.addEventListener('keydown', event => {
     return;
   }
   if (!editor.hidden && event.key !== 'Escape') return;
+  if (active?.event?.ui && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'c' && !window.getSelection()?.toString()) {
+    event.preventDefault();
+    guestInput('copy');
+    return;
+  }
   if (event.altKey || event.ctrlKey || event.metaKey) return;
   if (home && event.key.toLowerCase() === 'n') {
     event.preventDefault();
@@ -520,6 +593,21 @@ document.addEventListener('keydown', event => {
     return;
   }
   if (event.key === 'Enter' && event.target instanceof Element && event.target.matches('button,summary')) return;
+  const ui = active?.event?.ui;
+  if (ui) {
+    const aliases = new Map([['Backspace', 'B'], ['Delete', 'C'], [',', '.']]);
+    const key = event.key.length === 1 && ui.actions.includes(event.key)
+      ? event.key : aliases.get(event.key) ?? event.key.toUpperCase();
+    const action = key.length === 1 && ui.actions.includes(key)
+      ? 'key-' + key.charCodeAt(0)
+      : new Map([['H', 'older'], ['J', 'newer'], ['R', 'recall'], ['Y', 'copy'], ['V', 'paste']]).get(key)
+        ?? navigate('Timer', { source: 'keyboard', key: event.key });
+    if (action) {
+      event.preventDefault();
+      guestInput(action);
+    }
+    return;
+  }
   const command = navigate(page, { source: 'keyboard', key: event.key });
   if (command) {
     event.preventDefault();

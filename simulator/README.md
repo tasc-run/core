@@ -1,6 +1,6 @@
 # Tasc simulator
 
-Open [Cartridges](https://sim.tasc.run/) for Notes, Clock and Timer or [System Core](https://sim.tasc.run/core/) to run the [Rust and TinyGo WebAssembly builds](wasm/) directly in your browser. System Core draws Home, Status, About, Notes, Settings and Timer with the [firmware renderer](../firmware/main/ui.c) compiled to WebAssembly. The browser presents the pixels and handles input and local storage. Core handles navigation, validation and confirmation of writes. The two cores share one 512-byte note. Cartridge mode has independent storage. Clearing site data removes both notes.
+Open [Cartridges](https://sim.tasc.run/) for Notes, Clock and Timer or [System Core](https://sim.tasc.run/core/) to run the [Rust and TinyGo WebAssembly builds](wasm/) directly in your browser. System Core draws Home, Status, About, Notes, Settings, Timer and Calculator with the [firmware renderer](../firmware/main/ui.c) compiled to WebAssembly. The browser presents the pixels and handles input and local storage. Core handles navigation, validation and confirmation of writes. The two cores share one 512-byte note. Cartridge mode has independent storage. Clearing site data removes both notes.
 
 The header names the simulated **LILYGO T-Deck Pro**. In System Core, **Home → About** shows the same model. Expand **Device & display** for the [driver profile](../firmware/drivers/) and the features available in your session. Cartridges supplies Clock and Timer from the browser. With storage blocked, Cartridges keeps a temporary note in memory and Core leaves Notes closed.
 
@@ -23,6 +23,18 @@ Open **Settings → Device**. Step through Display, Input, Services, Sensors and
 In Hardware lab, choose **Fix**, open **Settings → Power** and select **5%** in the lab. Core blocks sensor access. Select **Charging** and check Sensors again. Battery saver starts automatically at 10% or less while unplugged. A manual sensor block survives charging and Core changes. **Sleep now** suspends virtual services until a key press or tap. This tests UI and policy only.
 
 Choose **Partial preview** to inspect changed regions and the five-update limit. Turn **Touch off** to navigate with the keyboard, virtual buttons or a trackball. The trackball accepts a swipe or a tap. Reset simulation removes accessories and lab overrides. It keeps your saved preferences.
+
+## Calculator in System Core
+
+[Launch Calculator](https://sim.tasc.run/core/?app=calculator) or append `?app=calculator` to the local `/core/` URL. The fifth Home entry opens the selected event app, Timer or Calculator. Compare Rust v1 with Go v2 on either Core. Use the on-screen keys or move focus with the arrows and press Enter. Check `0.1+0.2=` → `0.3`, then clear and try `9/0=` → `Error`. A new digit starts a fresh calculation.
+
+System Core runs the pinned [Calculator packages](../examples/calculator/) with the [native renderer](../firmware/main/ui.md). Calculator requires display and storage and requests `data.read` and `data.write`. The two releases share the last ten operations in `tasc.app.calculator.data.v1` on this browser origin. Saves are automatic when storage is available. A failed write or a change in another tab stops saving in this session. The live calculation resets on reload.
+
+Use **H** for older entries, **J** for newer ones and **R** to recall a result into the current operand. **C** resets the calculation. Clear history separately. On the simulated keyboard use **Alt** before each of **W E R**, **S D F** or **Z X C** for digits 1–9, and the dedicated **0** key for zero.
+
+Use **Y** to copy the visible number and **V** to paste a decimal. The guest exchanges text through a 32-byte RAM buffer. The browser may ask for clipboard access or show a manual prompt. Your operating system controls the lifetime of text copied to its clipboard.
+
+In QEMU, choose **Enable saving** after each install or update. Switching previews leaves local QEMU flash untouched. For installation, updates and removal use the [firmware monitor](../firmware/#calculator). The [web catalog](https://ui.tasc.run/) shows the same app alongside the shared controls.
 
 ## Timer and Hardware lab
 

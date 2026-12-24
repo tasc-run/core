@@ -307,9 +307,38 @@ void ui_dialog(const Layout *layout, UiRect box, const char *title, const char *
     ui_text(ui_stack(box, 2, 0, 1), message, layout->caption, UI_CENTER, true);
 }
 
-static void launcher(const Layout *layout, unsigned selection)
+void ui_widgets(const WidgetLayout *keys, const char *value, const char *caption, unsigned focus, unsigned size)
 {
-    static const char *names[] = {"Status", "About", "Notes", "Settings", "Timer"};
+    const Layout *layout = ui_begin(size);
+    if (!keys || !keys->columns || keys->columns > 4 || !keys->count ||
+        keys->count > 5 * keys->columns || keys->count % keys->columns) return;
+    Face title = layout->title;
+    if (measure(keys->title, title) <= 144) toolbar(layout, keys->title, true);
+    else {
+        navigation(layout);
+        ui_text((UiRect){45, 0, 150, layout->header}, keys->title, layout->caption, UI_CENTER, true);
+        rectangle(12, layout->header - 1, TEXT_WIDTH, 1, true);
+    }
+    ui_text((UiRect){12, layout->header + 2, TEXT_WIDTH, 20}, caption, layout->caption, UI_RIGHT, true);
+    Face value_face = measure(value, title) > TEXT_WIDTH ? layout->body : title;
+    ui_text((UiRect){12, layout->header + 21, TEXT_WIDTH, 28}, value, value_face, UI_RIGHT, true);
+    int top = layout->header + 52;
+    UiRect area = {10, top, 220, 314 - top};
+    for (unsigned i = 0; i < keys->count; i++) {
+        const WidgetKey *key = &keys->keys[i];
+        UiRect box = ui_grid(area, keys->columns, keys->count / keys->columns, 0, i);
+        box.x += 2; box.y += 2; box.w -= 4; box.h -= 4;
+        ui_button(layout, box, key->label, key->primary, true);
+        if (focus == i) {
+            rectangle(box.x + 5, box.y + box.h - 6, box.w - 10, 2, !key->primary);
+            rectangle(box.x + 5, box.y + 4, box.w - 10, 2, !key->primary);
+        }
+    }
+}
+
+static void launcher(const Layout *layout, unsigned selection, const char *app)
+{
+    const char *names[] = {"Status", "About", "Notes", "Settings", app ? app : "Timer"};
     static const char *positions[] = {"1 / 5", "2 / 5", "3 / 5", "4 / 5", "5 / 5"};
     if (selection >= 5) selection = 0;
     int height = (HEIGHT - 2 * layout->header) / 5;
@@ -318,6 +347,11 @@ static void launcher(const Layout *layout, unsigned selection)
     UiRect area = {12, (HEIGHT - 5 * height) / 2, TEXT_WIDTH, 5 * height};
     ui_list(layout, area, names, 5, selection);
     system_footer(layout, "System", positions[selection]);
+}
+
+void ui_launcher(unsigned selection, unsigned size, const char *app)
+{
+    launcher(ui_begin(size), selection, app);
 }
 
 unsigned ui_adjust(unsigned action, unsigned value)
@@ -459,7 +493,7 @@ void ui_system(Page page, unsigned selection, unsigned size, unsigned identity,
             for (int i = 0; i < 14; ++i) pixels[139 + y][8 + i] = wordmark[y][i];
         return;
     case HOME:
-        launcher(layout, selection);
+        launcher(layout, selection, NULL);
         return;
     case STATUS:
         toolbar(layout, "Status", true);

@@ -60,6 +60,7 @@ static void show(Shell *shell)
         p->line("No app installed. Open App Manager.");
         shell->core.page = HOME;
     }
+    const WidgetPage *widget = p->events && p->events->widgets ? p->events->widgets() : NULL;
     screen_draw(shell);
     switch (shell->core.page) {
     case SPLASH:
@@ -71,10 +72,14 @@ static void show(Shell *shell)
         p->line(shell->core.selection == 1 ? "> About" : "  About");
         p->line(shell->core.selection == 2 ? "> Notes" : "  Notes");
         p->line(shell->core.selection == 3 ? "> Settings" : "  Settings");
-        p->line(shell->core.selection == 4 ? "> Timer" : "  Timer");
+        if (widget) {
+            char item[20];
+            snprintf(item, sizeof item, "%c %s", shell->core.selection == 4 ? '>' : ' ', widget->layout.title);
+            p->line(item);
+        } else p->line(shell->core.selection == 4 ? "> Timer" : "  Timer");
         break;
     case TIMER:
-        p->line("Timer");
+        p->line(widget ? "App" : "Timer");
         break;
     case SETTINGS:
         p->line("Settings");
@@ -242,6 +247,11 @@ static bool execute(Shell *shell)
                  (unsigned)shell->core.selection, (unsigned long)shell->power,
                  (unsigned long)device_ready(), shell->power_error ? "ERROR" : "OK");
         p->line(line);
+        const WidgetPage *widget = e && e->widgets ? e->widgets() : NULL;
+        if (widget) {
+            snprintf(line, sizeof line, "LAUNCHER %s", widget->layout.title);
+            p->line(line);
+        }
         return false;
     }
     if (shell->core.page == SLEEP) {
@@ -273,6 +283,14 @@ static bool execute(Shell *shell)
         unsigned action = !strcmp(line, "open") ? 1 : !strcmp(line, "reset") ? 2 :
             (!strcmp(line, "up") || !strcmp(line, "left")) ? 3 :
             (!strcmp(line, "down") || !strcmp(line, "right")) ? 4 : 0;
+        if (e->widgets && e->widgets() && (action || !strncmp(line, "key-", 4) ||
+            !strcmp(line, "older") || !strcmp(line, "newer") || !strcmp(line, "recall") ||
+            !strcmp(line, "erase-history") || !strcmp(line, "copy") || !strcmp(line, "paste") ||
+            !strncmp(line, "paste-", 6))) {
+            shell->event_error = !e->input || !e->input(line);
+            show(shell);
+            return false;
+        }
         bool write = !strcmp(line, "event-write");
         if (action || write || !strcmp(line, "event-read")) {
             shell->event_error = !(action ? e->action(action, 0) : e->access(write));

@@ -10,6 +10,8 @@ import { buildImage, cores, selectCore } from './flash.mjs';
 const port = Number(process.env.PORT ?? 4178);
 const read = file => readFileSync(new URL(file, import.meta.url), 'utf8');
 const assets = new Map([
+  ['/calculator.tasc', ['application/octet-stream', readFileSync('/examples/calculator/dist/calculator.tasc')]],
+  ['/calculator-go.tasc', ['application/octet-stream', readFileSync('/examples/calculator/dist/calculator-go.tasc')]],
   ['/timer.tasc', ['application/octet-stream', readFileSync('/project/apps/timer.tasc')]],
   ['/timer-go.tasc', ['application/octet-stream', readFileSync('/project/apps/timer-go.tasc')]],
   ['/', ['text/html', read('index.html').replace('{{panel}}', panel.panel).replace('{{touch}}', panel.touch)
@@ -128,6 +130,12 @@ async function serve() {
         const body = await readBody(request, 6 * limit + 128);
         if (!body) return reply(400);
         payload = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(body));
+      } catch { return reply(400); }
+    } else if (command === 'paste' && request.headers['content-length'] !== '0') {
+      try {
+        const bytes = await readBody(request, 31);
+        if (bytes === null || bytes?.some(c => c < 32 || c > 126)) return reply(400);
+        if (bytes?.length) payload = bytes.toString('ascii');
       } catch { return reply(400); }
     } else if (command === 'save' || manager) {
       try {

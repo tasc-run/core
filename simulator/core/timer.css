@@ -11,3 +11,14 @@
 #timer-toggle, #timer-reset { top:var(--button-top); height:calc(96.875% - var(--button-top)) }
 #timer-toggle { left:5%; width:54.1667% }
 #timer-reset { right:5%; width:32.5% }
+.app-heading { font-size:18px; margin:1em 0 .45em }
+#widget-releases { margin-top:8px }
+#widget-releases button, .engines [data-app] { font-size:16px; padding:10px 6px; text-align:center }
+#running.raster #widget-keys {
+  position:absolute; inset:var(--widget-top) 4.166667% 1.875%;
+  display:grid; grid-auto-rows:minmax(0,1fr);
+}
+#running.raster #widget-keys button { position:static; overflow:hidden }
+#widget-actions div { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:5px; margin-top:6px }
+#widget-actions button { padding:7px 2px; font-size:14px }
+#widget-actions p { font-size:14px }

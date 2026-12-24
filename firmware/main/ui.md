@@ -1,6 +1,6 @@
 # Native Tasc UI
 
-The browser and firmware use the same [C renderer](ui.c). Its [widget API](ui_widgets.h) draws into a 240 × 320 logical frame. Each row has 30 bytes with the leftmost pixel in the most significant bit. The display adapter handles delivery and palette. The UI does not allocate memory, read hardware or take ownership of strings. The widget API is for trusted firmware code. The current [event interface](../../experiments/timer-wasm/) exposes only the countdown view to guest apps.
+The browser and firmware use the same [C renderer](ui.c). Its [widget API](ui_widgets.h) draws into a 240 × 320 logical frame. Each row has 30 bytes with the leftmost pixel in the most significant bit. The display adapter handles delivery and palette. The UI does not allocate memory, read hardware or take ownership of strings. The widget API is for trusted firmware code. Event apps can request the [countdown](../../experiments/timer-wasm/) or a [button grid](#guest-button-grids).
 
 ## Share controls with the website
 
@@ -44,6 +44,12 @@ Core owns selection and transitions. Use [the shared touch geometry](../../simul
 - `ui_device` displays Display, Input, Services, Sensors and Radios. Each feature is **Unsupported** if absent from the profile, **Not ready** if its adapter is unavailable, **Blocked** if policy disables it, and **Ready** otherwise. Prev and Next start at the layout’s action baseline and split at x = 120. An enabled input is still virtual on the simulator and QEMU.
 - `ui_power` accepts a percentage or an unknown value outside 0–100. Unknown battery state has no progress bar. The controls show manual preferences. The footer shows effective sensor policy and automatic saving. The [Core flags](core.h) carry policy and charging status. Bit 6 signals an unconfirmed preference write.
 - `ui_sleep` draws a static wake prompt. The frame alone provides no proof of electrical sleep on a real device.
+
+## Guest button grids
+
+The [SDK](../../sdk/) compiles a fixed TSX tree into a [144-byte layout](widget_page.h) in guest WebAssembly memory. A Stack holds a caption and value followed by a Grid of up to 20 Buttons. The host checks and copies the layout and strings on every event. It owns the font, focus, button bounds and rasterization. Guests supply labels and actions without receiving framebuffer access. See the [TUI1 byte layout](https://github.com/tasc-run/specs/blob/main/decisions/0006-event-apps.md#button-grid-view).
+
+Use the [Calculator source](../../examples/calculator/ui.tsx) to compare the [catalog](https://ui.tasc.run/), [System Core](https://sim.tasc.run/core/?app=calculator) and [local QEMU monitor](../README.md#calculator). Calculator uses TUI1. Notes and Timer still use dedicated views. The [optional data and clipboard buffers](../../sdk/#private-data-and-clipboard) keep 512 bytes of private state and 32 bytes of transient text separate from the layout. Only this fixed tree compiles today. The full Astro and native control sets are not exposed to guests.
 
 ## Verification
 

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #pragma once
 #include "core.h"
+#include "widget_page.h"
 #include "../drivers/device.h"
 #include <stdbool.h>
 
@@ -16,6 +17,8 @@ unsigned ui_adjust(unsigned action, unsigned value);
 void ui_device(unsigned selection, unsigned size, uint32_t supported, uint32_t ready, uint32_t enabled);
 void ui_power(unsigned selection, unsigned size, unsigned flags, unsigned battery);
 void ui_sleep(unsigned size);
+void ui_widgets(const WidgetLayout *keys, const char *value, const char *caption, unsigned focus, unsigned size);
+void ui_launcher(unsigned selection, unsigned size, const char *app);
 void ui_timer(unsigned remaining, unsigned duration, unsigned flags, unsigned size);
 void ui_settings(unsigned selection, unsigned size, unsigned theme, bool error);
 // Pass a target and the current heap/version on firmware, NULL for browser data.

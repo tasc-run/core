@@ -50,6 +50,10 @@
             </section>
             <button hidden id="wake" data-setting="wake">Wake device</button>
             <p hidden id="details"></p>
+            <section id="widget-app" hidden data-navigation aria-labelledby="page">
+              <output id="widget-output" aria-live="polite"></output>
+              <div id="widget-keys"></div>
+            </section>
             <section id="timer-app" hidden aria-label="Timer">
               <output id="countdown" role="timer"></output>
               <button id="timer-previous" aria-label="Shorter preset">Previous</button>
@@ -75,6 +79,20 @@
         <button data-engine="rust" aria-pressed="false">Rust<span>Reference</span></button>
         <button data-engine="tinygo" aria-pressed="false">TinyGo<span>Experimental</span></button>
       </div>
+      <h2 class="app-heading">Active app</h2>
+      <div class="engines" role="group" aria-label="Active app">
+        <button data-app="timer" aria-pressed="true">Timer</button>
+        <button data-app="calculator" aria-pressed="false">Calculator</button>
+      </div>
+      <div id="widget-releases" class="engines" role="group" aria-label="Calculator package" hidden>
+        <button data-widget="rust">Rust · v1</button>
+        <button data-widget="go">Go · v2</button>
+      </div>
+      <section id="widget-actions" hidden aria-label="Calculator actions">
+        <div><button data-history="older">Older</button><button data-history="newer">Newer</button><button data-history="recall">Use result</button></div>
+        <div><button id="copy-value">Copy</button><button id="paste-value">Paste</button><button data-history="erase-history">Clear log</button></div>
+        <p>H / J browse · R recalls · Y copies · V pastes. Use Alt for the number keys.</p>
+      </section>
       <p id="storage" role="status">Loading the Core…</p>
       <button id="restart">Restart Core</button>
       <details class="display-scale">

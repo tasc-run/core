@@ -40,7 +40,7 @@ export function shortcut(key: string, layer: Layer, inMenu: boolean) {
   if (layer === 'Alt' && (key === 'X' || key === '8')) return 'down';
 }
 
-export function attachKeyboard(editor: HTMLTextAreaElement, navigate: (action: MenuAction) => void) {
+export function attachKeyboard(editor: HTMLTextAreaElement, navigate: (action: MenuAction) => void, input?: (text: string) => boolean) {
   const panel = document.getElementById('keyboard')!;
   const native = document.getElementById('native') as HTMLInputElement;
   const menu = document.getElementById('menu')!;
@@ -83,6 +83,7 @@ export function attachKeyboard(editor: HTMLTextAreaElement, navigate: (action: M
       document.getElementById(action)!.click();
       return;
     }
+    if (input?.(text)) return;
     if (action) return navigate(action);
     if (!editor.getClientRects().length) {
       if (key === 'Backspace') {

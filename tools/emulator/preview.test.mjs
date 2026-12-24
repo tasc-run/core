@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { deviceReport, displayReport, previewCommand, runtimeReport } from './console.mjs';
+import { deviceReport, displayReport, previewCommand, runtimeReport, widgetReport } from './console.mjs';
 
 test('the monitor accepts one known device and a subset of its supported features', () => {
   const report = 'DEVICE 1 lilygo-t-deck-pro 00017fff 0000000f LILYGO T-Deck Pro';
@@ -67,4 +67,13 @@ test('Notes preview rejects invalid text, unsupported lengths and split selectio
     ...[[0, 1], [1, 2], [2, 0], [0, 3], [-1, 2], ['0', 2], [0.5, 2]].map(([start, end]) => ({ text: 'è', start, end })),
   ];
   for (const draft of invalid) assert.throws(() => previewCommand(draft), { code: 'INVALID_PREVIEW' });
+});
+
+test('UART grid reports reject unreadable text, repeated bindings and invalid focus', () => {
+  const frame = 'WIDGET sample 1 2 read 3132 417070 3432 -';
+  assert.deepEqual(widgetReport(frame).ui, {
+    title: 'App', value: '42', caption: '', focus: 1, columns: 2, actions: '12',
+  });
+  for (const bad of [frame.replace('1 2', '2 2'), frame.replace('3132', '3131'),
+    frame.replace('3432', '0001'), frame.replace('3432', '3')]) assert.throws(() => widgetReport(bad));
 });

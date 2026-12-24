@@ -26,6 +26,9 @@ static int running = -1;
 static uint8_t *running_bytes;
 static bool uncertain;
 static bool selected_event;
+static uint8_t clipboard[EVENT_CLIP_BYTES];
+
+static bool hex(const char *input, uint8_t *out, size_t count);
 
 // Keep the event guest separate from the Notes VM and its shared text.
 static struct {
@@ -140,7 +143,7 @@ static bool launch_event(int slot)
     uint8_t *owned;
     if (!open_package(slot, app, &package, &owned)) return false;
     EventFrame frame;
-    Vm *vm = event_vm_new(&package, app->record.state, &frame);
+    Vm *vm = event_vm_new(&package, app->record.state, app->record.data, &frame);
     if (!vm) {
         free(owned);
         return false;
@@ -186,13 +189,14 @@ bool manager_start(const NotesStorage *drivers, const AppStore *backend, char *r
     selected_event = false;
     upload.slot = -1;
     uncertain = false;
+    memset(clipboard, 0, sizeof clipboard);
     memset(apps, 0, sizeof apps);
     for (int i = 0; i < APP_COUNT; ++i) {
         App app = {0};
         bool found = false;
         if (!store->get(i, &app.record, &found)) return false;
         if (found) {
-            if ((app.record.format != 1 && app.record.format != 2) || app.record.bank > 2) return false;
+            if (!app.record.format || app.record.format > RECORD_PRIVATE || app.record.bank > 2) return false;
             if (!app.record.bank) continue;
             if (app.record.id[32] || !identifier(app.record.id)) return false;
         } else if (i > 1) continue;
@@ -203,7 +207,7 @@ bool manager_start(const NotesStorage *drivers, const AppStore *backend, char *r
             // A read failure must never turn a committed bank into free space.
             // Keep the ID visible for explicit removal, without allowing launch.
             if (!found) continue;
-        } else if (found && (app.record.format != package.abi ||
+        } else if (found && ((app.record.format == RECORD_PRIVATE ? ABI_EVENTS : app.record.format) != package.abi ||
                             !package_grants(&package, app.record.grants))) {
             // A mismatched storage schema cannot authorize a different ABI.
             app.revision = app.abi = 0;
@@ -245,15 +249,32 @@ static bool event_writable(void)
            (apps[guest.slot].requested & DATA_WRITE);
 }
 
+static bool checkpoint(App *app, uint32_t state, uint8_t grants)
+{
+    const uint8_t *data = event_vm_data(guest.vm);
+    if (app->record.grants == grants && app->record.state == state &&
+        (!data || !memcmp(app->record.data, data, EVENT_DATA_BYTES))) return true;
+    AppRecord changed = app->record;
+    changed.grants = grants;
+    changed.state = state;
+    if (data) {
+        changed.format = RECORD_PRIVATE;
+        memcpy(changed.data, data, sizeof changed.data);
+    }
+    if (!commit(guest.slot, &changed)) return false;
+    app->record = changed;
+    return true;
+}
+
 bool event_access(bool write)
 {
     if (guest.slot < 0 || uncertain) return false;
     App *app = &apps[guest.slot];
     if (device_missing(app->required) || (write && !(app->requested & DATA_WRITE))) return false;
     if (write == event_writable()) return true;
+    if (write) return checkpoint(app, guest.frame.state, DATA_ALL);
     AppRecord changed = app->record;
-    changed.grants = write ? DATA_ALL : DATA_READ;
-    if (write) changed.state = guest.frame.state;
+    changed.grants = DATA_READ;
     if (!commit(guest.slot, &changed)) return false;
     app->record = changed;
     return true;
@@ -265,14 +286,92 @@ bool event_action(unsigned event, unsigned value)
     EventFrame next;
     if (!event_vm_step(guest.vm, event, value, guest.frame.state, &next)) return false;
     App *app = &apps[guest.slot];
-    // Tick in memory. Persist on user actions, suspension and completion only.
-    if (event_writable() && (event != EVENT_TICK || !next.running) && app->record.state != next.state) {
-        AppRecord changed = app->record;
-        changed.state = next.state;
-        if (!commit(guest.slot, &changed)) return false;
-        app->record = changed;
+    if (guest.frame.page.layout.count) {
+        if (memcmp(&next.page.layout, &guest.frame.page.layout, sizeof(WidgetLayout))) return false;
+        next.page.focus = guest.frame.page.focus;
     }
+    // Tick in memory. Persist on user actions, suspension and completion only.
+    if (event_writable() && (event != EVENT_TICK || !next.running) &&
+        !checkpoint(app, next.state, DATA_ALL)) return false;
     guest.frame = next;
+    return true;
+}
+
+const WidgetPage *event_widgets(void)
+{
+    return guest.slot >= 0 && guest.frame.page.layout.count ? &guest.frame.page : NULL;
+}
+
+// Only an explicit user command transfers text between the private guest page
+// and the volatile device clipboard. Never include it in status or checkpoints.
+static bool exchange_clipboard(const char *line)
+{
+    uint8_t *buffer = event_vm_clipboard(guest.vm);
+    if (!buffer) return false;
+    bool copy = !strcmp(line, "copy");
+    memset(buffer, 0, EVENT_CLIP_BYTES);
+    if (copy) memset(clipboard, 0, sizeof clipboard);
+    else if (!strcmp(line, "paste")) {
+        if (!clipboard[0]) return false;
+        memcpy(buffer, clipboard, sizeof clipboard);
+    } else {
+        size_t n = strlen(line + 6) / 2;
+        if (!n || n >= EVENT_CLIP_BYTES || !hex(line + 6, buffer, n)) goto invalid;
+        for (size_t i = 0; i < n; ++i)
+            if (buffer[i] < 32 || buffer[i] > 126) goto invalid;
+    }
+    if (!event_action(copy ? EVENT_COPY : EVENT_PASTE, 0)) goto invalid;
+    if (copy) {
+        size_t n = 0;
+        while (n < EVENT_CLIP_BYTES && buffer[n]) {
+            if (buffer[n] < 32 || buffer[n] > 126) goto invalid;
+            n++;
+        }
+        if (!n || n == EVENT_CLIP_BYTES) goto invalid;
+        for (size_t i = n; i < EVENT_CLIP_BYTES; ++i)
+            if (buffer[i]) goto invalid;
+        memcpy(clipboard, buffer, n);
+        printf("CLIP ");
+        for (size_t i = 0; i < n; ++i) printf("%02x", clipboard[i]);
+        putchar('\n');
+    }
+    memset(buffer, 0, EVENT_CLIP_BYTES);
+    return true;
+invalid:
+    memset(buffer, 0, EVENT_CLIP_BYTES);
+    return false;
+}
+
+bool event_input(const char *line)
+{
+    if (!event_widgets() || device_missing(apps[guest.slot].required)) return false;
+    if (!strcmp(line, "older")) return event_action(EVENT_OLDER, 0);
+    if (!strcmp(line, "newer")) return event_action(EVENT_NEWER, 0);
+    if (!strcmp(line, "recall")) return event_action(EVENT_RECALL, 0);
+    if (!strcmp(line, "erase-history")) return event_action(EVENT_ERASE_HISTORY, 0);
+    if (!strcmp(line, "copy") || !strcmp(line, "paste") || !strncmp(line, "paste-", 6))
+        return exchange_clipboard(line);
+    WidgetPage *page = &guest.frame.page;
+    const WidgetLayout *grid = &page->layout;
+    unsigned width = grid->columns, pos = page->focus;
+    unsigned col = pos % width, row = pos - col;
+    if (!strcmp(line, "left")) pos = row + (col + width - 1) % width;
+    else if (!strcmp(line, "right")) pos = row + (col + 1) % width;
+    else if (!strcmp(line, "up")) pos = (pos + grid->count - width) % grid->count;
+    else if (!strcmp(line, "down")) pos = (pos + width) % grid->count;
+    else {
+        if (!strncmp(line, "key-", 4)) {
+            unsigned code = 0;
+            for (const char *p = line + 4; *p; ++p) {
+                if (*p < '0' || *p > '9' || p - line >= 7) return false;
+                code = code * 10 + *p - '0';
+            }
+            for (pos = 0; pos < grid->count && grid->keys[pos].action != code; ++pos) {}
+            if (pos == grid->count) return false;
+        } else if (strcmp(line, "open")) return false;
+        if (!event_action(EVENT_KEY, grid->keys[pos].action)) return false;
+    }
+    page->focus = (uint8_t)pos;
     return true;
 }
 
@@ -291,6 +390,19 @@ void event_report(void)
     uint32_t remaining, duration;
     bool running_now, writable;
     if (!event_info(&remaining, &duration, &running_now, &writable)) puts("NO EVENT");
+    else if (event_widgets()) {
+        const WidgetPage *page = event_widgets();
+        printf("WIDGET %s %u %u %s ", apps[guest.slot].record.id, page->focus, page->layout.columns,
+               writable ? "write" : "read");
+        for (unsigned i = 0; i < page->layout.count; ++i) printf("%02x", page->layout.keys[i].action);
+        const char *fields[] = {page->layout.title, page->value, page->caption};
+        for (unsigned i = 0; i < 3; ++i) {
+            putchar(' ');
+            if (!*fields[i]) putchar('-');
+            for (const char *s = fields[i]; *s; s++) printf("%02x", (unsigned char)*s);
+        }
+        putchar('\n');
+    }
     else printf("EVENT %s %lu %lu %u %s\n", apps[guest.slot].record.id,
                 (unsigned long)remaining, (unsigned long)duration, (unsigned)running_now,
                 writable ? "write" : "read");
@@ -427,12 +539,17 @@ static const char *finish(const char *current, char *restored)
     EventFrame frame;
     app.record.format = app.abi;
     app.record.state = apps[slot].record.state;
-    Vm *candidate = app.abi == ABI_EVENTS ? event_vm_new(&package, app.record.state, &frame)
+    if (apps[slot].record.format == RECORD_PRIVATE) {
+        app.record.format = RECORD_PRIVATE;
+        memcpy(app.record.data, apps[slot].record.data, sizeof app.record.data);
+    }
+    Vm *candidate = app.abi == ABI_EVENTS ? event_vm_new(&package, app.record.state, app.record.data, &frame)
                                          : vm_prepare(&package, NOTES_READ, current, restored);
     if (!candidate) {
         free(owned);
         return app.abi == ABI_EVENTS ? "Incompatible event app" : "Incompatible Notes app";
     }
+    if (app.abi == ABI_EVENTS && event_vm_data(candidate)) app.record.format = RECORD_PRIVATE;
     if (!commit(slot, &app.record)) {
         vm_free(candidate);
         free(owned);

@@ -8,6 +8,7 @@ import { attachController, navigate } from '../input.ts';
 import { power, powerSettings } from './power.ts';
 import { attachLab } from '../lab.ts';
 import { features, type Feature } from '../../firmware/drivers/device.ts';
+import { loadCalculator, moveFocus, type HistoryAction, type WidgetApp } from './widgets.ts';
 import { fetchTimer, openTimer, type Release, type actions } from './events.ts';
 
 const element = (id: string) => document.getElementById(id)!;
@@ -19,12 +20,15 @@ let display: Awaited<ReturnType<typeof connectDisplay>> | undefined;
 const resetKeyboard = attachKeyboard(editor, line => {
   const action = device && navigate(device.state.page, { source: 'button', action: line });
   if (action) send(action);
-});
+}, widgetKey);
 const status = element('storage');
 let device: Awaited<ReturnType<typeof startCore>> | undefined;
 let loading = false;
 let store: Storage | undefined;
 let guest: Awaited<ReturnType<typeof openTimer>> | undefined;
+let widget: { app: WidgetApp; focus: number } | undefined;
+let widgetLanguage: Release = 'rust';
+const appChoices = [...document.querySelectorAll<HTMLButtonElement>('[data-app], [data-widget]')];
 let lastTick = 0;
 let release: Release = 'rust';
 let prefs = powerSettings();
@@ -34,11 +38,11 @@ function powerFlags() {
 }
 const lab = attachLab(() => {
   if (!device || loading) return;
-  if (device.state.page === 'Timer' && !profile().app('Timer').compatible) {
+  if (device.state.page === 'Timer' && !activeRequirements().compatible) {
     suspend();
     device.command('home');
     render();
-    status.textContent = 'Timer paused. Restore its required services in Hardware lab.';
+    status.textContent = (widget?.app.title ?? 'Timer') + ' paused. Restore its required services in Hardware lab.';
   } else {
     feedback();
     if (lab.storage !== 'ready') status.textContent = 'Simulated storage ' + lab.storage + '. Saving is disabled.';
@@ -55,6 +59,9 @@ const controller = attachController(element('hardware-lab').querySelector('[data
 });
 controller('none');
 function profile() { return capabilities(!!device?.state.storage, device, undefined, lab, powerFlags()); }
+function activeRequirements() {
+  return widget ? profile().check({ requires: ['display', 'storage'], optional: ['keyboard', 'touch'] }) : profile().app('Timer');
+}
 function enabled() { return profile().masks.enabled; }
 
 const sections: [string, Feature[]][] = [
@@ -97,8 +104,114 @@ function suspend() {
 window.setInterval(advance, 200);
 window.addEventListener('pagehide', suspend);
 
+// Both cores expose a single event-app slot. Timer is its original command name.
+async function selectApp(name: string, language: Release) {
+  if (loading || !device || device.state.page === 'Sleep' || !discard()) return;
+  suspend();
+  device.command('home');
+  if (name === 'timer') {
+    widget = undefined;
+    send('timer');
+    return;
+  }
+  loading = true;
+  render();
+  try {
+    const app = await loadCalculator(language, enabled);
+    widget = { app, focus: 0 };
+    widgetLanguage = language;
+    guest = undefined;
+    element('widget-keys').style.gridTemplateColumns = 'repeat(' + app.columns + ', minmax(0, 1fr))';
+    element('widget-keys').replaceChildren(...app.buttons.map(({ label, action }, index) => {
+      const key = document.createElement('button');
+      key.textContent = label;
+      key.dataset.action = action;
+      key.onclick = () => pressWidget(index);
+      return key;
+    }));
+    device.command('timer');
+    loading = false;
+    render(true);
+  } catch (error) {
+    loading = false;
+    render(true);
+    status.textContent = (error as Error).message;
+  }
+}
+
+function applyWidget(action: (app: WidgetApp) => void) {
+  if (loading || !widget || device?.state.page !== 'Timer') return;
+  try {
+    action(widget.app);
+    render(true);
+  } catch (error) { status.textContent = (error as Error).message; }
+}
+
+function pressWidget(index: number) {
+  applyWidget(app => {
+    widget!.focus = index;
+    app.press(app.buttons[index].action);
+  });
+}
+
+function widgetKey(key: string) {
+  if (!widget || device?.state.page !== 'Timer' || loading) return false;
+  const command = key.toUpperCase();
+  if (['H', 'J', 'R'].includes(command)) {
+    applyWidget(app => app.history(command === 'H' ? 'older' : command === 'J' ? 'newer' : 'recall'));
+    return true;
+  }
+  if (command === 'Y' || command === 'V') {
+    button(command === 'Y' ? 'copy-value' : 'paste-value').click();
+    return true;
+  }
+  const action = key === 'Backspace' ? 'B' : key === 'Delete' ? 'C' : key === ',' ? '.' : command;
+  const index = widget.app.buttons.findIndex(b => b.action === action);
+  if (index < 0) return false;
+  pressWidget(index);
+  return true;
+}
+
+for (const item of appChoices) item.onclick = () =>
+  selectApp(item.dataset.app ?? 'calculator', item.dataset.widget as Release ?? widgetLanguage);
+for (const item of document.querySelectorAll<HTMLButtonElement>('[data-history]')) {
+  item.onclick = () => {
+    const action = item.dataset.history as HistoryAction;
+    if (action === 'erase-history' && !confirm('Clear Calculator history on this browser?')) return;
+    applyWidget(app => app.history(action));
+  };
+}
+let clipboard = '';
+button('copy-value').onclick = async () => {
+  const active = widget;
+  if (!active) return;
+  try { clipboard = active.app.copy(); }
+  catch (error) { status.textContent = (error as Error).message; return; }
+  try {
+    await navigator.clipboard.writeText(clipboard);
+    if (active === widget) status.textContent = 'Copied ' + clipboard + '.';
+  } catch { window.prompt('Copy this value', clipboard); }
+};
+button('paste-value').onclick = async () => {
+  const active = widget;
+  let input: string | null;
+  try { input = await navigator.clipboard.readText(); }
+  catch { input = window.prompt('Paste a number', clipboard); }
+  if (input !== null && active === widget) applyWidget(app => app.paste(input));
+};
+document.addEventListener('paste', event => {
+  if (!widget || device?.state.page !== 'Timer' || !event.clipboardData) return;
+  event.preventDefault();
+  applyWidget(app => app.paste(event.clipboardData!.getData('text/plain')));
+});
+document.addEventListener('copy', event => {
+  if (!widget || device?.state.page !== 'Timer' || !event.clipboardData || window.getSelection()?.toString()) return;
+  event.preventDefault();
+  applyWidget(app => event.clipboardData!.setData('text/plain', app.copy()));
+});
+
 async function launchTimer() {
-  if (!device || !store || !profile().app('Timer').compatible) {
+  if (!device || !store || !activeRequirements().compatible) {
     device?.command('home');
     render(true);
     status.textContent = 'Timer needs ' + profile().app('Timer').missing.join(', ') + '. Check Hardware lab.';
@@ -152,7 +265,12 @@ function feedback() {
       (flags & power.error ? '. Not saved.' : '.') +
       ' Selected ' + ['Battery saver', 'Sensors', 'Sleep now'][state.selection] + '.';
   }
-  const timer = state?.page === 'Timer' ? guest?.view() : undefined;
+  if (state?.page === 'Timer' && widget) {
+    const { caption, value } = widget.app.view();
+    element('widget-output').textContent = caption + ' ' + value;
+    for (const [i, key] of [...element('widget-keys').children].entries()) key.setAttribute('aria-current', String(widget.focus === i));
+  }
+  const timer = state?.page === 'Timer' && !widget ? guest?.view() : undefined;
   if (timer) {
     element('countdown').textContent = timer.remaining + ' seconds remaining, ' +
       (timer.running ? 'running' : 'paused') + '. Preset ' + timer.duration / 60 + ' minutes.';
@@ -160,7 +278,7 @@ function feedback() {
     button('timer-previous').disabled = button('timer-next').disabled = timer.running;
     button('timer-access').setAttribute('aria-pressed', String(timer.writable));
   }
-  display?.update(loading ? undefined : state && { ...state, storage: state.storage && lab.storage === 'ready' }, timer, { ...services.masks, flags });
+  display?.update(loading ? undefined : state && { ...state, storage: state.storage && lab.storage === 'ready' }, timer, { ...services.masks, flags }, widget);
 }
 
 function render(focus = false) {
@@ -173,6 +291,15 @@ function render(focus = false) {
     item.setAttribute('aria-pressed', String(active));
     item.disabled = loading || active;
   }
+  menu[4].textContent = widget?.app.title ?? 'Timer';
+  builds.hidden = !!widget;
+  element('widget-releases').hidden = !widget;
+  element('widget-actions').hidden = !widget || state?.page !== 'Timer';
+  for (const item of appChoices) {
+    item.disabled = loading || !state || state.page === 'Sleep';
+    item.setAttribute('aria-pressed', String(item.dataset.widget
+      ? item.dataset.widget === widgetLanguage : item.dataset.app === (widget ? 'calculator' : 'timer')));
+  }
   for (const id of ['home', 'back']) button(id).disabled = loading || !state || home;
   for (const button of builds.querySelectorAll('button')) {
     button.setAttribute('aria-pressed', String(button.dataset.guest === release));
@@ -182,10 +309,11 @@ function render(focus = false) {
   for (const item of menu) item.disabled = loading || !home;
   if (!state || loading) { feedback(); return; }
   element('active').textContent = name;
-  element('page').textContent = state.page;
+  element('page').textContent = state.page === 'Timer' && widget ? widget.app.title : state.page;
   element('menu').hidden = !home;
   element('notes').hidden = state.page !== 'Notes';
-  element('timer-app').hidden = state.page !== 'Timer';
+  element('timer-app').hidden = state.page !== 'Timer' || !!widget;
+  element('widget-app').hidden = state.page !== 'Timer' || !widget;
   element('display-settings').hidden = state.page !== 'Settings';
   element('power-settings').hidden = state.page !== 'Power';
   element('inspector').hidden = state.page !== 'Device';
@@ -206,6 +334,8 @@ function render(focus = false) {
   status.textContent = state.page === 'Sleep' ? 'Asleep. Press a key or tap the display to wake.' :
     state.page === 'Power' ? 'Auto saver starts at 10% or less when unplugged. Saver suspends sensor access.' :
     state.page === 'Device' ? 'Use Prev and Next to inspect all five groups. Virtual inputs and services are listed in Hardware lab.' :
+    state.page === 'Timer' && widget ? widget.app.title + ' · ' + (widgetLanguage === 'go' ? 'Go v2' : 'Rust v1') +
+      (widget.app.persistent ? '. Last 10 operations saved in this browser.' : '. Session only. Reload to reconnect storage.') :
     state.page === 'Timer' ? 'Timer · ' + (release === 'go' ? 'Go v2' : 'Rust v1') +
     '. Auto-save stores private progress. Leaving Timer pauses it.' :
     state.storage && lab.storage === 'ready' ? name + ' Core running locally. Your note stays in this browser.' :
@@ -214,7 +344,7 @@ function render(focus = false) {
   if (focus) (home ? menu[state.selection] : state.page === 'Notes' ? editor : element('page')).focus({ preventScroll: true });
 }
 
-async function start(kind: CoreKind) {
+async function start(kind: CoreKind, calculator = !!widget) {
   if (loading || !discard()) return;
   suspend();
   guest = undefined;
@@ -235,12 +365,19 @@ async function start(kind: CoreKind) {
     return;
   }
   loading = false;
+  if (calculator) return selectApp('calculator', widgetLanguage);
   render();
 }
 
 function send(line: string) {
   if (!device || loading || !discard()) return;
-  if (device.state.page === 'Timer') {
+  if (device.state.page === 'Timer' && widget) {
+    if (line === 'open') return pressWidget(widget.focus);
+    if (['up', 'down', 'left', 'right'].includes(line)) {
+      widget.focus = moveFocus(widget.app, widget.focus, line);
+      return render(true);
+    }
+  } else if (device.state.page === 'Timer') {
     advance();
     if (line === 'open') return timerAction('toggle');
     if (line === 'up' || line === 'left') return timerAction('previous');
@@ -253,7 +390,15 @@ function send(line: string) {
     if (action === 13 || action === 14) prefs.toggle(action, lab.storage === 'ready');
     else display?.adjust(action);
   });
-  if (device.state.page === 'Timer') { void launchTimer(); return; }
+  if (device.state.page === 'Timer') {
+    if (!widget) return void launchTimer();
+    if (!activeRequirements().compatible) {
+      device.command('home');
+      render(true);
+      status.textContent = 'Calculator needs display and storage. Check Hardware lab.';
+      return;
+    }
+  }
   if (device.state.page === 'Notes') {
     const notes = profile().app('Notes');
     if (!notes.compatible) {
@@ -340,7 +485,8 @@ document.addEventListener('keydown', event => {
   if (event.key === 'Escape') { event.preventDefault(); send('back'); return; }
   if (event.target === editor || event.metaKey || event.ctrlKey || event.altKey) return;
   if (event.key === 'Enter' && event.target instanceof Element && event.target.closest('button,a')) return;
+  if (widgetKey(event.key)) { event.preventDefault(); return; }
   const key = device && navigate(device.state.page, { source: 'keyboard', key: event.key });
   if (key) { event.preventDefault(); send(key); }
 });
-void start('rust');
+void start('rust', new URLSearchParams(location.search).get('app') === 'calculator');

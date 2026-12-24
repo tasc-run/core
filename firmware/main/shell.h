@@ -3,6 +3,7 @@
 
 #include <stdbool.h>
 #include "core.h"
+#include "widget_page.h"
 
 typedef struct {
     uint8_t version, text_size, theme;
@@ -17,6 +18,8 @@ typedef struct {
     bool (*access)(bool writable);
     void (*report)(void);
     uint32_t (*millis)(void);
+    const WidgetPage *(*widgets)(void);
+    bool (*input)(const char *line);
 } EventDriver;
 
 typedef struct {

@@ -163,7 +163,7 @@ void app_main(void)
     ESP_ERROR_CHECK(core == TASC_EXPECTED_CORE ? ESP_OK : ESP_ERR_INVALID_STATE);
     printf("Core: %s\n", core == CORE_RUST ? "rust" : "tinygo");
     const EventDriver events = {
-        event_selected, event_open, event_action, event_info, event_access, event_report, millis
+        event_selected, event_open, event_action, event_info, event_access, event_report, millis, event_widgets, event_input
     };
     const Platform platform = {
         .target = CONFIG_IDF_TARGET,

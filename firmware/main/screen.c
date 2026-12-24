@@ -35,10 +35,19 @@ void screen_draw(const Shell *shell)
         ui_sleep(shell->text_size);
         return;
     }
+    const EventDriver *events = shell->platform->events;
+    const WidgetPage *widget = events && events->widgets ? events->widgets() : NULL;
+    if (widget && state->page == HOME) {
+        ui_launcher(state->selection, shell->text_size, widget->layout.title);
+        return;
+    }
+    if (widget && state->page == TIMER) {
+        ui_widgets(&widget->layout, widget->value, widget->caption, widget->focus, shell->text_size);
+        return;
+    }
     if (state->page == TIMER) {
         uint32_t remaining, duration;
         bool running, writable;
-        const EventDriver *events = shell->platform->events;
         if (events && events->info(&remaining, &duration, &running, &writable))
             ui_timer(remaining, duration, running | (writable << 1) | (shell->event_error << 2), shell->text_size);
         else ui_timer(0, 0, 0, shell->text_size);

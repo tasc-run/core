@@ -23,7 +23,7 @@ The monitor and terminal each use a private virtual device. A Core change on one
 
 On a fresh device, open Notes and save some text. In **Notes / WebAssembly**, switch from Rust to Go. The text and pixels stay the same. Edit the note in Go, restart the firmware and open Notes again. Boot prefers `notes-rust`, then the first runnable Notes app in slot order. The saved note belongs to the device.
 
-Both images embed [two trusted modules](apps/) and a pinned [wasm3 interpreter](https://github.com/wasm3/wasm3/tree/28ecb9af6d2040e474a70f7cb7f43666740141fb) ([MIT](../LICENSES/wasm3-MIT.txt)). The [firmware adapter](main/notes_vm.c) validates each module, limits linear memory to one 64 KiB page and meters execution. Notes imports `tasc.note_read` and `tasc.note_write`. Both version 1 interfaces may also query `tasc.feature`. On every activation the app must reject invalid UTF-8, a control character and an oversized length before storage becomes available. A replacement must also load the current note exactly before the previous instance is released.
+Both images embed [two trusted modules](apps/) and a pinned [wasm3 interpreter](https://github.com/wasm3/wasm3/tree/28ecb9af6d2040e474a70f7cb7f43666740141fb) ([MIT](../LICENSES/wasm3-MIT.txt)). The [firmware adapter](main/notes_vm.c) validates each module, limits linear memory to one 64 KiB page and meters execution. Notes imports `tasc.note_read` and `tasc.note_write`. Both version 1 interfaces may also query `tasc.feature`. On every Notes activation the app must reject invalid UTF-8, a control character and an oversized length before storage becomes available. A replacement Notes guest must also load the current note exactly before the previous instance is released.
 
 The Core validates commands and skips unchanged edits. For a change the firmware calls the guest's `save`. Its write import must match the pending bytes exactly once. Only a successful return permits an NVS commit. The guest then reads back the stored bytes through `load` and the Core checks the result. A guest failure cannot trigger a native write fallback.
 
@@ -44,6 +44,23 @@ From Workspace run `pnpm app:examples` and `pnpm firmware:screen`. Open [App Man
 In App Manager select **Timer · Rust v1**, inspect its requirements and confirm **Install**. Close the dialog. Tap the preset arrows or use Up and Down. Start and pause with Open. Enable auto-save, change the preset, run for a few seconds and pause. Select **Timer · Go v2** and confirm **Update**. The saved progress survives, and the new release starts read-only. Switch Core and reopen Timer from Home. Removing the app deletes its private state.
 
 The [event guest](../experiments/timer-wasm/) owns the countdown and gets elapsed seconds while the app is open. The C adapter supplies time and a native one-bit renderer. Leaving Timer pauses it. Auto-save commits on transitions and completion. A sudden loss of power can lose elapsed time since the last checkpoint. The two factory apps are still Notes. Timer needs installation on fresh flash.
+
+### Calculator
+
+Use the compatible generic runtime on both cores. In App Manager, inspect **Calculator · Rust v1** and confirm **Install**. Tap the grid, or move focus with the arrows and press Open. Try `6*7=` → `42`. Return Home and reopen Calculator from the fifth row. This row follows the active event app. Use App Manager to launch another installed app, such as Timer.
+
+Choose **Enable saving** and confirm. Calculator requests `data.read` and `data.write`, but each installation and update starts read-only. Complete another calculation and check **Older**. Up to ten completed operations fit in a private 512-byte record. The current operand and the separate 32-byte RAM clipboard do not persist.
+
+Select **Calculator · Go v2** and confirm **Update**. Reboot, launch Calculator from App Manager and check **Older** for the saved result. The display starts at zero. Select **Enable saving** again to persist new operations or clear the saved history. Without this grant, changes stay in memory. Removal discards the private record. The Rust and Go releases share the same app ID and record format.
+
+The [SDK](../sdk/) can also install these [packages](../examples/calculator/) into a running local monitor. Use a fresh test flash and run these commands from Core.
+
+```sh
+sdk/tasc install examples/calculator/dist/calculator.tasc
+sdk/tasc install examples/calculator/dist/calculator-go.tasc
+```
+
+From Workspace, run `pnpm firmware:widgets` with both compatible images already built. The [test](../tools/emulator/widgets.mjs) uses disposable flash and checks the firmware binary, ELF, pristine flash image and running firmware partition for changes. It compares native frames on Rust and TinyGo, including focus changes, calculations, error recovery, rejected layouts and relaunch. The test also removes Calculator and checks its absence after reboot. Physical input and e-paper behavior remain unverified.
 
 ### Packages and access
 
@@ -109,11 +126,16 @@ Send lowercase commands followed by CR, LF or CRLF. Input is not echoed. Backspa
 | Command | Result |
 | --- | --- |
 | `help` | List commands |
-| `up`, `down` | Cycle through Status, About, Notes, Settings and Timer on Home. Move between Settings rows or change a paused Timer preset |
-| `open` | Open the selected Home page, advance a setting or start and pause Timer |
-| `timer`, `reset` | Open Timer or reset an open countdown to its preset |
-| `event-status` | Read the active event app, countdown and access state |
-| `event-read`, `event-write` | Disable or enable auto-save for the current event release |
+| `up`, `down` | Cycle through Status, About, Notes, Settings and the event app on Home. Move between Settings rows or change a paused Timer preset |
+| `open` | Open the selected Home page, advance a setting, activate a focused button or start and pause Timer |
+| `left`, `right`, `up`, `down` in a grid | Move focus with wraparound |
+| `key-54` | Send a declared button action by decimal ASCII code, here the digit 6 |
+| `older`, `newer`, `recall` | Browse history or insert the selected result into the calculation |
+| `erase-history` | Clear history. Saving must be enabled to persist the change |
+| `copy`, `paste` | Exchange a number through the volatile device clipboard |
+| `timer`, `reset` | Open the active event app or reset an open countdown to its preset |
+| `event-status` | Read the active event app, its view and access state |
+| `event-read`, `event-write` | Disable or enable auto-save if the current release requests write access |
 | `settings` | Open Settings with Text size selected |
 | `left`, `right` | Adjust Settings, switch Device pages or activate a Power row |
 | `device`, `power` | Open the inspector or energy preferences |
@@ -151,4 +173,4 @@ Run `down`, `open`, `frame`, then `back` to inspect About and return to the same
 
 - [main.c](main/main.c) supplies UART0, the ESP-IDF app descriptor, heap, NVS and software reset. The [adapter](main/shell.c) frames UART input and performs the selected Core's requested operations. A changed note requires a successful commit and matching readback before the Core reports success. A failed verification blocks further writes until reboot.
 - [screen.c](main/screen.c) supplies firmware data to the shared [renderer](main/ui.c) and serializes the framebuffer. The [wordmark](main/wordmark.h) is a reserved Tasc brand asset. Regenerate it with `sh test/wordmark.sh` using ImageMagick and the sibling [Workspace artwork](https://github.com/tasc-run/workspace/blob/main/design-system/wordmark.svg), then inspect the diff. No image tools are needed to build.
-- Only trusted local packages implementing the experimental Notes or countdown event interface are supported. There is no publisher authentication, WASI, isolation guarantee for untrusted code, physical display driver or remote updater. The browser simulator is a separate prototype.
+- Only trusted local packages implementing the experimental Notes or event interfaces (countdown or button grid) are supported. There is no publisher authentication, WASI, isolation guarantee for untrusted code, physical display driver or remote updater. The browser simulator is a separate prototype.

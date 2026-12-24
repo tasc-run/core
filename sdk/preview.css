@@ -1,0 +1,21 @@
+/* SPDX-License-Identifier: MPL-2.0 */
+@font-face { font-family: Terminal; src: url('/terminal.ttf') format('truetype'); font-display: swap }
+:root { --ink:#303638; --paper:#f7f6ef; color-scheme:light dark; font:16px/1.5 "Helvetica Neue",Helvetica,Arial,sans-serif; color:var(--ink); background:var(--paper) }
+@media (prefers-color-scheme:dark) { :root { --ink:#f7f6ef; --paper:#303638 } }
+body { margin:0 }
+main { width:min(340px,90%); margin:6vh auto }
+header { display:flex; align-items:center; justify-content:space-between; border-bottom:1px solid; padding-bottom:12px }
+header strong { font-size:32px; letter-spacing:-.05em }
+p { font-size:14px; overflow-wrap:anywhere }
+article { font:15px/22px Terminal,monospace; padding:12px; border:1px solid }
+h1 { margin:0; border-bottom:1px solid; padding-bottom:12px; text-align:center; font-size:17px }
+output { display:grid; gap:5px; text-align:right; padding-block:14px; overflow-wrap:anywhere }
+output span { min-height:22px }
+output strong { font:17px/25px Terminal,monospace }
+div { display:grid; gap:6px; grid-template-columns:repeat(4,1fr) }
+div[data-columns="1"] { grid-template-columns:1fr }
+div[data-columns="2"] { grid-template-columns:repeat(2,1fr) }
+div[data-columns="3"] { grid-template-columns:repeat(3,1fr) }
+button { min-height:48px; font:inherit; border:1px solid var(--ink); border-radius:3px; background:var(--paper); color:var(--ink); cursor:pointer }
+button.primary,button:active { background:var(--ink); color:var(--paper) }
+button:focus-visible { outline:2px solid #ff5626; outline-offset:1px }

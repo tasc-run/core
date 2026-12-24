@@ -14,6 +14,15 @@ export function selectCore(core = process.env.TASC_CORE ?? 'rust') {
 }
 
 export async function buildImage(core = selectCore(), screen = false) {
+  // A frozen session always boots the reviewed images, including on Core switches.
+  if (process.env.TASC_FROZEN === '1') {
+    const build = join('build', selectCore(core));
+    const image = readFileSync(join(build, 'qemu_flash.bin'));
+    const firmware = readFileSync(join(build, 'tasc.bin'));
+    if (!firmware.length || !image.subarray(0x10000, 0x10000 + firmware.length).equals(firmware))
+      throw Error('Frozen image does not match firmware');
+    return { core, build, image };
+  }
   const build = join(screen ? 'build/screen' : 'build', selectCore(core));
   const compiler = spawn('idf.py', ['-B', build, '-DTASC_CORE=' + core, 'build'], { stdio: 'inherit' });
   const [code] = await once(compiler, 'close');

@@ -6,10 +6,12 @@
 
 static const esp_partition_t *partition;
 
-// Preserve the original 72-byte Notes records, even on subsequent writes.
+// One blob commits the grant, selected bank and private checkpoint together.
+// Preserve existing 72-byte Notes and 76-byte event records on writes.
 static size_t record_size(const AppRecord *record)
 {
-    return record->format == 2 ? sizeof *record : offsetof(AppRecord, state);
+    if (record->format == RECORD_PRIVATE) return sizeof *record;
+    return record->format == ABI_EVENTS ? offsetof(AppRecord, data) : offsetof(AppRecord, state);
 }
 
 static bool read_bytes(size_t offset, uint8_t *bytes, size_t size)

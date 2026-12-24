@@ -1,0 +1,74 @@
+# Tasc App SDK
+
+Build an installable WebAssembly app with Rust or Go and a small declarative UI. The host supplies the font, layout, focus, input and rendering. This experimental SDK targets firmware with the `TUI1` extension to `tasc.events.v1`. Earlier countdown-only firmware needs a runtime upgrade once. The commands below compile the guest only.
+
+## Start a project
+
+Use Node.js 22.23.4 or newer with TypeScript stripping. From the Core root add this checkout’s CLI to the current shell. You can also use `node /path/to/core/sdk/cli.ts`.
+
+```sh
+export PATH="$PWD/sdk:$PATH"
+tasc create my-counter --language rust
+cd my-counter
+tasc build
+tasc dev
+```
+
+Open [the local preview](http://127.0.0.1:4190/) and try the counter with the arrow keys, Enter, a direct key or a tap. Edit a button label in `ui.tsx` and save. A successful changed build restarts the app with empty state. A failed build leaves the last working preview and reports details in the terminal. Stop with Ctrl+C. Use `--port 4191` to change the loopback port.
+
+- Rust requires `rustc` with the `wasm32-unknown-unknown` target. Custom toolchains may set `RUST_SYSROOT` and `RUST_LLD`.
+- For Go use `tasc create my-counter-go --language go`. Put Go, TinyGo with `wasm-unknown` support and `wasm-opt` on PATH. The CLI compiles the main file and generated bindings together in a temporary module with external module fetching disabled.
+- The [Calculator example](../examples/calculator/) includes both languages. In a dual project `main.rs` is the default. Pass `--language go` to build or preview the Go guest. These commands do not overwrite source files.
+
+The local preview runs your own compiled code in the browser with semantic HTML and the Tasc Terminal font. It has no durable device state or firmware execution budget. Use trusted sources only. Check actual device pixels and package behavior in the local QEMU monitor.
+
+## Install or update
+
+Start the [local monitor](https://github.com/tasc-run/workspace/blob/main/docs/index.md#run-tasc-locally) with the compatible runtime. Use temporary flash when testing. The install command targets the active Core, changes the installed package and launches it. Keep a copy of unsaved edits before doing this.
+
+```sh
+tasc install build/my-counter.tasc
+# Change the source, then package the next release under the same ID.
+tasc build --revision 2 --output build/my-counter-v2.tasc
+tasc install build/my-counter-v2.tasc
+```
+
+The same command selects install for an empty slot and update for a higher revision of an existing event app. The CLI checks the package locally, reads the device inventory and compares the monitor’s inspection with the exact ID, revision and digest. The write uses that digest and the same monitor revision. It accepts success only after the monitor returns the expected release running with read-only access. Reopen or refresh the monitor to see the new session. If a response is lost, check App Manager before retrying. Already installed revisions and downgrades are rejected.
+
+The default monitor is `http://127.0.0.1:4178`. For an isolated monitor use `--port 4188`. Install never starts QEMU, switches Core or rebuilds a firmware image. Package integrity checks do not establish publisher identity. Review the source and permissions before installing.
+
+## Source and ABI
+
+- `app.json` uses the [v1 package format](../firmware/apps/package.ts). Each UI guest requests `data.read`, requires `display` and `storage`, and can declare `touch` and `keyboard` as optional features. The starter needs no write grant. Keep IDs stable across releases. `--revision` overrides the manifest number for one build.
+- `main.rs` or `main.go` handles events and supplies display text. A single guest source file plus generated bindings is supported. Rust declares `mod ui;` and provides a panic handler. Go uses `package main`, exported Wasm functions and a main function.
+- `ui.tsx` compiles into static bytes linked into the guest Wasm. The generated `tasc_ui()` export returns a pointer to the 144-byte [layout](../firmware/main/widget_page.h). The manifest, compiled module and digest form `build/<id>.tasc` by default. Relative `--output` paths resolve from the shell’s current directory.
+- `tasc_event(event, key, state)` returns a private 32-bit state. Event 0 restores the guest. Event 7 supplies the button’s ASCII action code. Event 6 is reserved for suspension. `tasc_view(state, field)` returns a pointer to a NUL-terminated printable ASCII string. Field 3 is the value (up to 16 characters), field 4 is the caption (up to 20). The guest has one 64 KiB memory page.
+
+Calculator uses TUI1. Notes has a separate document ABI and Timer uses the original countdown view. The compiler accepts this fixed TSX structure, optionally wrapped in `export default (...);`. A grid has one to four columns and one to five complete rows. Each action is a unique printable non-space ASCII character. A title fits 15 characters, a button label fits three. Use double-quoted attributes in the order shown. Use named XML entities for reserved characters. Expressions, imports, additional elements and arbitrary JavaScript are unsupported.
+
+```tsx
+<Stack title="Counter">
+  <Text bind="caption" />
+  <Text bind="value" />
+  <Grid columns={3}>
+    <Button action="-">-</Button>
+    <Button action="C">C</Button>
+    <Button action="+" primary>+</Button>
+  </Grid>
+</Stack>
+```
+
+See the [Rust](starter/main.rs) and [Go](starter/main.go) handlers. From Core run `node --test sdk/sdk.test.ts examples/calculator/calculator.test.ts` to check parsing, project creation, installation safeguards and the two packaged examples without guest compilers.
+
+## Private data and clipboard
+
+TUI1 guests can export either or both functions below. Each returns a stable byte offset into the fixed 64 KiB memory page. Reserve separate, non-overlapping regions within that page. Both exports are optional. The starter needs neither.
+
+| Export | Size | Contract |
+| --- | --- | --- |
+| `tasc_data() -> i32` | 512 bytes | The host restores the saved bytes or zeros before event 0. Events 8, 9, 10 and 11 request older, newer, recall and erase history. |
+| `tasc_clipboard() -> i32` | 32 bytes | Event 12 writes the selected text into the buffer for copy. Event 13 consumes text placed there by the host for paste. Use 1–31 printable ASCII bytes followed by zero padding. |
+
+Events 8–13 pass zero as the second argument to `tasc_event`. The app defines its private format. Keep it compatible across updates. [Calculator](../examples/calculator/#history-and-clipboard) stores the ten latest operations and resets the current calculation on launch. Clipboard transfers require an explicit action. The device clipboard lives in RAM and is excluded from saved records.
+
+Request `data.read` and `data.write` to support persistence. In the QEMU monitor choose **Enable saving** after each install or update. The saved record survives a compatible update and reboot. Changes made while saving is disabled remain in memory unless saving is subsequently enabled. Removal discards the record. The [browser simulator](https://sim.tasc.run/core/?app=calculator) automatically saves the reviewed Calculator releases to local browser storage when available. It does not share data with QEMU or the SDK development server.

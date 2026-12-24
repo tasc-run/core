@@ -8,6 +8,8 @@ export type Theme = typeof themes[number];
 type Ui = {
   memory: WebAssembly.Memory;
   ui_input(): number;
+  ui_widgets(layout: number, value: number, caption: number, focus: number, size: number): void;
+  ui_launcher(selection: number, size: number, title: number): void;
   ui_frame(): number;
   ui_adjust(action: number, value: number): number;
   ui_device(selection: number, size: number, supported: number, ready: number, enabled: number): void;
@@ -92,7 +94,22 @@ export async function createUI(binary: ArrayBuffer) {
     ui.ui_sleep(size);
     return pixels;
   }
-  return Object.assign(notes, { system, adjust, timer, device, power, sleep });
+  function widgets(layout: Uint8Array, value: string, caption: string, focus: number, size: number) {
+    if (layout.length !== 144 || !/^[ -~]{0,16}$/.test(value) || !/^[ -~]{0,20}$/.test(caption))
+      throw Error('Invalid widget frame');
+    input.set(layout);
+    input.set(encoder.encode(value + '\0'), 144);
+    input.set(encoder.encode(caption + '\0'), 161);
+    ui.ui_widgets(input.byteOffset, input.byteOffset + 144, input.byteOffset + 161, focus, size);
+    return pixels;
+  }
+  function launcher(selection: number, size: number, title: string) {
+    if (!/^[ -~]{1,15}$/.test(title)) throw Error('Invalid app title');
+    input.set(encoder.encode(title + '\0'));
+    ui.ui_launcher(selection, size, input.byteOffset);
+    return pixels;
+  }
+  return Object.assign(notes, { widgets, launcher, system, adjust, timer, device, power, sleep });
 }
 
 export type TimerView = {

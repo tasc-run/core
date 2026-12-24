@@ -40,7 +40,8 @@ export function inspect(bytes) {
 }
 
 // Open also advances the selected preference when Settings is on screen.
-export const displayWrites = new Set(['open', 'left', 'right', 'saver-toggle', 'sensors-toggle', 'sleep', 'wake', 'text-prev', 'text-next', 'theme-prev', 'theme-next']);
+export const displayWrites = new Set(['older', 'newer', 'recall', 'erase-history', 'copy', 'paste', 'open', 'left', 'right', 'saver-toggle', 'sensors-toggle', 'sleep', 'wake', 'text-prev', 'text-next', 'theme-prev', 'theme-next']);
+for (let key = 33; key <= 126; key++) displayWrites.add('key-' + key);
 export const commands = new Set([
   'home', 'up', 'down', 'back', 'splash', 'status', 'reboot', 'frame', 'notes', 'settings', 'device', 'power', ...displayWrites, 'timer', 'reset', 'event-write', 'event-read',
 ]);
@@ -54,6 +55,23 @@ export function runtimeReport(lines) {
       (parseInt(fields[4], 16) & ~featureMask(board.supported))) throw Error('Invalid runtime report');
   return { page: pages[fields[1]], selection: +fields[2], power: +fields[3], ready: parseInt(fields[4], 16),
     saved: fields[5] === 'OK' };
+}
+
+export function widgetReport(line) {
+  const match = /^WIDGET ([a-z][a-z0-9-]{0,31}) (\d{1,2}) ([1-4]) (read|write) ([0-9a-f]{2,40}) ([0-9a-f]{2,30}) ([-0-9a-f]{1,32}) ([-0-9a-f]{1,40})$/.exec(line);
+  if (!match) throw Error('Invalid component frame');
+  const [, id, index, width, access] = match;
+  const [actions, title, value, caption] = match.slice(5).map(hex => {
+    if (hex === '-') return '';
+    if (!/^(?:[0-9a-f]{2})+$/.test(hex)) throw Error('Invalid widget data');
+    const text = Buffer.from(hex, 'hex').toString('latin1');
+    if (/[^ -~]/.test(text)) throw Error('Invalid widget text');
+    return text;
+  });
+  const focus = +index, columns = +width;
+  if (focus >= actions.length || actions.length % columns || actions.length > columns * 5 ||
+      actions.includes(' ') || new Set(actions).size !== actions.length) throw Error('Invalid widget grid');
+  return { id, access, ui: { title, value, caption, focus, columns, actions } };
 }
 
 export function displayReport(lines) {
@@ -222,6 +240,9 @@ class Console {
       this.send('app ' + command.slice(4));
     } else if (changeAccess) {
       this.send('access ' + command.slice(7));
+    } else if (command === 'paste' && note !== undefined) {
+      if (typeof note !== 'string' || !/^[ -~]{1,31}$/.test(note)) throw Error('Invalid clipboard');
+      this.send('paste-' + Buffer.from(note).toString('hex'));
     } else if (command === 'preview') {
       this.send(previewCommand(note));
     } else if (command === 'save') {
@@ -266,6 +287,14 @@ class Console {
     const state = { core: this.core, app: wasm?.app ?? 'none', wasm, package: pkg,
       apps: inventory(log, pkg), access: pkg?.access ?? 'read', display: displayReport(log), device: deviceReport(log), runtime: runtimeReport(log),
       boot: this.banner, pixels: rows.join(''), output: [] };
+    const launcher = log.find(line => line.startsWith('LAUNCHER '));
+    if (launcher) state.launcher = launcher.slice(9);
+    const widget = log.find(line => line.startsWith('WIDGET '));
+    if (widget) {
+      const report = widgetReport(widget);
+      if (!state.apps.some(app => app.events && app.id === report.id)) throw Error('Unknown component app');
+      state.event = { ...report, running: false, error: log.includes('EVENT ERROR') };
+    }
     const event = log.find(line => line.startsWith('EVENT ') && line !== 'EVENT ERROR');
     if (event) {
       const match = /^EVENT ([a-z][a-z0-9-]{0,31}) (\d+) (\d+) ([01]) (read|write)$/.exec(event);
@@ -277,12 +306,17 @@ class Console {
     }
     for (const line of log) {
       if (line === 'NO EVENT' || line.startsWith('RUNTIME ') || line.startsWith('DISPLAY ') || line.startsWith('DEVICE ')) continue;
+      if (line.startsWith('CLIP ')) {
+        if (command === 'copy' && /^CLIP (?:[0-9a-f]{2}){1,31}$/.test(line))
+          state.clipboard = Buffer.from(line.slice(5), 'hex').toString('ascii');
+        continue;
+      }
       if (line.startsWith('NOTE ')) {
         if (!/^NOTE (?:[0-9a-f]{2}){0,512}$/.test(line)) throw new Error('Notes unavailable');
         state.note = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(Buffer.from(line.slice(5), 'hex'));
       } else state.output.push(line);
     }
-    if (command !== 'preview' && note !== undefined && (!log.includes('Saved.') || state.note !== note)) {
+    if (command !== 'preview' && command !== 'paste' && note !== undefined && (!log.includes('Saved.') || state.note !== note)) {
       throw new Error('Firmware did not confirm the write');
     }
     return state;

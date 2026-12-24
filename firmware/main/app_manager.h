@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 #pragma once
-#include "notes_vm.h"
+#include "event_vm.h"
 
 enum { APP_COUNT = 8, BANK_SIZE = 0x11000, APP_BYTES = PACKAGE_V1_HEADER + 65536 + PACKAGE_DIGEST };
+enum { RECORD_PRIVATE = 3 };
 
 // One atomic NVS record selects one of two banks per slot. Bank 0 is an
 // explicit uninstall. Missing records alone can select a factory package.
@@ -11,10 +12,12 @@ typedef struct {
     char id[33];
     uint8_t pin[PACKAGE_DIGEST];
     uint32_t length;
-    // Only format 2 event records include this private, app-owned word.
+    // Format 2 adds an app-owned word, format 3 adds a private checkpoint.
     uint32_t state;
+    uint8_t data[EVENT_DATA_BYTES];
 } AppRecord;
-_Static_assert(offsetof(AppRecord, state) == 72 && sizeof(AppRecord) == 76, "app record layout");
+_Static_assert(offsetof(AppRecord, state) == 72 && offsetof(AppRecord, data) == 76 &&
+               sizeof(AppRecord) == 588, "app record layout");
 
 typedef struct {
     bool (*read)(size_t offset, uint8_t *bytes, size_t size);
@@ -30,6 +33,8 @@ bool manager_command(char *args, const char *current, char *restored);
 bool manager_available(void);
 
 // Event packages have their own VM, lifecycle and grant, independent of Notes.
+const WidgetPage *event_widgets(void);
+bool event_input(const char *line);
 bool event_selected(void);
 bool event_open(void);
 bool event_action(unsigned event, unsigned value);

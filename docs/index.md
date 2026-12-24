@@ -56,13 +56,31 @@ node src/ui/sheet.mjs dark > docs/components-dark.svg
 
 These standalone SVGs can be copied into a static site. They illustrate states without handling input. The host supplies fonts. These examples predate the native Notes renderer. The full component library, device focus model and physical validation remain open.
 
-The [native widget API](../firmware/main/ui.md) and the [Astro components](https://github.com/tasc-run/web/tree/main/src/components) use these metrics through generated C and CSS. Edit the JSON here and run `pnpm ui:sync` in Workspace. Then rebuild the UI Wasm module if its output changes. Try the controls in the [Notes preview](https://docs.tasc.run/#note-preview). The browser uses semantic HTML for text entry, dialogs and keyboard focus. Firmware draws controls into a bitmap. The TSX compiler remains planned.
+The [native widget API](../firmware/main/ui.md) and the [Astro components](https://github.com/tasc-run/web/tree/main/src/components) use these metrics through generated C and CSS. Edit the JSON here and run `pnpm ui:sync` in Workspace. Then rebuild the UI Wasm module if its output changes. Try the controls in the [Notes preview](https://docs.tasc.run/#note-preview). The browser uses semantic HTML for text entry, dialogs and keyboard focus. Firmware draws controls into a bitmap. The guest compiler currently supports only a fixed button grid with two text fields.
+
+## Build an event app
+
+Try [Calculator](https://ui.tasc.run/) in the component catalog, then [open the same app in System Core](https://sim.tasc.run/core/?app=calculator). Compare the Rust and Go guests independently of the selected Core. Enter `6*7=` and check for `42`. The [example](../examples/calculator/) shares one [restricted TSX layout](../examples/calculator/ui.tsx) across both releases.
+
+Calculator uses the TUI1 grid. Notes uses its document interface and Timer uses the countdown view. Calculator keeps its last ten operations in a private 512-byte record. System Core saves history locally when browser storage is available. The [firmware monitor](../firmware/#calculator) requires **Enable saving** after each install or update. Try recalling a saved result after restarting. The separate 32-byte clipboard buffer is volatile.
+
+From the Core root, follow the [SDK prerequisites](../sdk/) and run these commands. Use `--language go` for TinyGo.
+
+```sh
+export PATH="$PWD/sdk:$PATH"
+tasc create my-counter --language rust
+cd my-counter
+tasc build
+tasc dev
+```
+
+The development server reloads your local browser preview on edits. With the [QEMU monitor](../firmware/#calculator) running, use `tasc install build/my-counter.tasc` from the app directory. Increase the revision to update the same ID. Only the guest needs rebuilding after the generic widget runtime is present.
 
 ## Browser and device
 
 The [driver](../firmware/drivers/) describes the board. Rust and TinyGo combine its capabilities with runtime readiness and policy. Open **Device & display** to check availability. A [package](../firmware/apps/) can require a feature or query an optional one during execution. App permissions remain separate.
 
-Home, Status, About, Notes, Settings, Device, Power, Sleep and Timer use native Tasc UI. The menu, field values, actions, headers and status lines share one system text setting. [The renderer](../firmware/main/ui.c) draws a 240 × 320 one-bit frame on both firmware targets and as a separate freestanding WebAssembly module in the browser. TypeScript maps pointer coordinates and UTF-16 selections to the same [layout](../simulator/caret.ts) and UTF-8 boundaries. See [Tasc Terminal](../firmware/fonts/) for type sizes and calibration.
+Home, Status, About, Notes, Settings, Device, Power, Sleep, Timer and Calculator use native Tasc UI. The menu, field values, actions, headers and status lines share one system text setting. [The renderer](../firmware/main/ui.c) draws a 240 × 320 one-bit frame on both firmware targets and as a separate freestanding WebAssembly module in the browser. TypeScript maps pointer coordinates and UTF-16 selections to the same [layout](../simulator/caret.ts) and UTF-8 boundaries. See [Tasc Terminal](../firmware/fonts/) for type sizes and calibration.
 
 The [Core simulator](https://sim.tasc.run/core/) runs the [Rust and TinyGo sources compiled to WebAssembly](../simulator/wasm/). On either engine, open **Home → Settings** to change text size and theme. Open **Device** in Settings for feature states or **Power** to change sensor policy. The [panel adapter](../firmware/main/panel.md) converts the logical frame for a display driver. Open Status to check the Core identity. Save a note, switch engines, then reopen Notes. Browser storage and the QEMU flash are separate.
 

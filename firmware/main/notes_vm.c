@@ -16,7 +16,8 @@ struct Vm {
     IM3Environment env;
     IM3Runtime runtime;
     IM3Module module;
-    IM3Function load, save, event, view;
+    IM3Function load, save, event, view, layout;
+    uint8_t *data, *clipboard;
     uint32_t offset;
     unsigned reads, writes, checks;
     // Accessible only during the matching, synchronous guest call.
@@ -139,6 +140,25 @@ static bool event_imports(IM3Module module)
     return !strcmp(import->moduleUtf8, "tasc") && !strcmp(import->fieldUtf8, "feature");
 }
 
+// Widget buffers live in the guest's single fixed page. Resolve each export
+// once, before restoring any private bytes. No guest receives an NVS handle.
+static bool widget_buffer(Vm *vm, const char *name, size_t length, uint8_t **out)
+{
+    IM3Function fn;
+    M3Result status = m3_FindFunctionIn(&fn, vm->module, name);
+    if (status) return status == m3Err_functionLookupFailed;
+    uint32_t offset;
+    const void *result[] = {&offset};
+    if (!vm->layout || m3_GetArgCount(fn) || m3_GetRetCount(fn) != 1 ||
+        m3_GetRetType(fn, 0) != c_m3Type_i32 || m3_Call(fn, 0, NULL) ||
+        m3_GetResults(fn, 1, result)) return false;
+    size_t size;
+    uint8_t *base = m3_GetMemory(vm->module, &size, 0);
+    if (!base || size != PAGE_BYTES || offset > size - length) return false;
+    *out = base + offset;
+    return true;
+}
+
 static bool link_app(Vm *vm)
 {
     const bool events = vm->package.abi == ABI_EVENTS;
@@ -178,6 +198,14 @@ static bool link_app(Vm *vm)
     if (events) {
         CHECK(m3_FindFunctionIn(&vm->event, vm->module, "tasc_event"));
         CHECK(m3_FindFunctionIn(&vm->view, vm->module, "tasc_view"));
+        IM3Function layout = NULL;
+        M3Result status = m3_FindFunctionIn(&layout, vm->module, "tasc_ui");
+        if (status && status != m3Err_functionLookupFailed) return false;
+        if (!status) {
+            if (m3_GetArgCount(layout) || m3_GetRetCount(layout) != 1 ||
+                m3_GetRetType(layout, 0) != c_m3Type_i32) return false;
+            vm->layout = layout;
+        }
         IM3Function functions[] = {vm->event, vm->view};
         for (unsigned i = 0; i < 2; ++i) {
             IM3Function fn = functions[i];
@@ -186,7 +214,10 @@ static bool link_app(Vm *vm)
             for (unsigned j = 0; j < 3 - i; ++j)
                 if (m3_GetArgType(fn, j) != c_m3Type_i32) return false;
         }
-        return true;
+        if (!widget_buffer(vm, "tasc_data", EVENT_DATA_BYTES, &vm->data) ||
+            !widget_buffer(vm, "tasc_clipboard", EVENT_CLIP_BYTES, &vm->clipboard)) return false;
+        return !vm->data || !vm->clipboard || vm->data + EVENT_DATA_BYTES <= vm->clipboard ||
+               vm->clipboard + EVENT_CLIP_BYTES <= vm->data;
     }
     IM3Function location;
     CHECK(m3_FindFunction(&location, vm->runtime, "buffer"));
@@ -251,9 +282,63 @@ Vm *vm_prepare(const Package *package, uint8_t grants, const char *current, char
     return next;
 }
 
+static bool valid_label(const char *text, unsigned length)
+{
+    if (!text[0]) return false;
+    bool ended = false;
+    for (unsigned i = 0; i < length; ++i) {
+        if (!text[i]) ended = true;
+        else if (ended || text[i] < 32 || text[i] > 126) return false;
+    }
+    return ended;
+}
+
+static bool load_layout(Vm *vm, WidgetLayout *layout)
+{
+    uint32_t offset;
+    const void *result[] = {&offset};
+    if (m3_Call(vm->layout, 0, NULL) || m3_GetResults(vm->layout, 1, result)) return false;
+    size_t size;
+    const uint8_t *base = m3_GetMemory(vm->module, &size, 0);
+    if (!base || size != PAGE_BYTES || offset > size - sizeof *layout) return false;
+    memcpy(layout, base + offset, sizeof *layout);
+    unsigned width = layout->columns, count = layout->count;
+    if (memcmp(layout->magic, "TUI1", 4) || layout->reserved[0] || layout->reserved[1] ||
+        !width || width > 4 || !count || count > 5 * width || count % width ||
+        !valid_label(layout->title, sizeof layout->title)) return false;
+    for (unsigned i = 0; i < count; ++i) {
+        const WidgetKey *key = &layout->keys[i];
+        if (key->action < 33 || key->action > 126 || key->primary > 1 ||
+            !valid_label(key->label, sizeof key->label)) return false;
+        for (unsigned j = 0; j < i; ++j)
+            if (key->action == layout->keys[j].action) return false;
+    }
+    return true;
+}
+
+static bool read_field(Vm *vm, uint32_t state, uint32_t field, char *out, size_t capacity)
+{
+    uint32_t offset;
+    const void *query[] = {&state, &field};
+    const void *result[] = {&offset};
+    if (m3_Call(vm->view, 2, query) || m3_GetResults(vm->view, 1, result)) return false;
+    size_t size;
+    const uint8_t *base = m3_GetMemory(vm->module, &size, 0);
+    if (!base || size != PAGE_BYTES || offset >= size) return false;
+    for (size_t i = 0; i < capacity && i < size - offset; ++i) {
+        uint8_t c = base[offset + i];
+        out[i] = (char)c;
+        if (!c) return true;
+        if (c < 32 || c > 126) return false;
+    }
+    return false;
+}
+
 bool event_vm_step(Vm *vm, uint32_t event, uint32_t value, uint32_t state, EventFrame *out)
 {
-    if (!vm || !vm->event || event > EVENT_SUSPEND || device_missing(vm->package.required)) return false;
+    if (!vm || !vm->event || event > EVENT_PASTE || (event >= EVENT_KEY && !vm->layout) ||
+        (event >= EVENT_OLDER && event <= EVENT_ERASE_HISTORY && !vm->data) ||
+        (event >= EVENT_COPY && !vm->clipboard) || device_missing(vm->package.required)) return false;
     const uint32_t declared = vm->package.required | vm->package.optional;
     if (event == EVENT_TICK && !(declared & device_enabled() & FEATURE_TIMER)) return false;
     // One execution budget covers the event and all three view queries.
@@ -262,6 +347,13 @@ bool event_vm_step(Vm *vm, uint32_t event, uint32_t value, uint32_t state, Event
     const void *result[] = {&next};
     if (m3_SetResourceLimit(vm->runtime, c_m3Limit_GasUnits, EVENT_GAS) ||
         m3_Call(vm->event, 3, args) || m3_GetResults(vm->event, 1, result)) return false;
+    if (vm->layout) {
+        *out = (EventFrame){.state = next};
+        WidgetPage *page = &out->page;
+        return load_layout(vm, &page->layout) &&
+               read_field(vm, next, 3, page->value, sizeof page->value) &&
+               read_field(vm, next, 4, page->caption, sizeof page->caption);
+    }
     for (uint32_t i = 0; i < 3; ++i) {
         const void *query[] = {&next, &i};
         const void *field[] = {&fields[i]};
@@ -270,21 +362,26 @@ bool event_vm_step(Vm *vm, uint32_t event, uint32_t value, uint32_t state, Event
     if (!fields[1] || fields[1] > 3600 || fields[0] > fields[1] || fields[2] > 1 ||
         (fields[2] && (!fields[0] || event == EVENT_RESTORE || event == EVENT_SUSPEND ||
                        !(declared & device_enabled() & FEATURE_TIMER)))) return false;
-    *out = (EventFrame){next, fields[0], fields[1], fields[2] != 0};
+    *out = (EventFrame){.state = next, .remaining = fields[0], .duration = fields[1], .running = fields[2] != 0};
     return true;
 }
 
-Vm *event_vm_new(const Package *package, uint32_t saved, EventFrame *out)
+const uint8_t *event_vm_data(const Vm *vm) { return vm->data; }
+uint8_t *event_vm_clipboard(Vm *vm) { return vm->clipboard; }
+
+Vm *event_vm_new(const Package *package, uint32_t saved, const uint8_t *data, EventFrame *out)
 {
     if (package->abi != ABI_EVENTS || device_missing(package->required)) return NULL;
     Vm *vm = calloc(1, sizeof *vm);
     if (!vm) return NULL;
     vm->package = *package;
-    if (!link_app(vm) || !event_vm_step(vm, EVENT_RESTORE, 0, saved, out)) {
-        vm_free(vm);
-        return NULL;
-    }
-    return vm;
+    if (!link_app(vm) || (vm->data && !data)) goto invalid;
+    if (vm->data) memcpy(vm->data, data, EVENT_DATA_BYTES);
+    if (vm->clipboard) memset(vm->clipboard, 0, EVENT_CLIP_BYTES);
+    if (event_vm_step(vm, EVENT_RESTORE, 0, saved, out)) return vm;
+invalid:
+    vm_free(vm);
+    return NULL;
 }
 
 void vm_select(Vm *next)
