@@ -1,0 +1,119 @@
+// SPDX-License-Identifier: MPL-2.0
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { createInterface } from 'node:readline';
+import { prepareFlash, qemuArgs } from './flash.mjs';
+
+export const commands = new Set([
+  'home', 'up', 'down', 'open', 'back', 'splash', 'status', 'reboot', 'frame', 'notes',
+]);
+export const limit = 512;
+
+class Console {
+  constructor(build, path) {
+    this.digest = createHash('sha256').update(readFileSync(join(build, 'tasc.elf'))).digest('hex').slice(0, 8);
+    this.child = spawn('idf.py', qemuArgs(build, path), {
+      stdio: ['pipe', 'pipe', 'inherit'], detached: true,
+    });
+    this.closed = once(this.child, 'close');
+    this.lines = createInterface({ input: this.child.stdout, crlfDelay: Infinity })[Symbol.asyncIterator]();
+    this.child.stdin.on('error', () => { this.failed = true; });
+  }
+
+  async close() {
+    if (this.child.exitCode !== null || this.child.signalCode !== null) return;
+    const stop = signal => {
+      try { process.kill(-this.child.pid, signal); }
+      catch (error) { if (error.code !== 'ESRCH') throw error; }
+    };
+    stop('SIGTERM');
+    const timer = setTimeout(() => stop('SIGKILL'), 4000);
+    try { await this.closed; } finally { clearTimeout(timer); }
+  }
+
+  async until(marker, timeout = 15000) {
+    const lines = [];
+    // A timeout loses framing. Close the device instead of consuming a later
+    // request's response as a successful write.
+    const timer = setTimeout(() => { this.failed = true; void this.close(); }, timeout);
+    try {
+      while (!this.failed) {
+        const { value: line, done } = await this.lines.next();
+        if (done) break;
+        if (line === marker) return lines;
+        if (line.includes('Guru Meditation') || line === 'System degraded.') {
+          throw new Error('Firmware boot failure');
+        }
+        // Never log a note or its framebuffer, even when a test fails.
+        if (!line.startsWith('NOTE ') && !/^[0-9a-f]{60}$/.test(line)) console.log(line);
+        lines.push(line);
+      }
+      throw new Error('UART stopped before ' + marker);
+    } finally { clearTimeout(timer); }
+  }
+
+  send(command) {
+    if (this.failed || !this.child.stdin.writable) throw new Error('UART offline');
+    this.child.stdin.write(command + '\n');
+  }
+
+  async boot() {
+    const lines = await this.until('System ready.', 300000);
+    const build = 'Build: ' + this.digest;
+    if (![build, 'tasc.', 'Target: esp32s3', 'Storage: ready', 'Home'].every(line => lines.includes(line))
+      || !lines.some(line => /^Heap free: [1-9]\d* bytes$/.test(line))) {
+      throw new Error('Invalid boot report or mismatched ELF');
+    }
+    this.banner = [...lines.slice(lines.indexOf(build)), 'System ready.'];
+  }
+
+  async snapshot(command, note) {
+    if (command === 'save') {
+      const data = Buffer.from(note);
+      if (!data.length || data.length > limit) throw new Error('Invalid note length');
+      this.send('note set ' + data.toString('hex'));
+    } else if (command === 'clear') {
+      note = '';
+      this.send('note clear');
+    } else if (!commands.has(command)) {
+      throw new Error('Invalid command');
+    } else if (command !== 'frame') {
+      this.send(command);
+      if (command === 'reboot') await this.boot();
+    }
+    this.send('frame');
+    const log = await this.until('FRAME 240 320');
+    const rows = await this.until('END FRAME');
+    if (rows.length !== 320 || rows.some(row => !/^[0-9a-f]{60}$/.test(row))) {
+      throw new Error('Invalid 240 × 320 monochrome frame');
+    }
+    const state = { boot: this.banner, pixels: rows.join(''), output: [] };
+    for (const line of log) {
+      if (line.startsWith('NOTE ')) {
+        if (!/^NOTE (?:[0-9a-f]{2}){0,512}$/.test(line)) throw new Error('Notes unavailable');
+        state.note = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(Buffer.from(line.slice(5), 'hex'));
+      } else state.output.push(line);
+    }
+    if (note !== undefined && (!log.includes('Saved.') || state.note !== note)) {
+      throw new Error('Firmware did not confirm the write');
+    }
+    return state;
+  }
+}
+
+export async function runDevice(build, layout, path, run) {
+  prepareFlash(layout, path);
+  const device = new Console(build, path);
+  const stop = () => { void device.close(); };
+  process.once('SIGTERM', stop);
+  try {
+    await device.boot();
+    return await run(device);
+  } finally {
+    process.off('SIGTERM', stop);
+    await device.close();
+  }
+}

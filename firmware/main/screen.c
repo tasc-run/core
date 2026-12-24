@@ -30,6 +30,15 @@ static const uint8_t font[][7] = {
     ['8'] = {14,17,17,14,17,17,14}, ['9'] = {14,17,17,15,1,1,14},
     ['.'] = {0,0,0,0,0,6,6},        ['-'] = {0,0,0,31,0,0,0},
     ['>'] = {16,8,4,2,4,8,16},      ['<'] = {1,2,4,8,4,2,1},
+    ['!'] = {4,4,4,4,4,0,4},        ['?'] = {14,17,1,2,4,0,4},
+    [','] = {0,0,0,0,0,4,8},        [':'] = {0,6,6,0,6,6,0},
+    [';'] = {0,6,6,0,6,4,8},        ['\''] = {4,4,8,0,0,0,0},
+    ['"'] = {10,10,10,0,0,0,0},     ['('] = {2,4,8,8,8,4,2},
+    [')'] = {8,4,2,2,2,4,8},        ['/'] = {1,1,2,4,8,16,16},
+    ['+'] = {0,4,4,31,4,4,0},       ['='] = {0,0,31,0,31,0,0},
+    ['#'] = {10,10,31,10,31,10,10}, ['*'] = {0,21,14,31,14,21,0},
+    ['@'] = {14,17,23,21,23,16,14}, ['&'] = {12,18,20,8,21,18,13},
+    ['%'] = {24,25,2,4,8,19,3},     ['_'] = {0,0,0,0,0,0,31},
 };
 
 static void rectangle(int x, int y, int width, int height, bool ink)
@@ -48,7 +57,7 @@ static void label(int x, int y, const char *text, int scale, bool ink)
     for (; *text && x + 5 * scale <= WIDTH; ++text, x += 6 * scale) {
         unsigned char c = (unsigned char)*text;
         if (c >= 'a' && c <= 'z') c -= 'a' - 'A';
-        if (c > 'Z') continue;
+        if (c >= sizeof font / sizeof font[0]) continue;
         for (int row = 0; row < 7; ++row) {
             for (int col = 0; col < 5; ++col) {
                 if (font[c][row] & (16 >> col)) {
@@ -56,6 +65,43 @@ static void label(int x, int y, const char *text, int scale, bool ink)
                 }
             }
         }
+    }
+}
+
+static void preview(const Shell *shell)
+{
+    label(166, 34, "Notes", 2, true);
+    if (!shell->storage || !*shell->note) {
+        label(16, 100, shell->storage ? "Empty note" : "Unavailable", 2, true);
+        return;
+    }
+    const char *text = shell->note;
+    int row = 0, col = 0;
+    while (*text) {
+        uint32_t c = note_next(&text);
+        if (c == '\n' || col == 17) {
+            col = 0;
+            ++row;
+        }
+        if (row >= 8) {
+            label(190, 287, "...", 2, true);
+            break;
+        }
+        if (c == '\n') continue;
+        int x = 16 + 12 * col++, y = 90 + 22 * row;
+        if (c >= 'a' && c <= 'z') c -= 'a' - 'A';
+        if (c >= 0xe0 && c <= 0xff) c -= 32;
+        if (c == 0x2019) c = '\'';
+        // Draw Italian accents in the gap above the 5 x 7 glyphs.
+        if (c == 0xc0 || c == 0xc8 || c == 0xc9 || c == 0xcc || c == 0xd2 || c == 0xd9) {
+            rectangle(x + (c == 0xc9 ? 6 : 2), y - 6, 2, 2, true);
+            rectangle(x + 4, y - 4, 2, 2, true);
+            c = c == 0xc0 ? 'A' : c <= 0xc9 ? 'E' : c == 0xcc ? 'I' : c == 0xd2 ? 'O' : 'U';
+        }
+        if (c != ' ' && (c >= sizeof font / sizeof font[0] ||
+                         !memcmp(font[c], (uint8_t[7]){0}, 7))) c = '?';
+        char glyph[] = {(char)c, '\0'};
+        label(x, y, glyph, 2, true);
     }
 }
 
@@ -78,12 +124,13 @@ void screen_draw(const Shell *shell)
     rectangle(16, 268, 208, 2, true);
     if (shell->page == HOME) {
         label(178, 34, "Home", 2, true);
-        for (unsigned i = 0; i < 2; ++i) {
-            int y = 96 + 74 * i;
+        static const char *names[] = {"Status", "About", "Notes"};
+        for (unsigned i = 0; i < 3; ++i) {
+            int y = 84 + 60 * i;
             bool selected = i == shell->selection;
-            if (selected) rectangle(16, y, 208, 64, true);
-            label(30, y + 22, i == 0 ? "Status" : "About", 3, !selected);
-            label(195, y + 22, ">", 3, !selected);
+            if (selected) rectangle(16, y, 208, 52, true);
+            label(30, y + 16, names[i], 3, !selected);
+            label(195, y + 16, ">", 3, !selected);
         }
         label(16, 287, "Up Down     Open", 2, true);
     } else {
@@ -96,6 +143,8 @@ void screen_draw(const Shell *shell)
             label(16, 127, heap, 3, true);
             label(16, 183, "Storage", 2, true);
             label(16, 210, shell->storage ? "Ready" : "Unavailable", 3, true);
+        } else if (shell->page == NOTES) {
+            preview(shell);
         } else {
             label(166, 34, "About", 2, true);
             label(16, 100, "Firmware", 2, true);

@@ -4,7 +4,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-typedef enum { SPLASH, HOME, STATUS, ABOUT } Page;
+enum { NOTE_BYTES = 512 };
+typedef enum { SPLASH, HOME, STATUS, ABOUT, NOTES } Page;
 
 typedef struct {
     const char *target;
@@ -12,6 +13,8 @@ typedef struct {
     uint32_t (*free_heap)(void);
     bool (*init_storage)(void);
     void (*line)(const char *text);
+    bool (*load_note)(char *text);
+    bool (*save_note)(const char *text);
 } Platform;
 
 typedef struct {
@@ -20,10 +23,13 @@ typedef struct {
     unsigned selection;
     bool storage;
     bool invalid;
-    char input[24];
+    char note[NOTE_BYTES + 1];
+    char input[sizeof "note set " + 2 * NOTE_BYTES];
     unsigned used;
 } Shell;
 
+// Advances by one UTF-8 scalar, or returns UINT32_MAX for malformed input.
+uint32_t note_next(const char **cursor);
 void shell_boot(Shell *shell, const Platform *platform);
 // Returns true only for a complete, valid reboot command.
 bool shell_receive(Shell *shell, unsigned char byte);

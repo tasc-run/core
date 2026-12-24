@@ -24,5 +24,7 @@ RUN python "$IDF_PATH/tools/idf_tools.py" --non-interactive install-python-env
 ENV IDF_SKIP_CHECK_SUBMODULES=1 IDF_PYTHON_CHECK_CONSTRAINTS=no IDF_TARGET=esp32s3
 WORKDIR /project
 COPY entrypoint.sh /opt/esp/entrypoint.sh
+# The monitor runs on the host side of the emulated UART.
+COPY --from=node:24-trixie-slim@sha256:fc3d17e5f2086c620cceb5410af6a7b1e44e6e3079865fbd991101784c896fe6 /usr/local/bin/node /usr/local/bin/node
 ENTRYPOINT ["/bin/bash", "/opt/esp/entrypoint.sh"]
 CMD ["idf.py", "build"]

@@ -22,7 +22,29 @@ static void record(const char *text)
 
 static uint32_t free_heap(void) { return 98765; }
 static bool init_storage(void) { return storage_ready; }
-static const Platform platform = {"esp32s3", "0.1.0-dev", free_heap, init_storage, record};
+static char stored[NOTE_BYTES + 1];
+static unsigned writes;
+static bool fail_save, fail_load;
+
+static bool load_note(char *text)
+{
+    if (fail_load) return false;
+    strcpy(text, stored);
+    return true;
+}
+
+static bool save_note(const char *text)
+{
+    ++writes;
+    if (fail_save) return false;
+    assert(strlen(text) <= NOTE_BYTES);
+    strcpy(stored, text);
+    return true;
+}
+
+static const Platform platform = {
+    "esp32s3", "0.1.0-dev", free_heap, init_storage, record, load_note, save_note
+};
 
 static void reset_output(void)
 {
@@ -53,19 +75,97 @@ static void frame(void)
     assert(strpbrk(output + strlen(start), "123456789abcdef") != NULL);
 }
 
+static void notes(void)
+{
+    send("home\nup\nopen\n");
+    assert(shell.page == NOTES && strstr(output, "> Notes\nNotes\nNOTE \n"));
+    frame();
+    char empty[sizeof output];
+    strcpy(empty, output);
+    send("write Caffè!\n");
+    assert(!strcmp(output, "Saved.\nNotes\nNOTE 43616666c3a821\n"));
+    assert(!strcmp(stored, "Caffè!") && writes == 1);
+    send("write Caffè!\n");
+    assert(writes == 1);
+    send("write Caffè\bE\n");
+    assert(!strcmp(stored, "CaffE"));
+    send("note set 43616666c3a80a7265626f6f740af09f8c8d\n");
+    assert(!strcmp(stored, "Caffè\nreboot\n🌍"));
+    frame();
+    char saved[sizeof output];
+    strcpy(saved, output);
+    assert(strcmp(empty, saved));
+    reset_output();
+    shell_boot(&shell, &platform);
+    assert(!strstr(output, "NOTE ") && !strstr(output, "Caff"));
+    send("notes\n");
+    assert(!strcmp(output, "Notes\nNOTE 43616666c3a80a7265626f6f740af09f8c8d\n"));
+    frame();
+    assert(!strcmp(saved, output));
+
+    const char *invalid[] = {
+        "note set \n", "note set 4\n", "note set gg\n", "note set 410042\n",
+        "note set 0d\n", "note set 7f\n", "note set c29f\n", "note set c0af\n",
+        "note set e08080\n", "note set eda080\n", "note set f0808080\n",
+        "note set f4908080\n", "note set e282\n", "write \xff\n", "write \t\n",
+    };
+    unsigned before = writes;
+    for (size_t i = 0; i < sizeof invalid / sizeof invalid[0]; ++i) {
+        send(invalid[i]);
+        assert(!strcmp(output, "NOTE ERROR\n") && writes == before);
+    }
+    fail_save = true;
+    send("note clear\n");
+    assert(!strcmp(output, "NOTE ERROR\n") && !strcmp(stored, "Caffè\nreboot\n🌍"));
+    fail_save = false;
+    send("notes\n");
+    assert(!strcmp(output, "Notes\nNOTE ERROR\n"));
+    reset_output();
+    shell_boot(&shell, &platform);
+    assert(!strcmp(shell.note, stored));
+    char command[9 + 2 * (NOTE_BYTES + 1) + 2] = "note set ";
+    for (int i = 0; i <= NOTE_BYTES; ++i) memcpy(command + 9 + 2*i, "61", 2);
+    strcpy(command + 9 + 2*(NOTE_BYTES + 1), "\n");
+    send(command);
+    assert(!strcmp(output, "NOTE ERROR\n") && writes == before + 1);
+    strcpy(command + 9 + 2*NOTE_BYTES, "\n");
+    send(command);
+    assert(!strncmp(output, "Saved.\nNotes\nNOTE ", 18));
+    assert(strlen(stored) == NOTE_BYTES && !strcmp(output + 18, command + 9));
+    frame();
+    send("note clear\n");
+    assert(!strcmp(output, "Saved.\nNotes\nNOTE \n"));
+    reset_output();
+    shell_boot(&shell, &platform);
+    send("notes\n");
+    assert(!strcmp(output, "Notes\nNOTE \n"));
+    frame();
+    assert(!strcmp(empty, output));
+
+    fail_load = true;
+    send("write Verify\n");
+    assert(!strcmp(output, "NOTE ERROR\n"));
+    reset_output();
+    shell_boot(&shell, &platform);
+    assert(strstr(output, "System degraded."));
+    send("note clear\n");
+    assert(!strcmp(output, "NOTE ERROR\n") && !strcmp(stored, "Verify"));
+    fail_load = false;
+}
+
 int main(void)
 {
     storage_ready = true;
     shell_boot(&shell, &platform);
     assert(strcmp(output, "tasc.\nTasc firmware 0.1.0-dev\nTarget: esp32s3\n"
                           "Heap free: 98765 bytes\nStorage: ready\nHome\n"
-                          "> Status\n  About\nSystem ready.\n") == 0);
+                          "> Status\n  About\n  Notes\nSystem ready.\n") == 0);
 
     frame();
     char home[sizeof output];
     strcpy(home, output);
     send("down\r\n");
-    assert(strcmp(output, "Home\n  Status\n> About\n") == 0);
+    assert(strcmp(output, "Home\n  Status\n> About\n  Notes\n") == 0);
     frame();
     assert(strcmp(home, output) != 0);
     send("open\r");
@@ -96,6 +196,7 @@ int main(void)
     assert(shell_receive(&shell, '\r'));
     assert(strcmp(output, "Rebooting.\n") == 0);
 
+    notes();
     reset_output();
     storage_ready = false;
     shell_boot(&shell, &platform);
@@ -105,5 +206,10 @@ int main(void)
     send("status\n");
     assert(strstr(output, "Storage: unavailable\n"));
     frame();
-    puts("PASS firmware shell: boot, navigation, 1-bit frames, input, reboot, NVS failure");
+    send("notes\n");
+    assert(!strcmp(output, "Notes\nNOTE ERROR\n"));
+    frame();
+    send("write blocked\n");
+    assert(!strcmp(output, "NOTE ERROR\n") && !strcmp(stored, "Verify"));
+    puts("PASS firmware shell: navigation, frames, reboot, Notes UTF-8, size limit, NVS failures");
 }

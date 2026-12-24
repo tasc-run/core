@@ -37,7 +37,7 @@ jobs:
             -v "$PWD/firmware:/project:ro" \
             -v "$PWD/firmware/build:/project/build" \
             -v "$PWD/tools/emulator:/emulator:ro" \
-            tasc-local/firmware:idf-6.1.1 python /emulator/console.py smoke
+            tasc-local/firmware:idf-6.1.1 node /emulator/smoke.mjs
       - name: Save the emulator build
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

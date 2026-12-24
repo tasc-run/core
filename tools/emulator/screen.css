@@ -16,9 +16,15 @@ figcaption{margin-top:12px}
 #state:before{content:"";height:9px;width:9px;background:#ff5626}
 h1{font-size:clamp(32px,4vw,48px);letter-spacing:-.06em;margin:12px 0;line-height:1.04}
 button{color:inherit;background:transparent;border:1px solid var(--fg);border-radius:3px;min-height:44px;font:inherit;font-weight:500;cursor:pointer;padding:0 12px}
-button:focus-visible,summary:focus-visible{outline:2px solid #ff5626;outline-offset:3px}
-button:hover,button[data-key=open]{color:var(--bg);background:var(--fg)}
-button:disabled{opacity:.55}
+button:focus-visible,summary:focus-visible,textarea:focus-visible{outline:2px solid #ff5626;outline-offset:3px}
+button:enabled:hover,button[data-key=open],button[data-key=save]{color:var(--bg);background:var(--fg)}
+button:disabled{opacity:.55;cursor:default}
+button[data-key=notes]{margin-top:8px;width:100%}
+textarea{display:block;width:100%;padding:12px;resize:vertical;border:1px solid var(--fg);border-radius:3px;background:var(--bg);color:var(--fg);font:inherit}
+.info,.actions{display:flex;align-items:center;gap:8px}
+.info{justify-content:space-between;font-size:14px;margin:10px 0 18px}
+#counter{font:12px ui-monospace,monospace;white-space:nowrap}
+.actions [data-key=home]{margin-left:auto}
 .keys{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
 details{margin:24px 0;border-block:1px solid var(--line);padding:16px 0}
 summary{cursor:pointer}

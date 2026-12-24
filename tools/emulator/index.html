@@ -16,11 +16,25 @@
     </figure>
     <section>
       <p id="state" role="status">Connecting to QEMU…</p>
-      <h1>Device console</h1>
-      <p>Use the arrow keys to select a row. Press Enter to open it and Escape to return home.</p>
-      <div class="keys">
-        <button data-key="up">Up</button><button data-key="down">Down</button>
-        <button data-key="open">Open</button><button data-key="home">Home</button>
+      <div id="navigation">
+        <h1>Device console</h1>
+        <p>Use the arrow keys to select a row. Press Enter to open it and Escape to return home.</p>
+        <div class="keys">
+          <button data-key="up">Up</button><button data-key="down">Down</button>
+          <button data-key="open">Open</button><button data-key="home">Home</button>
+        </div>
+        <button data-key="notes">Open Notes</button>
+      </div>
+      <div id="editor" hidden>
+        <h1><label for="note">Notes</label></h1>
+        <p id="hint">One note on this virtual device. Save to update the firmware screen.</p>
+        <textarea id="note" rows="5" spellcheck="false" autocomplete="off" aria-describedby="hint counter"></textarea>
+        <div class="info"><span id="feedback" role="status"></span><span id="counter"></span></div>
+        <div class="actions">
+          <button data-key="save" disabled>Save note</button>
+          <button data-key="clear" disabled>Clear</button>
+          <button data-key="home">Home</button>
+        </div>
       </div>
       <details open><summary>Serial output</summary><pre id="output" aria-live="polite"></pre></details>
       <footer><button data-key="splash">Show logo</button><button data-key="reboot">Restart firmware</button></footer>
