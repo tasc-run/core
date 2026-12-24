@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Tasc · Local simulator</title>
+  <title>Tasc · Simulator</title>
   <link rel="icon" href="/symbol.svg">
   <link rel="stylesheet" href="/tokens.css">
   <link rel="stylesheet" href="/style.css">
@@ -52,7 +52,7 @@
     </section>
 
     <aside aria-label="Simulator controls">
-      <small class="eyebrow">Local prototype</small>
+      <small class="eyebrow">Browser prototype</small>
       <h2>Cartridge</h2>
       <div id="cartridges" role="group" aria-label="Active cartridge">
         <button data-id="Essential" aria-pressed="true">
@@ -71,7 +71,8 @@
         <div><dt>Open selection</dt><dd><kbd>Enter</kbd></dd></div>
         <div><dt>Return home</dt><dd><kbd>Esc</kbd></dd></div>
       </dl>
-      <p class="caption">This browser simulates the interface. Firmware runs separately in QEMU.</p>
+      <p class="caption">Try the system menu with a real Rust or TinyGo build. Each mode saves its own note in this browser.</p>
+      <a class="mode" href="/core/">Run Core in WebAssembly <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12H21M14 5L21 12L14 19"/></svg></a>
     </aside>
   </main>
   <noscript>Enable JavaScript to run the local simulator.</noscript>

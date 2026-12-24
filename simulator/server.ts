@@ -6,10 +6,8 @@ import { resolveTheme, type Mode } from '../src/theme.ts';
 import metrics from '../src/ui/components.json' with { type: 'json' };
 
 // Serve only the prototype and its public assets, even when Core is mounted in full.
-const files = new Map([
-  ['/', 'text/html'], ['/style.css', 'text/css'], ['/app.ts', 'text/javascript'],
-  ['/model.ts', 'text/javascript'], ['/wordmark.svg', 'image/svg+xml'], ['/symbol.svg', 'image/svg+xml'],
-]);
+const files = ['index.html', 'style.css', 'app.ts', 'model.ts', 'wordmark.svg', 'symbol.svg',
+  'core/index.html', 'core/screen.ts', 'wasm/driver.ts', 'wasm/rust.wasm', 'wasm/tinygo.wasm'];
 
 function palette(mode: Mode) {
   const { canvas, foreground, accent } = resolveTheme(mode);
@@ -31,27 +29,38 @@ function tokens() {
   }`;
 }
 
-export function createSimulator() {
-  const assets = new Map<string, [string, string]>([['/tokens.css', ['text/css', tokens()]]]);
-  for (const [route, type] of files) {
-    const file = route === '/' ? 'index.html' : route.slice(1);
-    const source = readFileSync(new URL(file, import.meta.url), 'utf8');
-    assets.set(route, [type, file.endsWith('.ts') ? stripTypeScriptTypes(source) : source]);
+// Export the same allowlist for the public snapshot and the loopback server.
+export function simulatorAssets() {
+  const assets = new Map<string, [string, string | Buffer]>([['/tokens.css', ['text/css', tokens()]]]);
+  for (const file of files) {
+    const route = '/' + file.replace(/index\.html$/, '');
+    const source = readFileSync(new URL(file, import.meta.url));
+    if (file.endsWith('.wasm')) assets.set(route, ['application/wasm', source]);
+    else if (file.endsWith('.ts')) assets.set(route, ['text/javascript', stripTypeScriptTypes(source.toString())]);
+    else assets.set(route, [file.endsWith('.html') ? 'text/html' : file.endsWith('.css') ? 'text/css' : 'image/svg+xml', source.toString()]);
   }
+  return assets;
+}
+
+export function createSimulator() {
+  const assets = simulatorAssets();
   return createServer((request, response) => {
     response.setHeader('X-Content-Type-Options', 'nosniff');
-    response.setHeader('Content-Security-Policy', "default-src 'self'; connect-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+    const path = request.url?.split('?')[0] ?? '';
+    const policy = path.startsWith('/core/') ? "script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'" : "connect-src 'none'";
+    response.setHeader('Content-Security-Policy', "default-src 'self'; " + policy + "; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
     response.setHeader('Cache-Control', 'no-store');
     if (request.method !== 'GET' && request.method !== 'HEAD') {
       response.writeHead(405, { Allow: 'GET, HEAD' }).end();
       return;
     }
-    const asset = assets.get(request.url?.split('?')[0] ?? '');
+    if (path === '/core') return response.writeHead(308, { Location: '/core/' }).end();
+    const asset = assets.get(path);
     if (!asset) {
       response.writeHead(404).end();
       return;
     }
-    response.writeHead(200, { 'Content-Type': asset[0] + '; charset=utf-8' }).end(asset[1]);
+    response.writeHead(200, { 'Content-Type': asset[0] === 'application/wasm' ? asset[0] : asset[0] + '; charset=utf-8' }).end(asset[1]);
   });
 }
 

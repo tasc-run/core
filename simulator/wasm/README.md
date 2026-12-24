@@ -1,0 +1,25 @@
+# System Core in the browser
+
+The [browser Core mode](https://sim.tasc.run/core/) runs the [Rust](../../firmware/cores/rust/lib.rs) and [TinyGo](../../firmware/cores/tinygo/core.go) implementations of the [firmware Core interface](../../firmware/main/core.h). Both export `tasc_identity` and `tasc_step`. The two modules are compiled directly from the same sources used by the ESP32-S3 builds.
+
+[The TypeScript driver](driver.ts) supplies one extra 64 KiB memory page for the state, input and draft buffers. The Core handles Home, Status, About, Notes, menu selection, input validation and write confirmation. Both builds start with one 64 KiB page. The Rust binary is 2,899 bytes and TinyGo is 4,745 bytes before transport compression. The Rust panic handler imports `env.abort`. TinyGo has no imports and needs initialization once per instance.
+
+The two engines share one note under `tasc.core.note.v1` in this origin's browser storage. The note can contain up to 512 UTF-8 bytes including line breaks. The driver writes only when asked by the active Core and returns the stored bytes for verification. An unsuccessful readback disables further writes until restart. A browser without storage access still supports navigation. Clearing a note is a logical edit. Use sample data on shared devices.
+
+The cartridge UI has separate storage. For the ESP32-S3 shell, package installation, guest execution and flash persistence, run the [firmware under QEMU](../../firmware/). Browser Core mode does not emulate ESP-IDF, a physical board, UART or NVS.
+
+## Reproduce the binaries
+
+From Core run the tests using Node.js 22.23.4 or newer. These tests use the checked-in binaries without downloading a toolchain.
+
+```sh
+node --test simulator/wasm/driver.test.ts
+```
+
+The recorded build used Rust 1.99.1 with the `wasm32-unknown-unknown` target, TinyGo 0.45.0, Go 1.27.5 and Binaryen 134.a on macOS ARM64. Use a full TinyGo release with its WebAssembly libraries. Set `WASMOPT` to the optimizer path if necessary. A separate Rust target sysroot and linker can be supplied with `RUST_SYSROOT` and `RUST_LLD`.
+
+```sh
+node simulator/wasm/build.mjs
+```
+
+This command compiles both implementations in a temporary directory, checks their identities and compares the binaries and [SHA-256 manifest](sha256.json) with the tracked files. Different toolchains may produce different bytes. For an intentional change, run `node simulator/wasm/build.mjs --update`, review the source and artifact changes and rerun `node --test`. The manifest checks consistency with the source files and compiler recipe. It does not authenticate a publisher.

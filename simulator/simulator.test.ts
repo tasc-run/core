@@ -74,6 +74,15 @@ test('loopback server exposes the prototype and Core palettes only', async t => 
   const css = await (await get('/tokens.css')).text();
   for (const theme of ['light', 'dark']) assert.ok(css.includes('--paper:' + resolveTheme(theme).canvas));
   assert.equal((await get('/app.ts', 'HEAD')).headers.get('content-type'), 'text/javascript; charset=utf-8');
+  const core = await get('/core/');
+  assert.match(core.headers.get('content-security-policy') ?? '', /'wasm-unsafe-eval'/);
+  assert.match(await core.text(), /System Core/);
+  for (const kind of ['rust','tinygo']) {
+    const module = await get('/wasm/' + kind + '.wasm');
+    assert.equal(module.headers.get('content-type'), 'application/wasm');
+    assert.ok(WebAssembly.validate(await module.arrayBuffer()));
+  }
+  assert.equal((await get('/wasm/build.mjs')).status, 404);
   assert.equal((await get('/server.ts')).status, 404);
   assert.equal((await get('/src/theme.ts')).status, 404);
   assert.equal((await get('/%2e%2e%2f.git/config')).status, 404);

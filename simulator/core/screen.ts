@@ -1,0 +1,130 @@
+// SPDX-License-Identifier: MPL-2.0
+import { startCore, type CoreKind } from '../wasm/driver.ts';
+
+const element = (id: string) => document.getElementById(id)!;
+const button = (id: string) => element(id) as HTMLButtonElement;
+const choices = [...document.querySelectorAll<HTMLButtonElement>('[data-engine]')];
+const menu = [...document.querySelectorAll<HTMLButtonElement>('#menu button')];
+const editor = element('note') as HTMLTextAreaElement;
+const picker = element('theme') as HTMLSelectElement;
+const status = element('storage');
+let device: Awaited<ReturnType<typeof startCore>> | undefined;
+let loading = false;
+let storage: Storage | undefined;
+try { storage = window.localStorage; } catch { /* The Core reports unavailable storage. */ }
+const themeKey = 'tasc.core.theme';
+try { picker.value = storage?.getItem(themeKey) || 'system'; } catch { /* Keep system theme. */ }
+function theme() {
+  document.documentElement.dataset.theme = picker.value || 'system';
+}
+picker.onchange = () => {
+  theme();
+  try { storage?.setItem(themeKey, picker.value); } catch { /* Session only. */ }
+};
+theme();
+
+function dirty() {
+  return device?.state.page === 'Notes' && editor.value !== device.state.note;
+}
+
+function discard() {
+  return !dirty() || confirm('Discard unsaved edits?');
+}
+
+function feedback() {
+  const size = new TextEncoder().encode(editor.value).length;
+  editor.readOnly = loading || !device?.state.storage;
+  button('save').disabled = editor.readOnly || !dirty() || size === 0 || size > 512;
+  button('clear').disabled = editor.readOnly || (!device?.state.note && !editor.value);
+  element('saved').textContent = size + ' / 512 bytes · ' + (editor.readOnly ? 'Read only' :
+    size > 512 ? 'Too long' : dirty() ? size ? 'Unsaved' : 'Use Clear' : size ? 'Saved' : 'Empty note');
+}
+
+function render(focus = false) {
+  const state = device?.state;
+  const home = state?.page === 'Home';
+  const name = state?.identity === 1 ? 'Rust' : 'TinyGo';
+  for (const item of choices) {
+    const active = !!state && item.dataset.engine === name.toLowerCase();
+    item.setAttribute('aria-pressed', String(active));
+    item.disabled = loading || active;
+  }
+  for (const id of ['up', 'down', 'open']) button(id).disabled = loading || !home;
+  for (const id of ['home', 'back']) button(id).disabled = loading || !state || home;
+  button('restart').disabled = loading;
+  for (const item of menu) item.disabled = loading || !home;
+  if (!state || loading) { feedback(); return; }
+  element('active').textContent = name;
+  element('page').textContent = state.page;
+  element('menu').hidden = !home;
+  element('notes').hidden = state.page !== 'Notes';
+  const details = element('details');
+  details.hidden = home || state.page === 'Notes';
+  details.textContent = state.page === 'Status' ? name + ' Core · ID ' + state.identity +
+    '\nWebAssembly\nBrowser storage ' + (state.storage ? 'ready' : 'unavailable') :
+    'Tasc\nOne device. Many identities.\n\nSystem logic running in your browser.';
+  for (const [i, item] of menu.entries()) item.classList.toggle('highlight', i === state.selection);
+  if (state.page === 'Notes') editor.value = state.note;
+  status.textContent = state.storage ? name + ' Core running locally. Your note stays in this browser.' :
+    'Storage unavailable. Allow browser storage, then restart Core.';
+  feedback();
+  if (focus) (home ? menu[state.selection] : state.page === 'Notes' ? editor : element('page')).focus({ preventScroll: true });
+}
+
+async function start(kind: CoreKind) {
+  if (loading || !discard()) return;
+  loading = true;
+  status.textContent = 'Starting WebAssembly…';
+  render();
+  try {
+    device = await startCore(kind, storage);
+  } catch {
+    loading = false;
+    render();
+    status.textContent = 'Could not start this Core. Check WebAssembly support and reload the page.';
+    return;
+  }
+  loading = false;
+  render();
+}
+
+function send(line: string) {
+  if (!device || loading || !discard()) return;
+  if (device.state.page !== 'Home' && ['up', 'down', 'open'].includes(line)) return;
+  device.command(line);
+  render(true);
+}
+
+function save(text: string) {
+  if (!device || loading) return;
+  try {
+    device.save(text);
+    render();
+  } catch (error) {
+    feedback();
+    status.textContent = error instanceof Error ? error.message : 'Save unconfirmed.';
+  }
+}
+
+for (const item of choices) item.onclick = () => start(item.dataset.engine as CoreKind);
+for (const [index, item] of menu.entries()) {
+  item.onclick = () => {
+    if (!device || loading) return;
+    if (device.state.selection !== index) device.command((device.state.selection + 1) % 3 === index ? 'down' : 'up');
+    send('open');
+  };
+}
+for (const id of ['home', 'up', 'down', 'open', 'back']) button(id).onclick = () => send(id);
+button('restart').onclick = () => device ? send('reboot') : start('rust');
+button('save').onclick = () => save(editor.value);
+button('clear').onclick = () => { if (confirm('Clear the saved Core note and discard edits?')) save(''); };
+editor.oninput = feedback;
+document.addEventListener('keydown', event => {
+  if (loading || event.isComposing || event.repeat || event.target === picker) return;
+  if (event.key === 'Escape') { event.preventDefault(); send('back'); return; }
+  if (event.target === editor || event.metaKey || event.ctrlKey || event.altKey) return;
+  if (event.key === 'Enter' && event.target instanceof Element && event.target.closest('button,a')) return;
+  const key = new Map([['ArrowUp','up'], ['ArrowDown','down'], ['Enter','open']]).get(event.key);
+  if (key) { event.preventDefault(); send(key); }
+});
+void start('rust');

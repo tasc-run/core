@@ -1,4 +1,8 @@
-# Tasc local simulator
+# Tasc simulator
+
+Open [Cartridges](https://sim.tasc.run/) for Notes, Clock and Timer or [System Core](https://sim.tasc.run/core/) to run the [Rust and TinyGo WebAssembly builds](wasm/) directly in your browser. The browser handles rendering and storage. Core handles navigation, validation and confirmation of writes. The two cores share one 512-byte note. Cartridge mode has independent storage. Clearing site data removes both notes.
+
+Save some text in Notes with Rust, switch to TinyGo, then open Notes again. Try the reverse direction and reload the tab. The [local firmware lab](https://lab.tasc.run/) separately tests the ESP32-S3 image, UART, App Manager and flash in QEMU.
 
 Explore the interface in a browser before a board is available. The TypeScript simulator uses Core's theme and control tokens. The [firmware](../firmware/) boots separately in QEMU. The screen has a portrait 3:4 aspect ratio and scales to the viewport. It does not measure e-paper refresh, battery life or memory use.
 

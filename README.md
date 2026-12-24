@@ -4,7 +4,7 @@
 
 Tasc operating system experiments. Boot the [ESP32-S3 firmware](firmware/) in QEMU or try the [interactive simulator](simulator/) in your browser.
 
-[Documentation](docs/index.md) · [Roadmap](https://github.com/orgs/tasc-run/projects/1) · [Discussions](https://github.com/tasc-run/.github/discussions) · [Contributing](https://github.com/tasc-run/.github/blob/main/CONTRIBUTING.md)
+[Project page](https://core.tasc.run/) · [Documentation](docs/index.md) · [Roadmap](https://github.com/orgs/tasc-run/projects/1) · [Discussions](https://github.com/tasc-run/.github/discussions) · [Contributing](https://github.com/tasc-run/.github/blob/main/CONTRIBUTING.md)
 
 ## Project status
 
@@ -13,6 +13,8 @@ Tasc operating system experiments. Boot the [ESP32-S3 firmware](firmware/) in QE
 The [ESP32-S3 firmware](firmware/) boots a reference Rust Core or an experimental TinyGo Core. Both run the bundled [Rust and Go Notes apps](experiments/notes-wasm/) as WebAssembly inside QEMU. They use the same C drivers and preserve one note across app changes, restarts and Core changes. The separate TypeScript browser simulator offers Notes, Clock and Timer across two cartridges.
 
 The [App Manager](firmware/#app-manager) installs, launches, updates and removes trusted local [`.tasc` packages](firmware/apps/) in QEMU without rebuilding either firmware. This experiment supports the Notes ABI and a single shared note. New installations and updates start read-only. The TSX compiler, compiled UI framework and SDK are planned. No physical T-Deck Pro has been validated.
+
+Try the [cartridge simulator](https://sim.tasc.run/) or run the [Rust and TinyGo system cores in WebAssembly](https://sim.tasc.run/core/) in your browser. See the [firmware lab](https://lab.tasc.run/) for local ESP32-S3 emulation.
 
 ## Development
 

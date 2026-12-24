@@ -56,7 +56,9 @@ node src/ui/sheet.mjs dark > docs/components-dark.svg
 
 These standalone SVGs can be copied into a static site. They illustrate states without handling input. The host supplies fonts. Device typography, focus navigation, rendering and physical dimensions still require implementation and validation.
 
-## Device work
+## Browser and device
+
+The [Core simulator](https://sim.tasc.run/core/) runs the [Rust and TinyGo sources compiled to WebAssembly](../simulator/wasm/). On either engine, open Status to check its identity. Save a note, switch engines, then reopen Notes. Browser storage and the QEMU flash are separate.
 
 The TypeScript [browser simulator](../simulator/) runs independent host-side app prototypes. The [ESP32-S3 firmware](../firmware/) boots a Rust or TinyGo Core with common C drivers. The [QEMU monitor](../tools/emulator/) reads the one-bit framebuffer and can restart the virtual device with the other Core. Switch between the two [bundled WebAssembly implementations of Notes](../firmware/#webassembly-apps) without rebooting. See [the shared interface](../firmware/main/core.h) and [compatibility checks](../experiments/).
 

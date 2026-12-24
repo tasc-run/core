@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en" data-theme="system">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Tasc · WebAssembly Core</title>
+  <link rel="icon" href="/symbol.svg">
+  <link rel="stylesheet" href="/tokens.css">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="./screen.ts"></script>
+</head>
+<body>
+  <header>
+    <div class="brand"><a class="wordmark" href="/" aria-label="Tasc simulator"></a>Simulator</div>
+    <label class="picker">Theme <span class="select"><select id="theme" aria-label="Theme">
+      <option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option>
+    </select></span></label>
+  </header>
+  <main>
+    <section class="device" aria-label="Virtual device">
+      <div id="screen">
+        <div id="running">
+          <div class="bar"><span id="active">Starting</span>Wasm</div>
+          <h1 id="page" tabindex="-1">Home</h1>
+          <div id="menu"><button>Status</button><button>About</button><button>Notes</button></div>
+          <p hidden id="details"></p>
+          <section hidden id="notes">
+            <textarea id="note" aria-label="Note" spellcheck="false" placeholder="Write a note…"></textarea>
+            <p id="saved" role="status"></p>
+            <div class="actions"><button id="save">Save</button><button id="clear">Clear</button></div>
+          </section>
+        </div>
+      </div>
+      <nav aria-label="Device controls">
+        <button id="home" aria-label="Home" title="Home"><svg viewBox="0 0 24 24"><path d="M3 11 12 3 21 11V21H15V14H9V21H3Z"/></svg></button>
+        <button id="up" aria-label="Move up" title="Move up"><svg viewBox="0 0 24 24"><path d="M4 16 12 8 20 16"/></svg></button>
+        <button id="open" aria-label="Open selection" title="Open selection"><svg viewBox="0 0 24 24"><path d="M4 12 10 18 20 6"/></svg></button>
+        <button id="down" aria-label="Move down" title="Move down"><svg viewBox="0 0 24 24"><path d="M4 8 12 16 20 8"/></svg></button>
+        <button id="back" aria-label="Back" title="Back"><svg viewBox="0 0 24 24"><path d="M3 11H15Q21 11 21 17V20M10 4 3 11 10 18"/></svg></button>
+      </nav>
+    </section>
+    <aside aria-label="Core controls">
+      <small class="eyebrow">WebAssembly</small>
+      <h2>System Core</h2>
+      <div class="engines" role="group" aria-label="Core">
+        <button data-engine="rust" aria-pressed="false">Rust<span>Reference</span></button>
+        <button data-engine="tinygo" aria-pressed="false">TinyGo<span>Experimental</span></button>
+      </div>
+      <p id="storage" role="status">Loading the Core…</p>
+      <button id="restart">Restart Core</button>
+      <h3>Try it</h3>
+      <p>Open Notes and save a few words. Switch cores, then reopen Notes. Both read the same 512-byte note in this browser.</p>
+      <p class="caption">This runs the system logic compiled for your browser. To test ESP32-S3 firmware and App Manager, <a href="https://lab.tasc.run/">run QEMU locally</a>.</p>
+      <a class="mode" href="/">Explore cartridges <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12H21M14 5L21 12L14 19"/></svg></a>
+    </aside>
+  </main>
+  <noscript>Enable JavaScript and WebAssembly to run Core.</noscript>
+</body>
+</html>

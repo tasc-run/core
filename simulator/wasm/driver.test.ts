@@ -1,0 +1,109 @@
+// SPDX-License-Identifier: MPL-2.0
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { test, type TestContext } from 'node:test';
+import { startCore } from './driver.ts';
+
+const read = (file: string) => readFileSync(new URL(file, import.meta.url));
+
+function serve(t: TestContext) {
+  t.mock.method(globalThis, 'fetch', async (url: URL) => {
+    assert.ok(['rust.wasm', 'tinygo.wasm'].some(file => url.href === new URL(file, import.meta.url).href));
+    return new Response(readFileSync(url));
+  });
+}
+
+function store() {
+  const values = new Map<string, string>();
+  return {
+    values,
+    getItem(key: string) { return values.get(key) ?? null; },
+    setItem(key: string, value: string) { values.set(key, value); },
+  };
+}
+
+test('the browser binaries track both firmware sources and the compiler recipe', () => {
+  const hashes = JSON.parse(read('sha256.json').toString());
+  const files = ['../../firmware/cores/rust/lib.rs', '../../firmware/cores/tinygo/core.go',
+    'build.mjs', 'rust.wasm', 'tinygo.wasm'];
+  assert.deepEqual(Object.keys(hashes), files);
+  for (const file of files) assert.equal(createHash('sha256').update(read(file)).digest('hex'), hashes[file], file);
+  for (const kind of ['rust', 'tinygo']) {
+    const module = new WebAssembly.Module(read(kind + '.wasm'));
+    assert.deepEqual(WebAssembly.Module.imports(module),
+      kind === 'rust' ? [{ module: 'env', name: 'abort', kind: 'function' }] : []);
+  }
+});
+
+for (const kind of ['rust', 'tinygo'] as const) {
+  test(kind + ' executes the firmware menu and a validated write/readback in Wasm', async t => {
+    serve(t);
+    const data = store();
+    const core = await startCore(kind, data);
+    const initial = { page: 'Home', selection: 0, storage: true, note: '', identity: kind === 'rust' ? 1 : 2 };
+    assert.deepEqual(core.state, initial);
+    assert.equal(core.command('open').page, 'Status');
+    assert.throws(() => core.command('open'));
+    core.command('back');
+    assert.equal(core.command('down').selection, 1);
+    assert.equal(core.command('open').page, 'About');
+    core.command('home');
+    assert.equal(core.command('up').selection, 0);
+    assert.equal(core.command('up').selection, 2);
+    assert.equal(core.command('open').page, 'Notes');
+    assert.equal(core.command('splash').page, 'Splash');
+    assert.deepEqual(core.command('reboot'), initial);
+    const text = '\ufeffCaffè → Torino\nGiovedì 🌍';
+    assert.equal(core.save(text).note, text);
+    assert.equal(core.command('reboot').note, text);
+    assert.equal(core.command('notes').page, 'Notes');
+    for (const bad of ['\0', '\t', '\r', '\u0080', '\ud800', 'è'.repeat(257)]) assert.throws(() => core.save(bad));
+    assert.throws(() => core.command('note clear'));
+    assert.throws(() => core.command('write bad'));
+    assert.equal(core.state.note, text);
+    assert.equal(core.state.storage, true);
+    assert.equal(core.save('è'.repeat(256)).note, 'è'.repeat(256));
+    assert.equal(core.save('A').note, 'A');
+    assert.equal(core.save('').note, '');
+    assert.equal(core.command('reboot').note, '');
+    assert.deepEqual([...data.values.keys()], ['tasc.core.note.v1']);
+  });
+
+  test(kind + ' blocks unconfirmed writes and handles denied browser storage', async t => {
+    serve(t);
+    const disabled = await startCore(kind);
+    assert.equal(disabled.state.storage, false);
+    assert.throws(() => disabled.save('blocked'));
+    const data = store();
+    const core = await startCore(kind, data);
+    core.save('saved');
+    data.setItem = () => { throw Error('Quota'); };
+    assert.throws(() => core.save('other'), /unconfirmed/);
+    assert.equal(core.state.note, 'saved');
+    assert.equal(core.state.storage, false);
+    assert.equal(core.command('reboot').note, 'saved');
+    data.setItem = key => data.values.set(key, 'different');
+    assert.throws(() => core.save('changed'), /unconfirmed/);
+    assert.equal(core.state.note, 'saved');
+    assert.equal(core.state.storage, false);
+    assert.equal(core.command('reboot').note, 'different');
+    data.getItem = () => { throw Error('Denied'); };
+    assert.equal(core.command('reboot').storage, false);
+  });
+}
+
+test('Core selection shares a browser note while rejecting stale edits and mismatched binaries', async t => {
+  serve(t);
+  const data = store();
+  const rust = await startCore('rust', data);
+  rust.save('One');
+  const tinygo = await startCore('tinygo', data);
+  assert.equal(tinygo.state.note, 'One');
+  tinygo.save('Two');
+  assert.throws(() => rust.save('Three'), /unconfirmed/);
+  assert.equal(rust.command('reboot').note, 'Two');
+  assert.equal(rust.state.storage, true);
+  t.mock.method(globalThis, 'fetch', async () => new Response(read('rust.wasm')));
+  await assert.rejects(startCore('tinygo', data), /identity/);
+});

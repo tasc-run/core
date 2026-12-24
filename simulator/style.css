@@ -13,7 +13,7 @@ header, .brand, .picker, .bar, dl div, nav, .actions { display: flex; align-item
 header { padding: 21px 0; border-bottom: 1px solid }
 .brand { font-weight: 500; font-size: 17px; letter-spacing: -.025em }
 .wordmark { display: block; width: 77px; aspect-ratio: 278 / 102; background: currentColor; mask: url(/wordmark.svg) center / contain no-repeat }
-.brand .wordmark { margin-right: 6px }
+.brand .wordmark { margin-right: 6px; color:inherit }
 main { display: grid; grid-template-columns: minmax(0, 382px) minmax(0, 385px); gap: clamp(42px, 9vw, 135px); justify-content: center; align-items: center; padding: clamp(30px, 6vh, 82px) 0 }
 small, .bar, kbd, #menu button span { font: 13px/1.3 ui-monospace, 'SFMono-Regular', Consolas, monospace; letter-spacing: .035em }
 small, .bar { text-transform: uppercase }
@@ -31,6 +31,18 @@ h3 { font-size: 24px; margin: 36px 0 16px; letter-spacing: -.035em }
 .dot { fill: var(--accent) }
 #storage, .caption { font-size: 14px }
 .caption { margin-top: 24px; max-width: 39ch }
+.mode { color: inherit; display:flex; align-items:center; justify-content:space-between; min-height:44px; margin-top:12px; font-size:16px; font-weight:500; text-underline-offset:4px }
+.mode svg { width:24px; height:24px; fill:none; stroke:currentColor; stroke-width:1.75 }
+.caption a { color:inherit; text-underline-offset:3px }
+.engines { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px }
+.engines button { text-align:left; font-size:20px; padding-block:12px }
+.engines span { display:block; font-size:14px }
+.engines [aria-pressed=true], #save:enabled { color:var(--paper); background:var(--ink); opacity:1 }
+#restart { margin-top:18px }
+#details { font-size:clamp(16px,5cqw,20px); overflow-wrap:anywhere; color:inherit; white-space:pre-line; margin:0 }
+#notes .actions { margin-top:8px }
+#notes #note { min-height:4rem }
+#notes #saved { min-height:1.4em; margin-top:6px }
 dl { margin: 0 }
 dl div { min-height: 44px; border-top: 1px solid var(--line) }
 dl div:last-child { border-bottom: 1px solid var(--line) }
