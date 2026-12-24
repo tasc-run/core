@@ -33,6 +33,7 @@ jobs:
         run: |
           mkdir -p firmware/build
           docker run --rm --init --network none --cap-drop ALL \
+            --user "$(id -u):$(id -g)" -e HOME=/tmp -e USER=tasc \
             -v "$PWD/firmware:/project:ro" \
             -v "$PWD/firmware/build:/project/build" \
             -v "$PWD/tools/emulator:/emulator:ro" \
