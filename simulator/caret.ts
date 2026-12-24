@@ -21,18 +21,23 @@ export function settingsRows(size: number) {
   return { top: Math.floor((320 - step - height) / 2) + 10, height, step };
 }
 
-export function bindTextSize(select: HTMLSelectElement, change: (layout: typeof layouts[number], saved: boolean) => void) {
-  const key = 'tasc.system.text-size.v1';
-  let saved = true;
-  try { select.value = String(layoutFor(Number(localStorage.getItem(key))).size); } catch { saved = false; }
-  select.addEventListener('change', () => {
-    try {
-      localStorage.setItem(key, select.value);
-      saved = localStorage.getItem(key) === select.value;
-    } catch { saved = false; }
-    change(layoutFor(Number(select.value)), saved);
-  });
-  change(layoutFor(Number(select.value)), saved);
+const sizeKey = 'tasc.system.text-size.v1';
+
+export function loadTextSize(storage?: Pick<Storage, 'getItem'>) {
+  try {
+    return { size: layoutFor(Number(storage?.getItem(sizeKey))).size, saved: !!storage };
+  } catch {
+    return { size: 15, saved: false };
+  }
+}
+
+export function saveTextSize(storage: Pick<Storage, 'getItem' | 'setItem'> | undefined, size: number) {
+  try {
+    storage?.setItem(sizeKey, String(size));
+    return storage?.getItem(sizeKey) === String(size);
+  } catch {
+    return false;
+  }
 }
 
 // Tasc Terminal advances one cell per scalar. The DOM uses UTF-16.

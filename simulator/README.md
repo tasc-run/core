@@ -4,7 +4,7 @@ Open [Cartridges](https://sim.tasc.run/) for Notes, Clock and Timer or [System C
 
 Open **Home → Settings**. Tap the left or right arrow on **Text size** for 12, 14, 15 (default) or 17 px, or on **Theme** for System (default), Light or Dark. System follows the host appearance. With the simulated keyboard use Alt then E or X to move and Enter to cycle. Back returns to the Settings row on Home.
 
-The outer selectors mirror these controls. Both Core builds share the theme under `tasc.core.theme`. **Not saved** means the choice may be lost on reload. [Tasc Terminal](../firmware/fonts/) scales the text, headers, menu rows, status lines and actions across the device. Both simulators on the same origin remember the size in `tasc.system.text-size.v1` when storage is available. The cartridge prototype also offers **Settings → Text** and uses the TrueType face with HTML controls. The physical key legends stay fixed.
+Use Settings on the device in both simulator modes. The separate Display panel controls the scale of the entire preview. Both Core builds share the theme under `tasc.core.theme`. **Not saved** means the choice may be lost on reload. [Tasc Terminal](../firmware/fonts/) scales the text, headers, menu rows, status lines and actions across the device. Both simulators on the same origin remember the size in `tasc.system.text-size.v1` when storage is available. The cartridge prototype also offers **Settings → Text** and uses the TrueType face with HTML controls. The physical key legends stay fixed.
 
 From Home, open Status or About, then use Back to return to the selected row. The browser shows its own WebAssembly runtime and storage, while the firmware reports heap and board details. Press **N** on Home for Notes.
 

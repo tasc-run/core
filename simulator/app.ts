@@ -1,5 +1,5 @@
 import './core/scale.ts';
-import { bindTextSize, homeRows } from './caret.ts';
+import { homeRows, layoutFor, layouts, loadTextSize, saveTextSize } from './caret.ts';
 import {
   type App, type Cartridge, cartridges, isCartridge, homeItems, move, preferences,
   load, save, timer, durations, remaining, toggle, countdown,
@@ -16,21 +16,24 @@ let storage: Storage | undefined;
 try { storage = window.localStorage; } catch { /* Continue in memory. */ }
 
 const state = load(storage);
-const themes = [$<HTMLSelectElement>('theme'), $<HTMLSelectElement>('appearance')];
-const textSize = $<HTMLSelectElement>('text-size');
+const theme = $<HTMLSelectElement>('appearance');
 const deviceSize = $<HTMLSelectElement>('device-size');
-for (const option of textSize.options) deviceSize.add(new Option(option.text, option.value));
-deviceSize.onchange = () => {
-  textSize.value = deviceSize.value;
-  textSize.dispatchEvent(new Event('change'));
-};
-bindTextSize(textSize, ({ size, title, caption, pitch, header, button, advance }) => {
+for (const { size } of layouts) deviceSize.add(new Option(size + ' px', String(size)));
+function applySize(size: number) {
+  const { title, caption, pitch, header, button, advance } = layoutFor(size);
   deviceSize.value = String(size);
   // Keep the 240 px panel geometry at every preview scale.
   const style = $('screen').style;
   const pixels = { size, title, caption, pitch, header, action: 310 - button, advance, row: homeRows(size).height };
   for (const [name, value] of Object.entries(pixels)) style.setProperty('--' + name, value / 2.4 + 'cqw');
-});
+}
+applySize(loadTextSize(storage).size);
+deviceSize.onchange = () => {
+  const size = Number(deviceSize.value);
+  applySize(size);
+  $('size-status').textContent = saveTextSize(storage, size)
+    ? 'System uses your device theme.' : 'Text size not saved.';
+};
 const minutes = $<HTMLSelectElement>('minutes');
 const note = $<HTMLTextAreaElement>('note');
 const resetKeyboard = attachKeyboard(note, navigate);
@@ -48,19 +51,14 @@ function persist() {
   $('saved').textContent = saved ? 'Saved in browser' : 'In memory only';
 }
 
-function appearance() {
+for (const name of preferences) theme.add(new Option(name[0].toUpperCase() + name.slice(1), name));
+theme.value = state.theme;
+document.documentElement.dataset.theme = state.theme;
+theme.onchange = () => {
+  state.theme = preferences[theme.selectedIndex];
   document.documentElement.dataset.theme = state.theme;
-  themes.forEach(select => { select.value = state.theme; });
-}
-
-for (const select of themes) {
-  for (const name of preferences) select.add(new Option(name[0].toUpperCase() + name.slice(1), name));
-  select.onchange = () => {
-    state.theme = preferences[select.selectedIndex];
-    appearance();
-    persist();
-  };
-}
+  persist();
+};
 
 function selectCartridge(name: Cartridge) {
   state.cartridge = name;
@@ -190,7 +188,6 @@ function tick() {
   }
 }
 
-appearance();
 if (storage) $('saved').textContent = 'Local note';
 else persist();
 boot();

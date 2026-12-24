@@ -157,8 +157,6 @@ h1 { margin:7cqw 0 6cqw; font-size:12cqw; outline:0 }
   header { padding: 15px 0 }
   .brand { gap: 6px; font-size: 15px }
   .brand .wordmark { width: 60px }
-  header .picker { font-size: 0; gap: 0 }
-  header select { font-size: 16px }
 }
 
 @font-face {
@@ -230,5 +228,4 @@ h1 { margin:7cqw 0 6cqw; font-size:12cqw; outline:0 }
 #panel-width { display:block; width:100%; margin:0; height:36px; accent-color:var(--ink) }
 #scale-readout { display:block; text-align:center; font-variant-numeric:tabular-nums }
 
-.text-size { margin-top:18px }
 #running.raster a, aside a { color:inherit; text-underline-offset:3px }

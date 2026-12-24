@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 import './scale.ts';
-import { bindDisplay, connectDisplay } from './display.ts';
+import { connectDisplay } from './display.ts';
 import { startCore, type CoreKind } from '../wasm/driver.ts';
 import { attachKeyboard } from '../keyboard.ts';
 
@@ -80,7 +80,7 @@ async function start(kind: CoreKind) {
   status.textContent = 'Starting WebAssembly…';
   render();
   try {
-    display ??= await connectDisplay(element('frame') as HTMLCanvasElement, editor);
+    display ??= await connectDisplay(element('frame') as HTMLCanvasElement, editor, storage);
     device = await startCore(kind, storage);
   } catch {
     loading = false;
@@ -144,5 +144,4 @@ document.addEventListener('keydown', event => {
     : new Map([['ArrowUp','up'], ['ArrowDown','down'], ['Enter','open']]).get(event.key);
   if (key) { event.preventDefault(); send(key); }
 });
-bindDisplay(() => display?.paint());
 void start('rust');

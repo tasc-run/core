@@ -1,50 +1,39 @@
 // SPDX-License-Identifier: MPL-2.0
-import { bindTextSize, caretAt, homeRows, settingsRows } from '../caret.ts';
+import { caretAt, homeRows, layoutFor, loadTextSize, saveTextSize, settingsRows } from '../caret.ts';
 import type { CoreState, DisplayAction } from '../wasm/driver.ts';
 import { createUI, themes, type Theme } from '../wasm/ui.ts';
 
-const textSize = document.getElementById('text-size') as HTMLSelectElement;
 const surface = document.getElementById('running')!;
-const picker = document.getElementById('theme') as HTMLSelectElement;
 const values = document.getElementById('display-values')!;
 const themeKey = 'tasc.core.theme';
-let sizeSaved = true, themeSaved = true;
 
-export function bindDisplay(refresh: () => void) {
-  // Restore and bind the preference before waiting for the renderer download.
-  try {
-    const stored = localStorage.getItem(themeKey) as Theme;
-    picker.value = themes.includes(stored) ? stored : 'system';
-  } catch { themeSaved = false; }
-  document.documentElement.dataset.theme = picker.value;
-  picker.onchange = () => {
-    document.documentElement.dataset.theme = picker.value;
-    try {
-      localStorage.setItem(themeKey, picker.value);
-      themeSaved = localStorage.getItem(themeKey) === picker.value;
-    } catch { themeSaved = false; }
-    refresh();
-  };
-  bindTextSize(textSize, (layout, saved) => {
-    sizeSaved = saved;
-    const rows = homeRows(layout.size);
-    const settings = settingsRows(layout.size);
-    surface.style.setProperty('--toolbar', Math.max(44, layout.header) / 3.2 + '%');
-    surface.style.setProperty('--footer', layout.footer / 3.2 + '%');
-    surface.style.setProperty('--button-top', Math.min(266, layout.button) / 3.2 + '%');
-    surface.style.setProperty('--menu-top', rows.top / 3.2 + '%');
-    surface.style.setProperty('--menu-height', rows.height / 2.4 + 'cqw');
-    surface.style.setProperty('--settings-top', settings.top / 3.2 + '%');
-    surface.style.setProperty('--settings-step', settings.step / 2.4 + 'cqw');
-    surface.style.setProperty('--body-size', layout.size / 2.4 + 'cqw');
-    surface.style.setProperty('--title-size', layout.title / 2.4 + 'cqw');
-    surface.style.setProperty('--caption-size', layout.caption / 2.4 + 'cqw');
-    refresh();
-  });
-  textSize.disabled = false;
+function applySize(size: number) {
+  const layout = layoutFor(size);
+  const rows = homeRows(layout.size);
+  const settings = settingsRows(layout.size);
+  surface.style.setProperty('--toolbar', Math.max(44, layout.header) / 3.2 + '%');
+  surface.style.setProperty('--footer', layout.footer / 3.2 + '%');
+  surface.style.setProperty('--button-top', Math.min(266, layout.button) / 3.2 + '%');
+  surface.style.setProperty('--menu-top', rows.top / 3.2 + '%');
+  surface.style.setProperty('--menu-height', rows.height / 2.4 + 'cqw');
+  surface.style.setProperty('--settings-top', settings.top / 3.2 + '%');
+  surface.style.setProperty('--settings-step', settings.step / 2.4 + 'cqw');
+  surface.style.setProperty('--body-size', layout.size / 2.4 + 'cqw');
+  surface.style.setProperty('--title-size', layout.title / 2.4 + 'cqw');
+  surface.style.setProperty('--caption-size', layout.caption / 2.4 + 'cqw');
 }
 
-export async function connectDisplay(canvas: HTMLCanvasElement, editor: HTMLTextAreaElement) {
+export async function connectDisplay(canvas: HTMLCanvasElement, editor: HTMLTextAreaElement, storage?: Storage) {
+  // Restore the display before waiting for the renderer download.
+  let { size, saved: sizeSaved } = loadTextSize(storage);
+  let theme: Theme = 'system', themeSaved = !!storage;
+  try {
+    const stored = storage?.getItem(themeKey);
+    theme = themes.find(value => value === stored) ?? 'system';
+  } catch { themeSaved = false; }
+  document.documentElement.dataset.theme = theme;
+  applySize(size);
+
   const ctx = canvas.getContext('2d')!;
   const image = ctx.createImageData(240, 320);
   const color = (token: string) => {
@@ -58,8 +47,7 @@ export async function connectDisplay(canvas: HTMLCanvasElement, editor: HTMLText
   paint();
   surface.hidden = false;
   function paint() {
-    const size = Number(textSize.value);
-    const display = { theme: picker.value as Theme, saved: sizeSaved && themeSaved };
+    const display = { theme, saved: sizeSaved && themeSaved };
     if (state.page === 'Settings') {
       const current = 'Text size ' + size + ' px. Theme ' + display.theme + '. ' +
         (display.saved ? 'Auto-save.' : 'Not saved.') + (state.selection ? ' Theme selected.' : ' Text size selected.');
@@ -91,7 +79,7 @@ export async function connectDisplay(canvas: HTMLCanvasElement, editor: HTMLText
   function position(event: PointerEvent) {
     const box = canvas.getBoundingClientRect();
     return caretAt(editor.value, viewportEnd,
-      (event.clientX - box.left) * 240 / box.width, (event.clientY - box.top) * 320 / box.height, Number(textSize.value));
+      (event.clientX - box.left) * 240 / box.width, (event.clientY - box.top) * 320 / box.height, size);
   }
   editor.addEventListener('pointerdown', event => {
     if (state.page !== 'Notes' || !surface.classList.contains('raster') || event.button !== 0) return;
@@ -110,12 +98,20 @@ export async function connectDisplay(canvas: HTMLCanvasElement, editor: HTMLText
     paint();
   });
   return {
-    paint,
     adjust(action: DisplayAction) {
-      const next = render.adjust(action, Number(textSize.value), picker.value as Theme);
-      const select = next.theme === picker.value ? textSize : picker;
-      select.value = select === textSize ? String(next.size) : next.theme;
-      select.dispatchEvent(new Event('change'));
+      const next = render.adjust(action, size, theme);
+      if (next.size !== size) {
+        size = next.size;
+        applySize(size);
+        sizeSaved = saveTextSize(storage, size);
+      } else if (next.theme !== theme) {
+        theme = next.theme;
+        document.documentElement.dataset.theme = theme;
+        try {
+          storage?.setItem(themeKey, theme);
+          themeSaved = storage?.getItem(themeKey) === theme;
+        } catch { themeSaved = false; }
+      }
     },
     update(next: CoreState | undefined) {
       state = next ?? { ...state, page: 'Splash', note: '' };

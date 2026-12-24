@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { resolveTheme } from '../src/theme.ts';
 import { createSimulator } from './server.ts';
+import { loadTextSize, saveTextSize } from './caret.ts';
 import { editRange, keyText, rows, shortcut } from './keyboard.ts';
 
 test('device navigation works with the Pro keycaps without taking over Notes input', () => {
@@ -90,6 +91,26 @@ test('pause, resume and tab suspension use elapsed time without drift', () => {
   assert.throws(() => timer(-1), RangeError);
 });
 
+test('Settings reads the existing text preference without a selector and handles unavailable storage', () => {
+  const values = new Map([['tasc.system.text-size.v1', '14']]);
+  const storage = {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => { values.set(key, value); },
+  };
+  assert.deepEqual(loadTextSize(storage), { size: 14, saved: true });
+  for (const size of [12, 14, 15, 17]) {
+    assert.equal(saveTextSize(storage, size), true);
+    assert.equal(loadTextSize(storage).size, size);
+  }
+  assert.equal(values.size, 1);
+  assert.equal(loadTextSize({ getItem: () => '99' }).size, 15);
+  const blocked = () => { throw Error('Storage disabled'); };
+  assert.deepEqual(loadTextSize({ getItem: blocked }), { size: 15, saved: false });
+  assert.equal(saveTextSize({ ...storage, setItem: blocked }, 12), false);
+  assert.equal(saveTextSize({ ...storage, setItem: () => {} }, 12), false);
+  assert.equal(saveTextSize(undefined, 14), false);
+});
+
 test('loopback server exposes the prototype and Core palettes only', async t => {
   const server = createSimulator();
   t.after(() => { server.close(); });
@@ -114,7 +135,18 @@ test('loopback server exposes the prototype and Core palettes only', async t => 
   assert.equal((await get('/app.ts', 'HEAD')).headers.get('content-type'), 'text/javascript; charset=utf-8');
   const core = await get('/core/');
   assert.match(core.headers.get('content-security-policy') ?? '', /'wasm-unsafe-eval'/);
-  assert.match(await core.text(), /System Core/);
+  const coreHtml = await core.text();
+  assert.match(coreHtml, /System Core/);
+  for (const screen of [html, coreHtml]) {
+    assert.doesNotMatch(screen, /id="(?:theme|text-size)"/);
+    for (const area of screen.matchAll(/<(header|aside)\b[^>]*>([\s\S]*?)<\/\1>/g))
+      assert.doesNotMatch(area[2], /<select\b/);
+    assert.match(screen, /id="panel-width"/);
+  }
+  const settings = html.match(/<section id="settings"[\s\S]*?<\/section>/)?.[0] ?? '';
+  assert.match(settings, /id="appearance"/);
+  assert.match(settings, /id="device-size"/);
+  assert.match(coreHtml, /<button>Settings<\/button>/);
   for (const kind of ['rust','tinygo']) {
     const module = await get('/wasm/' + kind + '.wasm');
     assert.equal(module.headers.get('content-type'), 'application/wasm');
