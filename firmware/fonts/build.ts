@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { optical } from './optical.ts';
 import { drawings } from './terminal.ts';
-import { layouts } from '../../simulator/caret.ts';
+import { layouts, homeRows } from '../../simulator/caret.ts';
 import { trueType } from './truetype.ts';
 
 const dir = import.meta.dirname;
@@ -44,7 +44,10 @@ const faces = new Map([[12, 'MINI'], [14, 'SMALL'], [15, 'COMPACT'], [17, 'BODY'
 const layoutRows = layouts.map(l => {
   if (l.top + l.pitch * l.rows > l.footer || l.header > l.top || l.footer >= l.button)
     throw Error('Overlapping UI at ' + l.size);
-  return '{' + [l.size, l.pitch, l.rows, l.header, l.top, l.footer, l.button, l.radius,
+  const menu = homeRows(l.size);
+  if (menu.top < l.header || menu.top + menu.step * 2 + menu.height > 320 - l.header)
+    throw Error('Overlapping Home rows at ' + l.size);
+  return '{' + [l.size, l.pitch, l.rows, l.header, l.top, l.footer, l.button, l.radius, menu.top, menu.height, menu.step,
     faces.get(l.size), faces.get(l.title), faces.get(l.caption)].join(', ') + '}';
 });
 const body = header + 'static const Layout layouts[] = {' + lines(layoutRows, 1) + '\n};\n' + 'enum { BODY_COUNT = ' + codes.length + ', ASCII_COUNT = 95 };\n' +

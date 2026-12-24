@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-import { caretAt, layoutFor } from '../../simulator/caret.ts';
+import { bindTextSize, caretAt, homeRows, layoutFor } from '../../simulator/caret.ts';
 
 type Core = 'rust' | 'tinygo';
 type App = { id: string; revision: number; requested: string[] };
@@ -42,6 +42,9 @@ let busy = false;
 let saved = '';
 let revision = '';
 let home = false;
+let selection = 0;
+let splash = false;
+let appliedSize: number | undefined;
 let displayed = '';
 let previewTimer: number | undefined;
 let previewVersion = 0;
@@ -55,7 +58,6 @@ function updateEditor() {
   const bytes = encoder.encode(note.value).length;
   document.querySelector('#counter')!.textContent = bytes + ' / 512 bytes';
   const invalid = invalidText.test(note.value);
-  size.disabled = busy || !active?.package;
   note.readOnly = busy || !active?.package || active.access !== 'write';
   save.disabled = note.readOnly || !dirty() || bytes === 0 || bytes > 512 || invalid;
   clear.disabled = note.readOnly || (!saved && !note.value);
@@ -76,20 +78,27 @@ function cancelPreview() {
 // delayed response may not redraw over a new selection, command or Core.
 function schedulePreview() {
   cancelPreview();
-  if (busy || editor.hidden || !active) return;
+  if (busy || !active) return;
+  const requestedSize = Number(size.value);
+  if (editor.hidden && requestedSize === appliedSize) return;
   const version = previewVersion;
   const text = note.value;
-  if (invalidText.test(text) || encoder.encode(text).length > 512) return;
-  const start = encoder.encode(text.slice(0, note.selectionStart)).length;
-  const end = encoder.encode(text.slice(0, note.selectionEnd)).length;
+  if (!editor.hidden && (invalidText.test(text) || encoder.encode(text).length > 512)) return;
+  const payload = editor.hidden ? { size: requestedSize } : {
+    size: requestedSize, text,
+    start: encoder.encode(text.slice(0, note.selectionStart)).length,
+    end: encoder.encode(text.slice(0, note.selectionEnd)).length,
+  };
   previewTimer = window.setTimeout(() => {
     pendingPreview = pendingPreview.then(async () => {
       if (version !== previewVersion) return;
       try {
+        // A superseded response may have changed the font on the device.
+        appliedSize = undefined;
         const response = await fetch('/input/preview', {
           method: 'POST',
           headers: { 'X-Tasc-Console': '1', 'X-Tasc-Revision': revision, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ text, start, end, size: Number(size.value) }), signal: AbortSignal.timeout(20000),
+          body: JSON.stringify(payload), signal: AbortSignal.timeout(20000),
         });
         if (version !== previewVersion) return;
         if (response.status === 403 || response.status === 412) {
@@ -100,9 +109,14 @@ function schedulePreview() {
         }
         if (!response.ok) throw new Error('Preview unavailable');
         const frame: Frame = await response.json();
-        if (version === previewVersion && frame.revision === revision) draw(frame.pixels);
+        if (version === previewVersion && frame.revision === revision) {
+          draw(frame.pixels);
+          appliedSize = requestedSize;
+        }
       } catch {
-        if (version === previewVersion) feedback.textContent = 'Display unavailable. Edits remain in the editor.';
+        if (version !== previewVersion) return;
+        if (editor.hidden) state.textContent = 'Display unavailable. Press Home to reconnect.';
+        else feedback.textContent = 'Display unavailable. Edits remain in the editor.';
       }
     });
   }, 80);
@@ -110,7 +124,7 @@ function schedulePreview() {
 
 note.addEventListener('input', () => { updateEditor(); schedulePreview(); });
 note.addEventListener('selectionchange', schedulePreview);
-size.addEventListener('change', schedulePreview);
+bindTextSize(size, schedulePreview);
 window.addEventListener('beforeunload', event => {
   if (dirty()) event.preventDefault();
 });
@@ -190,6 +204,7 @@ function updateControls() {
     button.disabled = busy || running || !active || (key === 'access-write' && !active.package?.requested.includes('write'));
   }
   openManager.disabled = busy || !active;
+  size.disabled = busy || !active;
   notes.disabled = busy || !active?.package;
   for (const button of manager.querySelectorAll('button')) {
     button.disabled = busy || (!active && button.id !== 'close-manager');
@@ -310,7 +325,13 @@ async function send(key: string, payload?: string | File | ArrayBuffer, digest?:
     output.scrollTop = output.scrollHeight;
     const editing = Boolean(active.package) && typeof text === 'string';
     home = lines.includes('Home') || switching || key === 'reboot';
-    canvas.classList.toggle('interactive', editing || (home && !!active.package));
+    if (switching || key === 'reboot') appliedSize = 15;
+    if (home) {
+      const selected = ['Status', 'About', 'Notes'].findIndex(name => lines.includes('> ' + name));
+      selection = selected < 0 ? 0 : selected;
+    }
+    splash = lines.includes('tasc.');
+    canvas.classList.add('interactive');
     if (editing && editor.hidden) serial.open = false;
     if (!editing && !editor.hidden) serial.open = true;
     document.querySelector<HTMLElement>('#navigation')!.hidden = editing;
@@ -343,25 +364,33 @@ async function send(key: string, payload?: string | File | ArrayBuffer, digest?:
     busy = false;
     updateControls();
   }
-  // Firmware resets the type size on boot. Reapply this monitor's choice.
-  if (!editor.hidden) schedulePreview();
+  // Restore the monitor preference after a new boot or an interrupted resize.
+  if (Number(size.value) !== appliedSize) schedulePreview();
 }
 
 for (const button of buttons) button.addEventListener('click', () => send(button.dataset.key!));
-canvas.addEventListener('click', event => {
+canvas.addEventListener('click', async event => {
   if (busy || manager.open || !active) return;
   const bounds = canvas.getBoundingClientRect();
   const x = Math.floor((event.clientX - bounds.left) * canvas.width / bounds.width);
   const y = Math.floor((event.clientY - bounds.top) * canvas.height / bounds.height);
-  if (editor.hidden) {
-    if (home && x >= 16 && x < 224 && y >= 204 && y < 256) notes.click();
+  if (home) {
+    const { top, height, step } = homeRows(Number(size.value));
+    const row = Math.floor((y - top) / step);
+    if (x < 12 || x >= 228 || row < 0 || row > 2 || (y - top) % step >= height) return;
+    if (row === 2 && notes.disabled) return;
+    // Let the Core select the row so Back restores the same highlight.
+    if (row !== selection) await send((selection + 1) % 3 === row ? 'down' : 'up');
+    if (active && home && selection === row) await send('open');
     return;
   }
+  if (splash) return send('home');
   const layout = layoutFor(Number(size.value));
   if (y < Math.max(44, layout.header)) {
     if (x < 48) send('back');
     else if (x >= 192) send('home');
-  } else if (y < layout.footer) {
+  } else if (editor.hidden) return;
+  else if (y < layout.footer) {
     const position = caretAt(note.value, note.selectionEnd, x, y, Number(size.value));
     note.focus({ preventScroll: true });
     note.setSelectionRange(position, position);

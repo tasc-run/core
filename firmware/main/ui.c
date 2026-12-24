@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "ui.h"
+#include "wordmark.h"
 #include <stddef.h>
 
 uint8_t pixels[HEIGHT][STRIDE];
 
-void rectangle(int x, int y, int width, int height, bool ink)
+static void rectangle(int x, int y, int width, int height, bool ink)
 {
     for (int j = y < 0 ? 0 : y; j < y + height && j < HEIGHT; ++j) {
         for (int i = x < 0 ? 0 : x; i < x + width && i < WIDTH; ++i) {
@@ -41,7 +42,7 @@ typedef struct {
     uint8_t height;
 } Glyph;
 typedef struct {
-    uint16_t size, pitch, rows, header, top, footer, button, radius;
+    uint16_t size, pitch, rows, header, top, footer, button, radius, menu_top, menu_height, menu_step;
     Face body, title, caption;
 } Layout;
 #include "../fonts/glyphs.h"
@@ -78,7 +79,7 @@ static int measure(const char *text, Face face)
     return width;
 }
 
-void label(int x, int y, const char *text, Face face, bool ink)
+static void label(int x, int y, const char *text, Face face, bool ink)
 {
     int baseline = y + font_glyph('H', face)->top;
     while (*text) {
@@ -94,7 +95,7 @@ static int cap_height(Face face)
     return font_glyph('H', face)->top;
 }
 
-static void toolbar(const Layout *layout)
+static void navigation(const Layout *layout)
 {
     const int center = layout->header / 2, radius = layout->radius;
     const int left = 24 - radius, right = 216 + radius, roof = center - radius - 1;
@@ -113,8 +114,13 @@ static void toolbar(const Layout *layout)
     rectangle(213, center + 1, 2, radius - 2, true);
     rectangle(218, center + 1, 2, radius - 2, true);
     rectangle(213, center + 1, 7, 2, true);
+}
+
+static void toolbar(const Layout *layout, const char *name, bool controls)
+{
+    if (controls) navigation(layout);
     Face title = layout->title;
-    label((WIDTH - measure("Notes", title)) / 2, (layout->header - cap_height(title)) / 2, "Notes", title, true);
+    label((WIDTH - measure(name, title)) / 2, (layout->header - cap_height(title)) / 2, name, title, true);
     rectangle(12, layout->header - 1, TEXT_WIDTH, 1, true);
 }
 
@@ -174,16 +180,89 @@ static const char *next_line(const char *p, Face face)
     return NULL;
 }
 
-void ui_notes(const char *text, unsigned start, unsigned end, unsigned flags, unsigned size)
+static const Layout *begin_frame(unsigned size)
 {
-    const Layout *layout = &layouts[2];
-    for (unsigned i = 0; i < sizeof layouts / sizeof layouts[0]; i++)
-        if (layouts[i].size == size) layout = &layouts[i];
-    Face face = layout->body;
-    int pitch = layout->pitch, rows = layout->rows, baseline = layout->size;
     for (int i = 0; i < HEIGHT; ++i)
         for (int j = 0; j < STRIDE; ++j) pixels[i][j] = 0;
-    toolbar(layout);
+    for (unsigned i = 0; i < sizeof layouts / sizeof layouts[0]; i++)
+        if (layouts[i].size == size) return &layouts[i];
+    return &layouts[2];
+}
+
+static void system_footer(const Layout *layout, const char *left, const char *right)
+{
+    Face face = layout->caption;
+    int y = HEIGHT - layout->header;
+    rectangle(12, y, TEXT_WIDTH, 1, true);
+    int top = y + (layout->header - cap_height(face)) / 2;
+    label(12, top, left, face, true);
+    label(228 - measure(right, face), top, right, face, true);
+}
+
+static void launcher(const Layout *layout, unsigned selection)
+{
+    static const char *names[] = {"Status", "About", "Notes"};
+    static const char *positions[] = {"1 / 3", "2 / 3", "3 / 3"};
+    if (selection >= 3) selection = 0;
+    toolbar(layout, "Home", false);
+    for (unsigned i = 0; i < 3; i++) {
+        int y = layout->menu_top + i * layout->menu_step;
+        int center = y + layout->menu_height / 2;
+        bool ink = i != selection;
+        if (!ink) rectangle(12, y, TEXT_WIDTH, layout->menu_height, true);
+        label(24, y + (layout->menu_height - cap_height(layout->body)) / 2, names[i], layout->body, ink);
+        for (int j = 0; j < layout->radius - 1; j++) {
+            rectangle(214 - j, center - 1 - j, 2, 2, ink);
+            rectangle(214 - j, center - 1 + j, 2, 2, ink);
+        }
+    }
+    system_footer(layout, "System", positions[selection]);
+}
+
+static void field(const Layout *layout, int row, const char *name, const char *value)
+{
+    int center = layout->menu_top + row * layout->menu_step + layout->menu_height / 2;
+    int gap = (layout->pitch - cap_height(layout->body)) / 2;
+    label(12, center - gap - cap_height(layout->caption), name, layout->caption, true);
+    label(12, center + gap, value, layout->body, true);
+}
+
+void ui_system(Page page, unsigned selection, unsigned size, unsigned identity,
+               bool storage, const char *detail, const char *target)
+{
+    const Layout *layout = begin_frame(size);
+    switch (page) {
+    case SPLASH:
+        for (int y = 0; y < 41; ++y)
+            for (int i = 0; i < 14; ++i) pixels[139 + y][8 + i] = wordmark[y][i];
+        return;
+    case HOME:
+        launcher(layout, selection);
+        return;
+    case STATUS:
+        toolbar(layout, "Status", true);
+        field(layout, 0, "Core", identity == CORE_RUST ? "Rust" : "TinyGo");
+        field(layout, 1, target ? "Heap free" : "Runtime", target ? detail : "WebAssembly");
+        field(layout, 2, target ? "Storage" : "Browser storage", storage ? "Ready" : "Unavailable");
+        break;
+    case ABOUT:
+        toolbar(layout, "About", true);
+        field(layout, 0, "System", "Tasc");
+        field(layout, 1, target ? "Firmware" : "Runtime", target ? detail : "WebAssembly");
+        field(layout, 2, "Target", target ? target : "Browser");
+        break;
+    default:
+        return;
+    }
+    system_footer(layout, "Display", "240 x 320");
+}
+
+void ui_notes(const char *text, unsigned start, unsigned end, unsigned flags, unsigned size)
+{
+    const Layout *layout = begin_frame(size);
+    Face face = layout->body;
+    int pitch = layout->pitch, rows = layout->rows, baseline = layout->size;
+    toolbar(layout, "Notes", true);
     const char *lines[MAX_ROWS] = { text };
     const char *next = next_line(text, face);
     int line = 0;

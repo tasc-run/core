@@ -1,0 +1,75 @@
+/* SPDX-License-Identifier: MPL-2.0 */
+/* The prototype keeps native HTML controls. Its measurements use the same
+   panel-pixel scale as System Core and leave the physical keyboard alone. */
+#splash, #running {
+  font: var(--size)/var(--pitch) "Tasc Terminal", monospace;
+  letter-spacing: calc(var(--advance) - 1ch);
+  padding: 0 5cqw;
+}
+#screen small, #saved, #screen .status, #settings p {
+  font: var(--caption)/1.4 "Tasc Terminal", monospace;
+  text-transform: none;
+  letter-spacing: normal;
+}
+#screen .bar, #screen .status {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex: 0 0 var(--header);
+  padding: 0;
+  color: var(--ink);
+  white-space: nowrap;
+}
+#screen .status { margin-top: auto; border-top: 1px solid }
+#screen .bar { font: inherit; text-transform: none }
+#screen #page {
+  margin: 0 auto;
+  font: var(--title)/1.25 "Tasc Terminal", monospace;
+  letter-spacing: normal;
+}
+#screen .bar button {
+  position: absolute;
+  top: 0;
+  margin: 0;
+  width: 20cqw;
+  min-height: max(18.333cqw, var(--header));
+  padding-bottom: max(0px, 18.333cqw - var(--header));
+}
+#screen #back { left: -5cqw }
+#screen #home { right: -5cqw }
+#screen .bar svg { width: var(--title); stroke-width: 2.4 }
+#screen #menu {
+  grid-auto-rows: var(--row);
+  align-content: center;
+  row-gap: 1.667cqw;
+}
+#screen #menu button { font: inherit; letter-spacing: inherit; padding-inline: 5cqw; border: 0 }
+#screen #menu button:not([aria-pressed])::after {
+  content: "";
+  width: .4em;
+  height: .4em;
+  margin-left: auto;
+  margin-right: .25em;
+  border: solid currentColor;
+  border-width: .12em .12em 0 0;
+  transform: rotate(45deg);
+}
+#menu button[aria-pressed=true]::after { width: .55em; height: .55em }
+#running section { padding-block: 4cqw }
+#running section :is(button, select, textarea) { letter-spacing: inherit }
+#running section :is(button, select) { min-height: var(--action); padding-inline: 3cqw }
+#running section select { width: 46cqw; padding-right: 11cqw }
+#notes #note { padding: 0; border: 0 }
+#notes #saved { margin-top: 2cqw }
+#wall, #remaining {
+  font: calc(2 * var(--size))/1.25 "Tasc Terminal", monospace;
+  letter-spacing: normal;
+  margin-block: var(--pitch);
+}
+#date { font-size: inherit; margin: 0 0 .5em }
+#zone { display: block }
+#settings, #timer { display: flex; flex-direction: column; gap: 3cqw }
+#settings p { margin: 0 }
+#settings #restart, #timer .actions { margin-top: auto }
+#settings #restart { padding-inline: 1cqw }

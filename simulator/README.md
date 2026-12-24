@@ -1,8 +1,12 @@
 # Tasc simulator
 
-Open [Cartridges](https://sim.tasc.run/) for Notes, Clock and Timer or [System Core](https://sim.tasc.run/core/) to run the [Rust and TinyGo WebAssembly builds](wasm/) directly in your browser. In System Core, [Notes](../firmware/main/ui.c) draws through the firmware renderer compiled to WebAssembly. The browser presents the pixels and handles input and local storage. Core handles navigation, validation and confirmation of writes. The two cores share one 512-byte note. Cartridge mode has independent storage. Clearing site data removes both notes.
+Open [Cartridges](https://sim.tasc.run/) for Notes, Clock and Timer or [System Core](https://sim.tasc.run/core/) to run the [Rust and TinyGo WebAssembly builds](wasm/) directly in your browser. System Core draws Home, Status, About and Notes with the [firmware renderer](../firmware/main/ui.c) compiled to WebAssembly. The browser presents the pixels and handles input and local storage. Core handles navigation, validation and confirmation of writes. The two cores share one 512-byte note. Cartridge mode has independent storage. Clearing site data removes both notes.
 
-Press **N** in System Core. Change **Notes text** to 12, 14, 15 (default) or 17 px. [Tasc Terminal](../firmware/fonts/) scales the title, status and buttons with the note. **Display** adjusts the entire device separately. **1:1** uses one CSS pixel per panel pixel where space allows. **Calibrate** lets you match 47.04 mm with a ruler. **Fit** uses the available space.
+Set **System text** to 12, 14, 15 (default) or 17 px. [Tasc Terminal](../firmware/fonts/) scales the text, headers, menu rows, status lines and actions across the device. Both simulators on the same origin remember the size in `tasc.system.text-size.v1` when storage is available. The cartridge prototype also offers **Settings → Text** and uses the TrueType face with HTML controls. The physical key legends stay fixed.
+
+From Home, open Status or About, then use Back to return to the selected row. The browser shows its own WebAssembly runtime and storage, while the firmware reports heap and board details. Press **N** on Home for Notes.
+
+**Display** adjusts the entire device separately. **1:1** uses one CSS pixel per panel pixel where space allows. **Calibrate** lets you match 47.04 mm with a ruler. **Fit** uses the available space.
 
 Save some text in Notes with Rust, switch to TinyGo, then open Notes again. Try the reverse direction and reload the tab. The [local firmware lab](https://lab.tasc.run/) separately tests the ESP32-S3 image, UART, App Manager and flash in QEMU.
 

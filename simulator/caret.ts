@@ -8,6 +8,23 @@ export const layouts = [
 ];
 export const layoutFor = (size: number) => layouts.find(l => l.size === size) ?? layouts[2];
 
+export function homeRows(size: number) {
+  const { header } = layoutFor(size);
+  const height = 26 + header / 2;
+  const step = height + 8;
+  return { top: Math.floor((320 - 2 * step - height) / 2), height, step };
+}
+
+export function bindTextSize(select: HTMLSelectElement, change: (layout: typeof layouts[number]) => void) {
+  const key = 'tasc.system.text-size.v1';
+  try { select.value = String(layoutFor(Number(localStorage.getItem(key))).size); } catch { /* Session only. */ }
+  select.addEventListener('change', () => {
+    try { localStorage.setItem(key, select.value); } catch { /* Session only. */ }
+    change(layoutFor(Number(select.value)));
+  });
+  change(layoutFor(Number(select.value)));
+}
+
 // Tasc Terminal advances one cell per scalar. The DOM uses UTF-16.
 export function caretAt(text: string, selectionEnd: number, x: number, y: number, size = 15) {
   const { advance, pitch, rows, top } = layoutFor(size);

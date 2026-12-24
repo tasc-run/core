@@ -58,7 +58,7 @@ These standalone SVGs can be copied into a static site. They illustrate states w
 
 ## Browser and device
 
-Notes is the first native Tasc UI screen. [The renderer](../firmware/main/ui.c) draws a 240 × 320 one-bit frame on both firmware targets and as a separate freestanding WebAssembly module in the browser. TypeScript maps pointer coordinates and UTF-16 selections to the same [layout](../simulator/caret.ts) and UTF-8 boundaries. See [Tasc Terminal](../firmware/fonts/) for type sizes and calibration.
+Home, Status, About and Notes use native Tasc UI. The menu, field values, actions, headers and status lines share one system text setting. [The renderer](../firmware/main/ui.c) draws a 240 × 320 one-bit frame on both firmware targets and as a separate freestanding WebAssembly module in the browser. TypeScript maps pointer coordinates and UTF-16 selections to the same [layout](../simulator/caret.ts) and UTF-8 boundaries. See [Tasc Terminal](../firmware/fonts/) for type sizes and calibration.
 
 The [Core simulator](https://sim.tasc.run/core/) runs the [Rust and TinyGo sources compiled to WebAssembly](../simulator/wasm/). On either engine, open Status to check its identity. Save a note, switch engines, then reopen Notes. Browser storage and the QEMU flash are separate.
 

@@ -6,7 +6,7 @@ import { resolveTheme, type Mode } from '../src/theme.ts';
 import metrics from '../src/ui/components.json' with { type: 'json' };
 
 // Serve only the prototype and its public assets, even when Core is mounted in full.
-const files = ['index.html', 'style.css', 'app.ts', 'model.ts', 'keyboard.ts', 'wordmark.svg', 'symbol.svg',
+const files = ['index.html', 'style.css', 'cartridge.css', 'app.ts', 'model.ts', 'keyboard.ts', 'wordmark.svg', 'symbol.svg',
   'core/index.html', 'core/screen.ts', 'core/display.ts', 'core/scale.ts', 'caret.ts', 'wasm/ui.ts', 'wasm/ui.wasm', 'wasm/driver.ts', 'wasm/rust.wasm', 'wasm/tinygo.wasm'];
 
 function palette(mode: Mode) {

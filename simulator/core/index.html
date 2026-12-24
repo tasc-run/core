@@ -27,7 +27,7 @@
               <span id="active">Starting</span><span class="runtime">Wasm</span>
               <button id="home" disabled aria-label="Home" title="Home · Alt + Enter"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11 12 3 21 11V21H15V14H9V21H3Z"/></svg></button>
             </div>
-            <h1 id="page" tabindex="-1">Home</h1>
+            <h1 id="page" aria-live="polite" tabindex="-1">Home</h1>
             <div id="menu"><button>Status</button><button>About</button><button>Notes</button></div>
             <p hidden id="details"></p>
             <section hidden id="notes">
@@ -49,14 +49,14 @@
       </div>
       <p id="storage" role="status">Loading the Core…</p>
       <button id="restart">Restart Core</button>
-      <label class="picker text-size">Notes text <span class="select"><select id="text-size" aria-label="Notes text size">
+      <label class="picker text-size">System text <span class="select"><select id="text-size" aria-label="System text size">
         <option value="12">12 px</option><option value="14">14 px</option><option value="15" selected>15 px</option><option value="17">17 px</option>
       </select></span></label>
       <details class="display-scale">
         <summary>Display</summary>
         <p>3.1″ e-paper · 240 × 320 pixels<br>47.04 × 62.72 mm · 0.196 mm pitch · ≈130 ppi</p>
         <div class="scale-options">
-          <div role="group" aria-label="Notes display scale">
+          <div role="group" aria-label="Device display scale">
             <button type="button" data-scale="fit" aria-pressed="false">Fit</button>
             <button type="button" data-scale="native" aria-pressed="true">1:1</button>
             <button type="button" data-scale="ruler" aria-pressed="false">Calibrate</button>
@@ -78,7 +78,7 @@
         <div><dt>Up / down in menus</dt><dd><kbd>Alt</kbd> + <kbd>E</kbd> / <kbd>X</kbd></dd></div>
       </dl>
       <label class="native"><input id="native" type="checkbox"> Use phone keyboard in Notes</label>
-      <p>Notes uses the firmware’s 240 × 320 monochrome display code and <a download href="/TascTerminal-Regular.ttf">Tasc Terminal</a>. Save a note, switch cores and reopen Notes. Both read the same 512-byte note in this browser.</p>
+      <p>Home, Status, About and Notes share the firmware’s 240 × 320 display code and <a download href="/TascTerminal-Regular.ttf">Tasc Terminal</a>. Save a note, switch cores and reopen Notes. Both read the same 512-byte note in this browser.</p>
       <p class="caption">This runs the system logic compiled for your browser. To test ESP32-S3 firmware and App Manager, <a href="https://lab.tasc.run/">run QEMU locally</a>.</p>
       <a class="mode" href="/">Explore cartridges <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12H21M14 5L21 12L14 19"/></svg></a>
     </aside>

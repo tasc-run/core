@@ -21,6 +21,14 @@
         <button data-key="boot-rust" aria-pressed="false" disabled>Rust<span>Reference</span></button>
         <button data-key="boot-tinygo" aria-pressed="false" disabled>TinyGo<span>Experimental</span></button>
       </div>
+      <label class="text-size">System text
+        <select id="text-size" disabled>
+          <option value="12">12 px</option>
+          <option value="14">14 px</option>
+          <option value="15" selected>15 px</option>
+          <option value="17">17 px</option>
+        </select>
+      </label>
       <div class="manager-bar">
         <span id="current-app">Checking apps…</span>
         <button id="open-manager" aria-haspopup="dialog" disabled>App Manager</button>
@@ -38,7 +46,7 @@
       <p class="core-hint" id="app-hint">Each app has its own access to the shared note.</p>
       <div id="navigation">
         <h1>Device console</h1>
-        <p>Use the arrows and Enter, or tap Notes on the display. Press N for Notes and Escape to go back.</p>
+        <p>Tap a menu item on the display or use the arrows and Enter. Press N for Notes and Escape to go back.</p>
         <div class="keys">
           <button data-key="up">Up</button><button data-key="down">Down</button>
           <button data-key="open">Open</button><button data-key="home">Home</button>
@@ -46,17 +54,7 @@
         <button data-key="notes">Open Notes</button>
       </div>
       <div id="editor" hidden>
-        <div class="editor-heading">
-          <h1><label for="note">Notes</label></h1>
-          <label class="text-size">Text size
-            <select id="text-size">
-              <option>12</option>
-              <option>14</option>
-              <option selected>15</option>
-              <option>17</option>
-            </select>
-          </label>
-        </div>
+        <h1><label for="note">Notes</label></h1>
         <p id="hint">Edit the shared note here or tap the display. Press Ctrl or ⌘ + Enter to save. Alt + Backspace goes back and Alt + Enter opens Home.</p>
         <textarea id="note" rows="5" spellcheck="false" autocomplete="off" aria-describedby="hint counter" readonly></textarea>
         <div class="info"><span id="feedback" role="status"></span><span id="counter"></span></div>

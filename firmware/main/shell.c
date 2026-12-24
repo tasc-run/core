@@ -101,11 +101,18 @@ static bool offset(char **cursor, unsigned *value)
 
 static bool preview(Shell *shell)
 {
-    if (shell->core.page != NOTES || !shell->core.storage) return false;
-    char *hex = shell->input + 3;
-    unsigned size, start, end;
-    if (!offset(&hex, &size) || hex != shell->input + 6 ||
-        (size != 12 && size != 14 && size != 15 && size != 17)) return false;
+    const char *digits = shell->input + 3;
+    if (digits[0] != '1' || (digits[1] != '2' && digits[1] != '4' &&
+                            digits[1] != '5' && digits[1] != '7')) return false;
+    unsigned size = 10 + (unsigned)(digits[1] - '0');
+    if (!digits[2]) {
+        shell->text_size = (uint8_t)size;
+        screen_draw(shell);
+        return true;
+    }
+    if (digits[2] != ' ' || shell->core.page != NOTES || !shell->core.storage) return false;
+    char *hex = shell->input + 6;
+    unsigned start, end;
     if (!offset(&hex, &start) || !offset(&hex, &end) || start > end) return false;
 
     // Reuse the selected Core's edit validation without entering the write
@@ -194,6 +201,7 @@ static bool execute(Shell *shell)
     case HELP:
         p->line("Commands: help status home up down open back splash frame reboot notes");
         p->line("Notes: write <text> | note set <UTF-8 hex> | note clear");
+        p->line("System text: ui <12|14|15|17>");
         p->line("Notes preview: ui <12|14|15|17> <start byte> <end byte> <UTF-8 hex or ->");
         if (p->app) p->line("WebAssembly: app | app rust | app go");
         if (p->set_access) p->line("Current app: access read | access write");

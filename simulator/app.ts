@@ -1,4 +1,5 @@
 import './core/scale.ts';
+import { bindTextSize, homeRows } from './caret.ts';
 import {
   type App, type Cartridge, cartridges, isCartridge, homeItems, move, preferences,
   load, save, timer, durations, remaining, toggle, countdown,
@@ -16,6 +17,20 @@ try { storage = window.localStorage; } catch { /* Continue in memory. */ }
 
 const state = load(storage);
 const themes = [$<HTMLSelectElement>('theme'), $<HTMLSelectElement>('appearance')];
+const textSize = $<HTMLSelectElement>('text-size');
+const deviceSize = $<HTMLSelectElement>('device-size');
+for (const option of textSize.options) deviceSize.add(new Option(option.text, option.value));
+deviceSize.onchange = () => {
+  textSize.value = deviceSize.value;
+  textSize.dispatchEvent(new Event('change'));
+};
+bindTextSize(textSize, ({ size, title, caption, pitch, header, button, advance }) => {
+  deviceSize.value = String(size);
+  // Keep the 240 px panel geometry at every preview scale.
+  const style = $('screen').style;
+  const pixels = { size, title, caption, pitch, header, action: 310 - button, advance, row: homeRows(size).height };
+  for (const [name, value] of Object.entries(pixels)) style.setProperty('--' + name, value / 2.4 + 'cqw');
+});
 const minutes = $<HTMLSelectElement>('minutes');
 const note = $<HTMLTextAreaElement>('note');
 const resetKeyboard = attachKeyboard(note, navigate);
@@ -30,7 +45,7 @@ function persist() {
   const saved = save(storage, state);
   $('storage').textContent = saved ? 'Both cartridges share one note in this browser.' :
     'Browser storage unavailable. Changes last only until reload.';
-  $('saved').textContent = saved ? 'Saved in this browser' : 'In memory only';
+  $('saved').textContent = saved ? 'Saved in browser' : 'In memory only';
 }
 
 function appearance() {
@@ -84,10 +99,7 @@ function show(name: Page, focus = true, previous: typeof screen | null = screen)
     : screen === 'Cartridges' ? Object.keys(cartridges).filter(isCartridge) : [];
   for (const [i, label] of items.entries()) {
     const button = document.createElement('button');
-    const prefix = document.createElement('span');
-    prefix.textContent = String(i + 1).padStart(2, '0');
-    prefix.setAttribute('aria-hidden', 'true');
-    button.append(prefix, label);
+    button.textContent = label;
     if (screen === 'Cartridges') button.setAttribute('aria-pressed', String(label === state.cartridge));
     button.onfocus = () => highlight(i, false);
     button.onclick = () => isCartridge(label) ? selectCartridge(label) : show(label);

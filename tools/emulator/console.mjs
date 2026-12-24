@@ -31,11 +31,13 @@ export const limit = 512;
 
 export function previewCommand(value) {
   const { text, start, end, size = 15 } = value ?? {};
+  const validSize = [12, 14, 15, 17].includes(size);
+  if (validSize && value?.size === size && Object.keys(value).length === 1) return 'ui ' + size;
   const bytes = typeof text === 'string' && text.length <= limit && text.isWellFormed() ? Buffer.from(text) : null;
-  if (![12, 14, 15, 17].includes(size) || !bytes || bytes.length > limit || /[\x00-\x09\x0b-\x1f\x7f-\x9f]/.test(text)
+  if (!validSize || !bytes || bytes.length > limit || /[\x00-\x09\x0b-\x1f\x7f-\x9f]/.test(text)
       || !Number.isInteger(start) || !Number.isInteger(end) || start < 0 || start > end || end > bytes.length
       || (bytes[start] & 0xc0) === 0x80 || (bytes[end] & 0xc0) === 0x80) {
-    throw Object.assign(new Error('Invalid Notes preview'), { code: 'INVALID_PREVIEW' });
+    throw Object.assign(new Error('Invalid UI preview'), { code: 'INVALID_PREVIEW' });
   }
   return 'ui ' + size + ' ' + start + ' ' + end + ' ' + (bytes.toString('hex') || '-');
 }
@@ -205,8 +207,8 @@ class Console {
     const wasm = appReport(log);
     const pkg = wasm && packageReport(log, wasm.app);
     if (command === 'preview' && !log.includes('UI OK')) {
-      if (!log.includes('UI ERROR')) throw new Error('Unconfirmed Notes preview');
-      throw Object.assign(new Error('Notes preview denied'), {
+      if (!log.includes('UI ERROR')) throw new Error('Unconfirmed UI preview');
+      throw Object.assign(new Error('UI preview denied'), {
         code: pkg?.access === 'read' ? 'READ_ONLY' : 'INVALID_PREVIEW',
       });
     }

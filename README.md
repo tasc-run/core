@@ -16,7 +16,7 @@ The [App Manager](firmware/#app-manager) installs, launches, updates and removes
 
 Try the [cartridge simulator](https://sim.tasc.run/) or run the [Rust and TinyGo system cores in WebAssembly](https://sim.tasc.run/core/) in your browser. See the [firmware lab](https://lab.tasc.run/) for local ESP32-S3 emulation.
 
-[Tasc UI in Notes](firmware/fonts/) shares one 240 × 320 monochrome renderer between the Core simulator and local QEMU. Try Tasc Terminal at 12, 14, 15 or 17 px. The wider UI framework and physical e-paper tests remain open.
+[Tasc UI](firmware/fonts/) draws Home, Status, About and Notes with one 240 × 320 monochrome renderer in the Core simulator and local QEMU. Choose 12, 14, 15 or 17 px under **System text** to change Tasc Terminal throughout the interface. The wider UI framework and physical e-paper tests remain open.
 
 ## Development
 

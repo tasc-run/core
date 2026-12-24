@@ -46,7 +46,7 @@ function feedback() {
   element('saved').textContent = size + ' / 512 bytes · ' + (editor.readOnly ? 'Read only' :
     size > 512 ? 'Too long' : invalid ? 'Invalid text' : dirty() ? size ? 'Unsaved' : 'Use Clear' : size ? 'Saved' : 'Empty note');
   const state = device?.state;
-  display?.update(state?.page === 'Notes' ? state.note : undefined, !!state?.storage);
+  display?.update(loading ? undefined : state);
 }
 
 function render(focus = false) {
@@ -69,10 +69,12 @@ function render(focus = false) {
   element('notes').hidden = state.page !== 'Notes';
   const details = element('details');
   details.hidden = home || state.page === 'Notes';
-  details.textContent = state.page === 'Status' ? name + ' Core · ID ' + state.identity +
-    '\nWebAssembly\nBrowser storage ' + (state.storage ? 'ready' : 'unavailable') :
-    'Tasc\nOne device. Many identities.\n\nSystem logic running in your browser.';
-  for (const [i, item] of menu.entries()) item.classList.toggle('highlight', i === state.selection);
+  details.textContent = state.page === 'Status' ? name + ' Core. Runtime WebAssembly. Browser storage ' +
+    (state.storage ? 'ready.' : 'unavailable.') : 'Tasc. Runtime WebAssembly. Target Browser.';
+  for (const [i, item] of menu.entries()) {
+    item.classList.toggle('highlight', i === state.selection);
+    item.setAttribute('aria-current', String(i === state.selection));
+  }
   if (state.page === 'Notes') {
     editor.value = state.note;
     editor.setSelectionRange(state.note.length, state.note.length);

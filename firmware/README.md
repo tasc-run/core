@@ -68,9 +68,13 @@ Use `build/tinygo` and `-DTASC_CORE=tinygo` for TinyGo. Each build directory has
 
 The UART0 console prints the first eight hexadecimal characters of the application ELF digest, `tasc.`, the firmware version, the target, free heap in bytes and the NVS initialization result. Successful initialization leads to Home and `System ready.`. If NVS initialization fails the shell remains available with `System degraded.` and the error code. It does not erase the partition to recover.
 
-## Notes
+## System display
 
-Run `pnpm --dir ../../workspace firmware:ui` for a focused comparison. The check boots both cores on temporary QEMU flash and compares each complete frame with the WebAssembly build of the renderer. It covers the four sizes, edits, selection, access, save, reopen and clear.
+In the local monitor, **System text** changes the size on Home, Status, About and Notes. Tap any row to open it. Back and Home are at the top of the panel. The monitor remembers the setting locally and reapplies it after a reboot or Core change. The bare UART shell starts at 15 px. The splash keeps the original wordmark.
+
+Run `pnpm --dir ../../workspace firmware:ui` for a focused comparison. The check boots both cores on temporary QEMU flash and compares each complete frame with the WebAssembly build of the renderer. It covers splash, navigation at all four sizes, edits, selection, access, save, reopen and clear. For Status and About, the test supplies the firmware's measurements to the WebAssembly renderer. The live browser instead shows its own runtime and storage.
+
+## Notes
 
 Open [the monitor](http://127.0.0.1:4178), choose **Open Notes**, type a note and choose **Save note**. Press **Restart firmware**, then open Notes again. To test a cold boot, run `pnpm --dir ../../workspace firmware:screen` again, refresh the page and reopen Notes. Save before restarting. The monitor only confirms a saved note after the firmware commits and reads it back.
 
@@ -96,6 +100,7 @@ Send lowercase commands followed by CR, LF or CRLF. Input is not echoed. Backspa
 | `pm install ID SIZE DIGEST`, `pm update ID SIZE DIGEST` | Begin a transfer with total bytes and the 64 lowercase hex characters of the approved package digest |
 | `pm data HEX` | Append one chunk of 1–384 bytes encoded as lowercase hex. Wait for each acknowledgement |
 | `pm commit`, `pm cancel` | Verify and activate the candidate, or abandon the pending transfer |
+| `ui SIZE` | Redraw the current page at 12, 14, 15 or 17 px. This changes neither the selection nor the stored note. |
 | `ui SIZE START END HEX` | Preview a Notes draft with size 12, 14, 15 or 17 and UTF-8 byte offsets at character boundaries. Use `ui 15 0 0 -` for an empty draft, then `frame` to read it. |
 | `app rust`, `app go` | Switch the Notes implementation without restarting the Core |
 | `access read`, `access write` | Restrict the active package to reading or allow edits and deletion if requested |
@@ -114,5 +119,5 @@ Run `down`, `open`, `frame`, then `back` to inspect About and return to the same
 ## Boundaries
 
 - [main.c](main/main.c) supplies UART0, the ESP-IDF app descriptor, heap, NVS and software reset. The [adapter](main/shell.c) frames UART input and performs the selected Core's requested operations. A changed note requires a successful commit and matching readback before the Core reports success. A failed verification blocks further writes until reboot.
-- [screen.c](main/screen.c) draws the shell pages. The [wordmark](main/wordmark.h) is a reserved Tasc brand asset. Regenerate it with `sh test/wordmark.sh` using ImageMagick and the sibling [Workspace artwork](https://github.com/tasc-run/workspace/blob/main/design-system/wordmark.svg), then inspect the diff. No image tools are needed to build.
+- [screen.c](main/screen.c) supplies firmware data to the shared [renderer](main/ui.c) and serializes the framebuffer. The [wordmark](main/wordmark.h) is a reserved Tasc brand asset. Regenerate it with `sh test/wordmark.sh` using ImageMagick and the sibling [Workspace artwork](https://github.com/tasc-run/workspace/blob/main/design-system/wordmark.svg), then inspect the diff. No image tools are needed to build.
 - Only trusted local packages implementing the experimental Notes ABI are supported. There is no publisher authentication, WASI, isolation guarantee for untrusted code, physical display driver or remote updater. The browser simulator is a separate prototype.

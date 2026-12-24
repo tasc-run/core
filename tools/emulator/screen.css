@@ -38,8 +38,7 @@ button:enabled:hover,button[data-key=open],button[data-key=save]{color:var(--bg)
 button:disabled{cursor:default}
 button:disabled:not([aria-pressed=true]){opacity:.55}
 button[data-key=notes]{margin-top:8px;width:100%}
-.editor-heading,.text-size{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.text-size{position:relative;font-size:15px}
+.text-size{display:flex;align-items:center;justify-content:space-between;position:relative;margin-top:16px}
 .text-size select{appearance:none;min-height:44px;background:var(--bg);color:inherit;font:inherit;font-size:16px;border:1px solid currentColor;border-radius:3px;padding:0 36px 0 12px;cursor:pointer}
 .text-size::after{content:"";position:absolute;right:14px;width:7px;height:7px;border:solid currentColor;border-width:0 2px 2px 0;transform:translateY(-2px) rotate(45deg);pointer-events:none}
 textarea{display:block;width:100%;padding:12px;resize:vertical;border:1px solid var(--fg);border-radius:3px;background:var(--bg);color:var(--fg);font:inherit}

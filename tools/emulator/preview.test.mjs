@@ -3,6 +3,14 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { previewCommand } from './console.mjs';
 
+test('system previews send only a supported size, without accepting partial drafts', () => {
+  for (const size of [12, 14, 15, 17]) assert.equal(previewCommand({ size }), 'ui ' + size);
+  for (const payload of [{}, { size: 13 }, { size: '12' }, { size: '12\nhome' }, { size: 15, text: '' },
+    { size: 12, start: 0 }, { size: 17, other: true }, { size: undefined }]) {
+    assert.throws(() => previewCommand(payload), { code: 'INVALID_PREVIEW' });
+  }
+});
+
 test('Notes preview sends UTF-8 bytes and byte offsets without embedding raw commands', () => {
   assert.equal(previewCommand({ text: '', start: 0, end: 0 }), 'ui 15 0 0 -');
   assert.equal(previewCommand({ text: 'è\nreboot', start: 2, end: 3 }), 'ui 15 2 3 c3a80a7265626f6f74');

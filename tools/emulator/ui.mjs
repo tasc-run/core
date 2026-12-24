@@ -32,6 +32,37 @@ export async function parity(layout, path) {
     frames++;
   }
   await runDevice(layout, path, async device => {
+    // Both builds draw the same data. The live browser supplies its own
+    // runtime details instead of displaying invented firmware measurements.
+    async function system(key, size) {
+      const state = key === 'preview' ? simulator.state : simulator.command(key);
+      const frame = await device.snapshot(key, key === 'preview' ? { size } : undefined);
+      if (state.page === 'Notes') {
+        compare(frame, 'open from Home', { size });
+        return;
+      }
+      let data;
+      if (state.page === 'Status') {
+        const heap = frame.output.find(s => s.startsWith('Heap free: '))?.match(/(\d+) bytes/);
+        const target = frame.output.find(s => s.startsWith('Target: '));
+        assert.ok(heap && target);
+        data = { detail: heap[1] + ' B', target: target.slice(8) };
+      } else if (state.page === 'About') {
+        const index = frame.output.indexOf('About');
+        assert.ok(index >= 0);
+        data = { detail: frame.output[index + 1], target: 'esp32s3' };
+      }
+      const reference = render.system(state, size, data);
+      assert.ok(Buffer.from(frame.pixels, 'hex').equals(reference),
+        core + ': ' + state.page + ' at ' + size + ' after ' + key);
+      frames++;
+    }
+    await system('splash', 15);
+    await system('home', 15);
+    for (const size of [12, 14, 17, 15]) {
+      for (const key of ['preview', 'status', 'back', 'down', 'open', 'back', 'down', 'open', 'home', 'down'])
+        await system(key, size);
+    }
     const open = async () => {
       simulator.command('notes');
       return device.snapshot('notes');
@@ -80,5 +111,5 @@ export async function parity(layout, path) {
     const home = await device.snapshot('home');
     assert.ok(home.output.includes(simulator.state.page) && simulator.state.page === 'Home');
   });
-  console.log('PASS', core, 'Notes: ' + frames + ' identical 9600-byte frames in simulator and QEMU');
+  console.log('PASS', core, 'System UI: ' + frames + ' identical 9600-byte frames in simulator and QEMU');
 }

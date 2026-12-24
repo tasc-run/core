@@ -161,7 +161,21 @@ h1 { margin:7cqw 0 6cqw; font-size:12cqw; outline:0 }
   header select { font-size: 16px }
 }
 
-/* The native bitmap owns all visible Notes pixels. DOM controls retain
+@font-face {
+  font-family: "Tasc Terminal";
+  src: url("./TascTerminal-Regular.ttf") format("truetype");
+  font-display: swap;
+}
+
+/* A draft outside the device format remains editable until corrected. */
+#running:has(#frame):not(.raster) :is(#note, button, #saved, #page, .bar) {
+  font: var(--body-size, 6.25cqw)/1.4 "Tasc Terminal", monospace;
+  letter-spacing: 0;
+}
+#running:has(#frame):not(.raster) #page { font-size:var(--title-size, 7cqw) }
+#running:has(#frame):not(.raster) :is(#saved, .bar) { font-size:var(--caption-size, 5cqw) }
+
+/* The native bitmap owns all visible system pixels. DOM controls retain
    accessible names, text editing, keyboard focus and the mobile input method. */
 #frame { display:none }
 #running.raster { position:relative; padding:0; min-height:0 }
@@ -171,7 +185,7 @@ h1 { margin:7cqw 0 6cqw; font-size:12cqw; outline:0 }
   .raster #frame { image-rendering:auto }
 }
 .raster .bar, #running.raster #notes, #running.raster .actions { display:contents }
-.raster #page, .raster #saved, .raster .bar span {
+.raster #page, .raster #saved, .raster #details, .raster .bar span {
   position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; margin:0;
 }
 #running.raster button, #running.raster #note {
@@ -179,6 +193,12 @@ h1 { margin:7cqw 0 6cqw; font-size:12cqw; outline:0 }
   border:none; font-size:16px; color:transparent; caret-color:transparent; opacity:1;
 }
 .raster button svg { visibility:hidden }
+#running.raster #menu {
+  position:absolute; inset:var(--menu-top) 5%; display:flex;
+  flex-direction:column; justify-content:space-between;
+}
+#running.raster #menu button { position:static; height:var(--menu-height); width:100%; text-decoration:none }
+#running.raster #menu button:focus-visible { outline:2px solid var(--accent); outline-offset:-4px }
 .raster #back, .raster #home { top:0; width:20%; height:var(--toolbar) }
 .raster #back { left:0 }
 .raster #home { right:0 }

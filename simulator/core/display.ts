@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
-import { caretAt, layoutFor } from '../caret.ts';
+import { bindTextSize, caretAt, homeRows } from '../caret.ts';
+import type { CoreState } from '../wasm/driver.ts';
 import { createUI } from '../wasm/ui.ts';
 
 export async function connectDisplay(canvas: HTMLCanvasElement, editor: HTMLTextAreaElement) {
@@ -14,18 +15,25 @@ export async function connectDisplay(canvas: HTMLCanvasElement, editor: HTMLText
     return [1, 3, 5].map(i => Number.parseInt(hex.slice(i, i + 2), 16)).concat(255);
   };
   const textSize = document.getElementById('text-size') as HTMLSelectElement;
-  textSize.addEventListener('change', paint);
-  let saved = '';
-  let available = true;
-  let active = false;
-  function paint() {
-    if (!active) return;
-    const layout = layoutFor(Number(textSize.value));
+  let state: CoreState = { page: 'Splash', selection: 0, note: '', storage: false, identity: 0 };
+  bindTextSize(textSize, layout => {
+    const rows = homeRows(layout.size);
     surface.style.setProperty('--toolbar', Math.max(44, layout.header) / 3.2 + '%');
     surface.style.setProperty('--footer', layout.footer / 3.2 + '%');
     surface.style.setProperty('--button-top', Math.min(266, layout.button) / 3.2 + '%');
-    const pixels = render({ text: editor.value, saved, available, size: Number(textSize.value),
-      start: editor.selectionStart, end: editor.selectionEnd });
+    surface.style.setProperty('--menu-top', rows.top / 3.2 + '%');
+    surface.style.setProperty('--menu-height', rows.height / 2.4 + 'cqw');
+    surface.style.setProperty('--body-size', layout.size / 2.4 + 'cqw');
+    surface.style.setProperty('--title-size', layout.title / 2.4 + 'cqw');
+    surface.style.setProperty('--caption-size', layout.caption / 2.4 + 'cqw');
+    paint();
+  });
+  function paint() {
+    const size = Number(textSize.value);
+    const pixels = state.page === 'Notes' ? render({
+      text: editor.value, saved: state.note, available: state.storage, size,
+      start: editor.selectionStart, end: editor.selectionEnd,
+    }) : render.system(state, size);
     // When the draft exceeds the device format, keep every character editable
     // and show the validation message instead of truncating the user's text.
     surface.classList.toggle('raster', !!pixels);
@@ -51,7 +59,7 @@ export async function connectDisplay(canvas: HTMLCanvasElement, editor: HTMLText
       (event.clientX - box.left) * 240 / box.width, (event.clientY - box.top) * 320 / box.height, Number(textSize.value));
   }
   editor.addEventListener('pointerdown', event => {
-    if (!surface.classList.contains('raster') || event.button !== 0) return;
+    if (state.page !== 'Notes' || !surface.classList.contains('raster') || event.button !== 0) return;
     event.preventDefault();
     editor.focus({ preventScroll: true });
     viewportEnd = editor.selectionEnd;
@@ -68,12 +76,9 @@ export async function connectDisplay(canvas: HTMLCanvasElement, editor: HTMLText
   });
   return {
     paint,
-    update(note: string | undefined, storage: boolean) {
-      active = note !== undefined;
-      saved = note ?? '';
-      available = storage;
-      if (active) paint();
-      else surface.classList.remove('raster');
+    update(next: CoreState | undefined) {
+      state = next ?? { ...state, page: 'Splash', note: '' };
+      paint();
     },
   };
 }

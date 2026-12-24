@@ -7,6 +7,7 @@
   <link rel="icon" href="/symbol.svg">
   <link rel="stylesheet" href="/tokens.css">
   <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/cartridge.css">
   <script type="module" src="/app.ts"></script>
 </head>
 <body>
@@ -22,10 +23,9 @@
           <div id="running" hidden>
             <div class="bar">
               <button id="back" disabled aria-label="Back" title="Back · Alt + Backspace"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12H3M11 4L3 12L11 20"/></svg></button>
-              <span id="active"></span><time id="time"></time>
+              <h1 id="page" tabindex="-1" aria-live="polite">Home</h1>
               <button id="home" disabled aria-label="Home" title="Home · Alt + Enter"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11 12 3 21 11V21H15V14H9V21H3Z"/></svg></button>
             </div>
-            <h1 id="page" tabindex="-1" aria-live="polite">Home</h1>
             <div id="menu"></div>
             <section id="notes" hidden>
               <textarea id="note" inputmode="none" aria-label="Note" placeholder="Write a note…" spellcheck="false"></textarea>
@@ -42,9 +42,11 @@
             </section>
             <section id="settings" hidden>
               <label class="picker">Theme <span class="select"><select id="appearance"></select></span></label>
-              <p>System follows the appearance of this device.</p>
+              <label class="picker">Text <span class="select"><select id="device-size" aria-label="Text size"></select></span></label>
+              <p>System uses your device theme.</p>
               <button id="restart">Restart simulator</button>
             </section>
+            <div class="status"><span id="active"></span><time id="time"></time></div>
           </div>
         </div>
         <div id="keyboard" role="group" aria-label="T-Deck Pro keyboard"></div>
@@ -65,11 +67,14 @@
         </button>
       </div>
       <p id="storage" role="status">Both cartridges share one note in this browser.</p>
+      <label class="picker text-size">System text <span class="select"><select id="text-size" aria-label="System text size">
+        <option value="12">12 px</option><option value="14">14 px</option><option value="15" selected>15 px</option><option value="17">17 px</option>
+      </select></span></label>
       <details class="display-scale">
         <summary>Display</summary>
         <p>3.1″ e-paper · 240 × 320 pixels<br>47.04 × 62.72 mm · 0.196 mm pitch · ≈130 ppi</p>
         <div class="scale-options">
-          <div role="group" aria-label="Notes display scale">
+          <div role="group" aria-label="System display scale">
             <button type="button" data-scale="fit" aria-pressed="false">Fit</button>
             <button type="button" data-scale="native" aria-pressed="true">1:1</button>
             <button type="button" data-scale="ruler" aria-pressed="false">Calibrate</button>

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
-import { caretAt, layoutFor, layouts } from '../caret.ts';
+import { caretAt, homeRows, layoutFor, layouts } from '../caret.ts';
 import { optical } from '../../firmware/fonts/optical.ts';
 import { drawings } from '../../firmware/fonts/terminal.ts';
 import { trueType } from '../../firmware/fonts/truetype.ts';
@@ -56,6 +56,37 @@ test('confusable letters and numbers retain distinct bitmaps at every size', () 
     for (const chars of ['1Il', '0O', 'bdpq', '689', 'eéè']) {
       assert.equal(new Set([...chars].map(glyph)).size, chars.length, chars + ' at ' + size);
     }
+  }
+});
+
+test('Home focus, hit regions and system bars follow the same scale on every page', () => {
+  const state = { identity: 1, selection: 0, storage: true, note: '' } as const;
+  for (const { size, header } of layouts) {
+    const { top, height, step } = homeRows(size);
+    for (const selection of [0, 1, 2] as const) {
+      const home = render.system({ ...state, page: 'Home', selection }, size);
+      for (let y = 0; y < 320; y++) {
+        const start = top + selection * step;
+        const selected = y >= start && y < start + height;
+        assert.equal(ink(home, 12, y), selected || y === header - 1 || y === 320 - header);
+      }
+    }
+    const about = render.system({ ...state, page: 'About' }, size).slice();
+    const status = render.system({ ...state, page: 'Status' }, size).slice();
+    assert.ok(!Buffer.from(about).equals(status));
+    const notes = render({ saved: '', text: '', size })!;
+    for (const page of [about, status]) {
+      // The toolbar icons must match Notes, independently of the title.
+      for (let y = 0; y < header; y++) for (const x of [0, 192]) {
+        const offset = y * 30 + x / 8;
+        assert.deepEqual(page.subarray(offset, offset + 6), notes.subarray(offset, offset + 6));
+      }
+      assert.ok(ink(page, 110, 320 - header));
+    }
+    const browser = { ...state, page: 'Status' } as const;
+    for (const change of [{ storage: false }, { identity: 2 }])
+      assert.ok(!Buffer.from(status).equals(render.system({ ...browser, ...change }, size)));
+    assert.ok(!Buffer.from(status).equals(render.system(browser, size, { detail: '98765 B', target: 'esp32s3' })));
   }
 });
 

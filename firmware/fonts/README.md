@@ -1,10 +1,14 @@
 # Tasc Terminal
 
-Tasc Terminal is the original monospace face for [Notes](https://sim.tasc.run/core/). The firmware draws it directly into a 9,600-byte, one-bit framebuffer. The browser compiles the same drawing code to WebAssembly. Both use the same [layout metrics](../../simulator/caret.ts). The [TrueType file](../../simulator/TascTerminal-Regular.ttf) exposes the master drawings for design work. Desktop rasterizers can produce different pixels.
+Tasc Terminal is the monospace face for [Tasc UI](https://sim.tasc.run/core/). Home, Status, About and Notes share a single type scale. The firmware draws it directly into a 9,600-byte, one-bit framebuffer. The Core simulator runs the same drawing code compiled to WebAssembly. Both use the same [layout metrics](../../simulator/caret.ts). The [TrueType file](../../simulator/TascTerminal-Regular.ttf) exposes the master drawings for design work. Desktop rasterizers can produce different pixels.
 
 ## Reading sizes
 
-In Core, press **N** and change **Notes text**. The first number is the nominal body size in panel pixels. Save and Clear use the same size as the note. Back and Home scale with the toolbar. Their touch targets and those of the two buttons stay at least 44 panel pixels high. Changing size leaves the stored text alone.
+Change **System text** from Home or any app. It affects the screen immediately and applies across Core switches. The browser remembers the setting locally, independently of note storage. The [cartridge prototype](https://sim.tasc.run/) uses the same setting, the TrueType face and HTML controls. Its Settings screen also has a Text selector.
+
+On Home the selectable rows are 44, 46, 48 or 50 panel pixels tall. Menus and detail values use the body size, with a larger centered title, smaller field names and a status line. The foreground and background swap on the selected row. Back restores that selection.
+
+The table describes Notes. The first number is the nominal body size in panel pixels. Save and Clear use the same size as the note. Back and Home scale with the toolbar. Their touch targets and those of the two buttons stay at least 44 panel pixels high. Changing size leaves the stored text alone.
 
 | Body and buttons | Title | Status | Cell width × line pitch | Columns × lines | Header height | Button height |
 | --- | --- | --- | --- | --- | --- | --- |
