@@ -1,3 +1,4 @@
+import arrows from './arrows.json' with { type: 'json' };
 import metrics from './components.json' with { type: 'json' };
 import { resolveTheme } from '../theme.mjs';
 
@@ -7,6 +8,11 @@ const escapeText = text => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;')
 export function statusLabel(x, center, label, theme) {
   return `<rect x="${x}" y="${center - status.marker / 2}" width="${status.marker}" height="${status.marker}" fill="${theme.accent}" aria-hidden="true"/>
     <text x="${x + status.marker + status.gap}" y="${center}" dominant-baseline="central" font-family="monospace" font-size="${status.size}" letter-spacing=".055em">${escapeText(label.toUpperCase())}</text>`;
+}
+
+function linkArrow(right, center, color, direction) {
+  const size = button.arrowSize;
+  return `<svg x="${right - size}" y="${center - size / 2}" width="${size}" height="${size}" viewBox="${arrows.viewBox}" aria-hidden="true"><path d="${arrows[direction]}" stroke="${color}" stroke-width="${arrows.strokeWidth}" fill="none"/></svg>`;
 }
 
 export function listRow(x, top, width, label, theme, { selected = false, number, link = false } = {}) {
@@ -23,7 +29,7 @@ export function listRow(x, top, width, label, theme, { selected = false, number,
     lines.push(`      <text x="${x}" y="${center}" fill="${color}" font-size="${control.size}">${escapeText(leading)}</text>`);
   }
   lines.push(`      <text x="${start}" y="${center}" font-weight="${selected ? 500 : 400}">${escapeText(label)}</text>`);
-  if (link) lines.push(`      <text x="${x + width}" y="${center}" text-anchor="end">↗</text>`);
+  if (link) lines.push('      ' + linkArrow(x + width, center, theme.foreground, 'external'));
   lines.push('    </g>');
   return lines.join('\n');
 }
@@ -45,11 +51,11 @@ function themeSelector(x, top, theme, focused) {
 
 function actionButton(x, top, theme) {
   const center = top + control.height / 2;
-  const arrow = x + button.width - control.inset - button.arrowSize / 2;
+  const right = x + button.width - control.inset;
   return `<rect x="${x}" y="${top}" width="${button.width}" height="${control.height}" rx="${control.radius}" fill="${theme.foreground}"/>
     <g fill="${theme.canvas}" font-weight="500" dominant-baseline="central">
       <text x="${x + control.inset}" y="${center}" font-size="${control.size}">Try the experiment</text>
-      <text x="${arrow}" y="${center}" text-anchor="middle" font-size="${button.arrowSize}">→</text>
+      ${linkArrow(right, center, theme.canvas, 'forward')}
     </g>`;
 }
 

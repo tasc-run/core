@@ -1,3 +1,4 @@
+import arrows from '../src/ui/arrows.json' with { type: 'json' };
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -15,7 +16,9 @@ for (const mode of ['light', 'dark']) {
     assert.ok(svg.includes('width="212" height="44" rx="3" fill="' + theme.foreground + '"'));
     assert.ok(svg.includes('stroke="' + metrics.states[mode].focus + '"'));
     assert.ok(svg.includes('>✓</text>'));
-    assert.equal(svg.match(/>↗</g).length, 2);
+    assert.doesNotMatch(svg, /[↗→]/u);
+    assert.equal(svg.split(arrows.external).length - 1, 2);
+    assert.equal(svg.split(arrows.forward).length - 1, 1);
     assert.equal(svg.split(theme.accent).length, 2);
   });
 }
