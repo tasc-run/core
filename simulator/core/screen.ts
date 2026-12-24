@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
+import './scale.ts';
+import { connectDisplay } from './display.ts';
 import { startCore, type CoreKind } from '../wasm/driver.ts';
 import { attachKeyboard } from '../keyboard.ts';
 
@@ -7,6 +9,7 @@ const button = (id: string) => element(id) as HTMLButtonElement;
 const choices = [...document.querySelectorAll<HTMLButtonElement>('[data-engine]')];
 const menu = [...document.querySelectorAll<HTMLButtonElement>('#menu button')];
 const editor = element('note') as HTMLTextAreaElement;
+let display: Awaited<ReturnType<typeof connectDisplay>> | undefined;
 const resetKeyboard = attachKeyboard(editor, send);
 const picker = element('theme') as HTMLSelectElement;
 const status = element('storage');
@@ -18,6 +21,7 @@ const themeKey = 'tasc.core.theme';
 try { picker.value = storage?.getItem(themeKey) || 'system'; } catch { /* Keep system theme. */ }
 function theme() {
   document.documentElement.dataset.theme = picker.value || 'system';
+  display?.paint();
 }
 picker.onchange = () => {
   theme();
@@ -35,11 +39,14 @@ function discard() {
 
 function feedback() {
   const size = new TextEncoder().encode(editor.value).length;
+  const invalid = /[\x00-\x09\x0b-\x1f\x7f-\x9f]/.test(editor.value) || !editor.value.isWellFormed();
   editor.readOnly = loading || !device?.state.storage;
-  button('save').disabled = editor.readOnly || !dirty() || size === 0 || size > 512;
+  button('save').disabled = editor.readOnly || !dirty() || size === 0 || size > 512 || invalid;
   button('clear').disabled = editor.readOnly || (!device?.state.note && !editor.value);
   element('saved').textContent = size + ' / 512 bytes · ' + (editor.readOnly ? 'Read only' :
-    size > 512 ? 'Too long' : dirty() ? size ? 'Unsaved' : 'Use Clear' : size ? 'Saved' : 'Empty note');
+    size > 512 ? 'Too long' : invalid ? 'Invalid text' : dirty() ? size ? 'Unsaved' : 'Use Clear' : size ? 'Saved' : 'Empty note');
+  const state = device?.state;
+  display?.update(state?.page === 'Notes' ? state.note : undefined, !!state?.storage);
 }
 
 function render(focus = false) {
@@ -66,7 +73,10 @@ function render(focus = false) {
     '\nWebAssembly\nBrowser storage ' + (state.storage ? 'ready' : 'unavailable') :
     'Tasc\nOne device. Many identities.\n\nSystem logic running in your browser.';
   for (const [i, item] of menu.entries()) item.classList.toggle('highlight', i === state.selection);
-  if (state.page === 'Notes') editor.value = state.note;
+  if (state.page === 'Notes') {
+    editor.value = state.note;
+    editor.setSelectionRange(state.note.length, state.note.length);
+  }
   status.textContent = state.storage ? name + ' Core running locally. Your note stays in this browser.' :
     'Storage unavailable. Allow browser storage, then restart Core.';
   feedback();
@@ -79,6 +89,7 @@ async function start(kind: CoreKind) {
   status.textContent = 'Starting WebAssembly…';
   render();
   try {
+    display ??= await connectDisplay(element('frame') as HTMLCanvasElement, editor);
     device = await startCore(kind, storage);
   } catch {
     loading = false;
@@ -121,8 +132,9 @@ button('restart').onclick = () => device ? send('reboot') : start('rust');
 button('save').onclick = () => save(editor.value);
 button('clear').onclick = () => { if (confirm('Clear the saved Core note and discard edits?')) save(''); };
 editor.oninput = feedback;
+window.addEventListener('beforeunload', event => { if (dirty()) event.preventDefault(); });
 document.addEventListener('keydown', event => {
-  if (loading || event.isComposing || event.repeat || event.target === picker) return;
+  if (loading || event.isComposing || event.repeat || event.target instanceof HTMLSelectElement) return;
   if (event.target === editor && event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
     event.preventDefault();
     button('save').click();

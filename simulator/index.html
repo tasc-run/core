@@ -17,7 +17,7 @@
   <main>
     <section class="console" aria-label="Virtual T-Deck Pro">
       <div class="device">
-        <div id="screen">
+        <div id="screen" data-scale="native">
           <div id="splash"><span class="wordmark" role="img" aria-label="Tasc"></span><small>Starting up</small></div>
           <div id="running" hidden>
             <div class="bar">
@@ -65,6 +65,24 @@
         </button>
       </div>
       <p id="storage" role="status">Both cartridges share one note in this browser.</p>
+      <details class="display-scale">
+        <summary>Display</summary>
+        <p>3.1″ e-paper · 240 × 320 pixels<br>47.04 × 62.72 mm · 0.196 mm pitch · ≈130 ppi</p>
+        <div class="scale-options">
+          <div role="group" aria-label="Notes display scale">
+            <button type="button" data-scale="fit" aria-pressed="false">Fit</button>
+            <button type="button" data-scale="native" aria-pressed="true">1:1</button>
+            <button type="button" data-scale="ruler" aria-pressed="false">Calibrate</button>
+          </div>
+          <p>At 1:1, each panel pixel uses one CSS pixel when space allows. Physical size depends on your screen and zoom.</p>
+          <div id="calibration" hidden>
+            <label for="panel-width">Use a ruler to match the line to 47.04 mm.</label>
+            <div class="ruler-line" aria-hidden="true"></div>
+            <input id="panel-width" type="range" min="120" max="342" value="178" aria-describedby="scale-readout">
+            <output id="scale-readout" for="panel-width"></output>
+          </div>
+        </div>
+      </details>
       <h3>Keyboard</h3>
       <p class="key-help">Tap a menu item or press <strong>N</strong> for Notes. Use the top bar to go back or return home.</p>
       <dl>

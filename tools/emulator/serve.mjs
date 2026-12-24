@@ -7,12 +7,14 @@ import { once } from 'node:events';
 import { commands, inspect, limit, maxPackageBytes, startDevice } from './console.mjs';
 import { buildImage, cores, selectCore } from './flash.mjs';
 
-const port = 4178;
+const port = Number(process.env.PORT ?? 4178);
 const read = file => readFileSync(new URL(file, import.meta.url), 'utf8');
 const assets = new Map([
   ['/', ['text/html', read('index.html')]],
   ['/screen.css', ['text/css', read('screen.css')]],
   ['/screen.js', ['text/javascript', stripTypeScriptTypes(read('screen.ts'))]],
+  ['/symbol.svg', ['image/svg+xml', read('../../simulator/symbol.svg')]],
+  ['/simulator/caret.ts', ['text/javascript', stripTypeScriptTypes(read('../../simulator/caret.ts'))]],
   ['/wordmark.svg', ['image/svg+xml', read('../../simulator/wordmark.svg')]],
 ]);
 
@@ -112,9 +114,17 @@ async function serve() {
     const write = (manager && command !== 'inspect') || command === 'save' || command === 'clear' || Boolean(target)
       || command === 'access-read' || command === 'access-write'
       || command === 'app-rust' || command === 'app-go' || command === 'reboot';
-    if (!url.startsWith('/input/') || !(commands.has(command) || write || manager)) return reply(400);
+    const preview = command === 'preview';
+    if (!url.startsWith('/input/') || !(commands.has(command) || write || manager || preview)) return reply(400);
     let payload;
-    if (command === 'save' || manager) {
+    if (preview) {
+      try {
+        // JSON can encode one input byte as six ASCII characters (\uXXXX).
+        const body = await readBody(request, 6 * limit + 128);
+        if (!body) return reply(400);
+        payload = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(body));
+      } catch { return reply(400); }
+    } else if (command === 'save' || manager) {
       try {
         payload = await readBody(request, upload ? maxPackageBytes : manager ? 32 : limit);
         if (payload && command === 'save') payload = decodeNote(payload);
@@ -125,7 +135,7 @@ async function serve() {
     // made by another tab or after a new monitor session. A lost reply can
     // still follow a successful switch or write, so retire the revision first.
     if (busy) return reply(409);
-    if ((write || manager) && headers['x-tasc-revision'] !== revision) return reply(412);
+    if ((write || manager || preview) && headers['x-tasc-revision'] !== revision) return reply(412);
     busy = true;
     const previous = revision;
     try {
@@ -141,6 +151,7 @@ async function serve() {
         return reply(422, 'text/plain', error.message);
       }
       if (error?.code === 'READ_ONLY') return reply(403);
+      if (error?.code === 'INVALID_PREVIEW') return reply(400);
       if (target) console.error('No confirmed boot for ' + target);
       reply(503, 'text/plain', 'No confirmed response from QEMU');
     } finally { busy = false; }

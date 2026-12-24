@@ -39,71 +39,111 @@ h3 { font-size: 24px; margin: 36px 0 16px; letter-spacing: -.035em }
 .engines span { display:block; font-size:14px }
 .engines [aria-pressed=true], #save:enabled { color:var(--paper); background:var(--ink); opacity:1 }
 #restart { margin-top:18px }
-#details { font-size:clamp(16px,5cqw,20px); overflow-wrap:anywhere; color:inherit; white-space:pre-line; margin:0 }
-#notes .actions { margin-top:8px }
-#notes #note { min-height:4rem }
-#notes #saved { min-height:1.4em; margin-top:6px }
+#screen #details { font-size:6.25cqw; overflow-wrap:anywhere; color:inherit; white-space:pre-line; margin:0 }
+#notes .actions { margin-top:3cqw }
+#notes #note { min-height:0 }
+#notes #saved { min-height:1.4em; margin-top:2cqw }
 dl { margin: 16px 0 }
 dl div { min-height: 44px; border-top: 1px solid var(--line) }
 dl div:last-child { border-bottom: 1px solid var(--line) }
 dd { margin: 0 }
 kbd { border: 1px solid var(--line); padding: 3px 7px; border-radius: var(--radius) }
 
-/* The screen keeps the portrait proportions of the reference panel. */
-.device { width: 100%; max-width: 382px; padding: 0 18px 14px; border: 2px solid; border-radius: 30px; background: color-mix(in srgb, var(--ink) 6%, var(--paper)); justify-self: center; box-shadow: inset 0 0 0 4px var(--paper) }
-.device::before { content: ''; display: block; background: var(--ink); width: 12%; height: 3px; margin: 13px auto; border-radius: 3px }
-#screen { aspect-ratio: 3 / 4; container-type: inline-size; border-radius: 10px; outline: 2px solid var(--ink); background: var(--paper); overflow: auto }
-#splash, #running { height: 100%; padding: 6cqw }
-#splash { display: grid; position: relative; place-items: center }
-#splash .wordmark { width: 46cqw }
-#splash small { position: absolute; bottom: 10%; color: var(--muted) }
-#running { display: flex; flex-direction: column; min-height: 300px }
-.bar { border-bottom: 1px solid; padding-bottom: 4cqw; font-size: max(11px, 3.8cqw); gap: 3px }
-.bar span { gap: 6px }
-.bar span::before { background: var(--ink); width: 7px; height: 7px }
-.bar button { display: grid; place-items: center; min-height: 40px; min-width: 40px; padding: 0; border: 0; margin-block: -9px }
-.bar button:disabled { display: none }
-.bar svg { width: 22px; fill: none; stroke: currentColor; stroke-width: 1.8 }
-#back { margin-left: -9px }
-#home { margin-right: -9px }
-h1 { margin: 8cqw 0 7cqw; font-size: 12cqw; outline: 0 }
+/* T-Deck Pro face, nominal 66 × 120 mm. Scale the enclosure as a unit.
+   The 47.04 × 62.72 mm active area starts 6.4 mm below the top edge. */
+.console { width:100%; max-width:382px; justify-self:center; align-self:start }
+@media (min-width:761px) and (min-height:740px) {
+  .console { position:sticky; top:20px }
+}
+.device {
+  --housing:color-mix(in srgb, var(--paper) 89%, var(--ink));
+  --edge:color-mix(in srgb, var(--paper) 62%, var(--ink));
+  position:relative; container-type:inline-size; margin-inline:auto;
+  width:min(100%, calc(240px * 66 / 47.04)); aspect-ratio:66 / 120;
+  border-radius:15.15% / 8.33%; background:var(--housing);
+  box-shadow:inset 0 0 0 1px var(--edge), inset 0 0 0 3px var(--paper), 0 3px 0 var(--edge);
+}
+.device:has(#screen[data-scale=fit]) { width:100% }
+.device:has(#screen[data-scale=ruler]) { width:min(100%, calc(var(--panel-width, 178px) * 66 / 47.04)) }
+.device::before {
+  content:""; position:absolute; inset:1% 1.8% 33% 1.8%; border-radius:14% 14% 6% 6% / 12% 12% 6% 6%;
+  box-shadow:inset 0 1px 1px var(--paper), 0 1px 1px var(--edge);
+}
+.device::after {
+  content:""; position:absolute; bottom:2.7%; left:40%; width:20%; aspect-ratio:278 / 102;
+  background:var(--ink); mask:url(/wordmark.svg) center / contain no-repeat;
+}
+#screen {
+  position:absolute; left:calc(100% * 9.48 / 66); top:calc(100% * 6.4 / 120);
+  width:calc(100% * 47.04 / 66); aspect-ratio:3 / 4; container-type:inline-size;
+  background:var(--paper); overflow:auto;
+  box-shadow:0 0 0 .4cqw var(--edge), 0 0 0 .8cqw var(--paper);
+}
+/* At full scale, avoid rounding the native width down by one CSS subpixel. */
+@container (min-width:336.73px) {
+  #screen[data-scale=native] { width:240px }
+}
+#screen[data-scale=ruler] { width:var(--panel-width, 178px) }
+#splash, #running { height:100%; padding:6cqw; font-size:6.25cqw }
+#splash { display:grid; position:relative; place-items:center }
+#splash .wordmark { width:46cqw }
+#splash small { position:absolute; bottom:10%; color:var(--muted) }
+#running { display:flex; flex-direction:column }
+#screen small, #screen #menu button span { font-size:5cqw }
+:where(#screen) button, :where(#screen) select { min-height:17cqw; padding-inline:5cqw }
+#screen select { width:44cqw; padding-right:11cqw }
+#screen .select::after { width:2.7cqw; height:2.7cqw; right:5cqw; top:calc(50% - 2.5cqw); border-width:0 .8cqw .8cqw 0 }
+#screen .picker, #screen .actions { gap:3cqw }
+#screen p { margin-top:4cqw }
+.bar { border-bottom:1px solid; padding-bottom:4cqw; font-size:4.55cqw; gap:1cqw }
+.bar span { gap:2.5cqw }
+.bar span::before { background:var(--ink); width:3cqw; height:3cqw }
+.bar button { display:grid; place-items:center; min-width:17cqw; padding:0; border:0; margin-block:-4cqw }
+.bar button:disabled { display:none }
+.bar svg { width:9cqw; fill:none; stroke:currentColor; stroke-width:1.8 }
+#back { margin-left:-4cqw }
+#home { margin-right:-4cqw }
+h1 { margin:7cqw 0 6cqw; font-size:12cqw; outline:0 }
 #menu:empty { display: none }
-#menu { flex: 1; display: grid; grid-auto-rows: 1fr; min-height: 176px }
-#menu button { display: flex; align-items: center; gap: 5cqw; padding: 0 4cqw; border: 0; border-radius: 0; border-top: 1px solid var(--line); font-size: max(17px, 6.4cqw); font-weight: 500; letter-spacing: -.035em }
+#menu { flex: 1; display: grid; grid-auto-rows: 1fr; min-height: 0 }
+#menu button { display: flex; align-items: center; gap: 5cqw; padding: 0 4cqw; border: 0; border-radius: 0; border-top: 1px solid var(--line); font-size: 7cqw; font-weight: 500; letter-spacing: -.035em }
 #menu button:last-child { border-bottom: 1px solid var(--line) }
 #menu .highlight { background: var(--ink); color: var(--paper); border-color: var(--ink) }
 #menu button[aria-pressed=true]::after { content: ''; margin-left: auto; width: 8px; height: 8px; background: currentColor }
 #menu .highlight:focus-visible { outline: 0; text-decoration: underline; text-underline-offset: .2em }
-#running section { flex: 1; min-height: 160px }
+#running section { flex: 1; min-height: 0 }
 #notes { display: flex; flex-direction: column }
-#note { width: 100%; flex: 1; resize: none; padding: 10px; border-color: var(--line) }
-#saved { font: 12px/1.3 ui-monospace, monospace }
+#note { width: 100%; flex: 1; resize: none; padding: 4cqw; border-color: var(--line) }
+#saved { font: 5cqw/1.3 ui-monospace, monospace }
 #wall, #remaining { display: block; font-size: 19cqw; font-weight: 500; font-variant-numeric: tabular-nums; letter-spacing: -.065em; line-height: 1.2; margin: 6cqw 0 }
 #wall { font-size: 17cqw }
 #date { color: inherit; font-size: 6cqw; margin-bottom: 3cqw }
 #zone { overflow-wrap: anywhere }
-#settings button, .actions { margin-top: 6cqw }
+#settings #restart, .actions { margin-top: 5cqw }
 .actions button { flex: 1 }
 #toggle { color: var(--paper); background: var(--ink) }
-.console { width: 100%; max-width: 382px; justify-self: center }
-#keyboard { margin: 16px -5px 3px; container-type: inline-size; display: grid; gap: 5px }
-#keyboard > div { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 1cqw }
-#keyboard > div:last-child { padding-inline: 8%; grid-template-columns: 1fr 1fr 3fr 1fr 1fr }
-#keyboard button {
-  position: relative; display: grid; place-items: center; padding: 0; min-height: 0;
-  height: clamp(32px, 11cqw, 40px); border: 1px solid var(--ink); border-radius: 6px;
-  background: var(--paper); box-shadow: 0 2px var(--ink); touch-action: manipulation;
-  font-size: clamp(13px, 4.5cqw, 16px); line-height: 1;
+/* The first three rows share a 6.2 mm key pitch. The thumb row is inset. */
+#keyboard {
+  position:absolute; inset-inline:calc(100% * 2 / 66); top:calc(100% * 81.5 / 120);
+  height:calc(100% * 28.5 / 120); display:grid; row-gap:4.6%;
+  grid-template-rows:repeat(3, minmax(0, 6.4fr)) minmax(0, 5.3fr);
 }
-#keyboard b { font-weight: 600 }
-#keyboard span { position: absolute; top: 2px; left: 4px; font-size: clamp(9px, 3cqw, 11px); font-weight: 500 }
-#keyboard:not(.alternate) span + b { padding-top: 9px }
-#keyboard.alternate span { display: none }
-#keyboard [data-key="Sym"], #keyboard [data-key="Alt"] { font-size: clamp(11px, 3.6cqw, 13px) }
-#keyboard [data-key="Space"] b { font-size: 0; width: 50%; height: 6px; border: 2px solid; border-top: 0 }
-#keyboard [data-key="Enter"] { background: var(--ink); color: var(--paper) }
+#keyboard > div { display:grid; grid-template-columns:repeat(10, minmax(0, 1fr)); gap:1.4cqw }
+#keyboard > div:last-child { padding-inline:10%; gap:1.8cqw; grid-template-columns:1fr 1fr 2.8fr 1fr 1fr }
+#keyboard button {
+  position:relative; display:grid; place-items:center; min-width:0; padding:0; min-height:0;
+  border:0; border-radius:1.85cqw; color:#f7f6ef; background:#202426;
+  box-shadow:inset 0 .5cqw 0 #3c4246, 0 .45cqw 0 #101416, 0 0 0 .3cqw #161a1c;
+  touch-action:manipulation; font-size:4.15cqw; line-height:1;
+}
+#keyboard b { font-weight:550 }
+#keyboard span { position:absolute; top:.75cqw; left:1.5cqw; font-size:2.9cqw; font-weight:500 }
+#keyboard:not(.alternate) span + b { padding-top:2.7cqw }
+#keyboard.alternate span { display:none }
+#keyboard [data-key="Sym"], #keyboard [data-key="Alt"] { font-size:3.3cqw }
+#keyboard [data-key="Space"] b { font-size:0; width:45%; height:1.5cqw; border:.5cqw solid; border-top:0 }
 #keyboard button:is(:active, .pressed, [aria-pressed=true]) {
-  color: #303638; background: var(--accent); transform: translateY(2px); box-shadow: none
+  color:#202426; background:var(--accent); transform:translateY(.45cqw); box-shadow:none
 }
 @media (hover: hover) {
   #keyboard button:hover { outline: 2px solid var(--accent); outline-offset: -2px }
@@ -119,5 +159,50 @@ h1 { margin: 8cqw 0 7cqw; font-size: 12cqw; outline: 0 }
   .brand .wordmark { width: 60px }
   header .picker { font-size: 0; gap: 0 }
   header select { font-size: 16px }
-  .device { padding-inline: 14px }
 }
+
+/* The native bitmap owns all visible Notes pixels. DOM controls retain
+   accessible names, text editing, keyboard focus and the mobile input method. */
+#frame { display:none }
+#running.raster { position:relative; padding:0; min-height:0 }
+.raster #frame { display:block; position:absolute; inset:0; width:100%; height:100%; image-rendering:pixelated }
+/* Downsampling by nearest neighbour can erase entire one-pixel strokes. */
+@container (width < 240px) {
+  .raster #frame { image-rendering:auto }
+}
+.raster .bar, #running.raster #notes, #running.raster .actions { display:contents }
+.raster #page, .raster #saved, .raster .bar span {
+  position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; margin:0;
+}
+#running.raster button, #running.raster #note {
+  position:absolute; min-height:0; min-width:0; padding:0; margin:0; background:transparent;
+  border:none; font-size:16px; color:transparent; caret-color:transparent; opacity:1;
+}
+.raster button svg { visibility:hidden }
+.raster #back, .raster #home { top:0; width:20%; height:var(--toolbar) }
+.raster #back { left:0 }
+.raster #home { right:0 }
+#running.raster #note { left:0; top:var(--toolbar); width:100%; height:calc(var(--footer) - var(--toolbar)); touch-action:none }
+.raster #note::placeholder { color:transparent }
+.raster #note::selection { color:transparent; background:transparent }
+.raster #note:focus-visible { outline:none }
+.raster #save, .raster #clear { top:var(--button-top); height:calc(96.875% - var(--button-top)) }
+.raster #save { left:5%; width:54.1667% }
+.raster #clear { left:62.5%; width:32.5% }
+.raster button:focus-visible { outline-offset:-4px; outline:2px solid var(--accent) }
+.bar .runtime::before { display:none }
+
+/* The ruler measures the active area. All face dimensions track it. */
+.display-scale { margin-top:20px; padding-block:10px; border-block:1px solid var(--line); font-size:14px }
+.display-scale summary { cursor:pointer; padding-block:4px; font-size:16px; font-weight:500 }
+.display-scale p { margin:8px 0 }
+.scale-options [role=group]:has([data-scale]) { display:grid; grid-template-columns:1fr 1fr 1.4fr; gap:6px; margin:14px 0 8px }
+.scale-options [data-scale] { padding:0 6px }
+.scale-options [data-scale][aria-pressed=true] { background:var(--ink); color:var(--paper) }
+#calibration { margin:16px 0 6px }
+.ruler-line { width:var(--panel-width); height:12px; margin:12px auto 4px; border-inline:1px solid; background:linear-gradient(currentColor,currentColor) center / 100% 1px no-repeat }
+#panel-width { display:block; width:100%; margin:0; height:36px; accent-color:var(--ink) }
+#scale-readout { display:block; text-align:center; font-variant-numeric:tabular-nums }
+
+.text-size { margin-top:18px }
+#running.raster a, aside a { color:inherit; text-underline-offset:3px }

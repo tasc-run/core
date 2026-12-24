@@ -54,9 +54,11 @@ node src/ui/sheet.mjs light > docs/components-light.svg
 node src/ui/sheet.mjs dark > docs/components-dark.svg
 ```
 
-These standalone SVGs can be copied into a static site. They illustrate states without handling input. The host supplies fonts. Device typography, focus navigation, rendering and physical dimensions still require implementation and validation.
+These standalone SVGs can be copied into a static site. They illustrate states without handling input. The host supplies fonts. These examples predate the native Notes renderer. The full component library, device focus model and physical validation remain open.
 
 ## Browser and device
+
+Notes is the first native Tasc UI screen. [The renderer](../firmware/main/ui.c) draws a 240 × 320 one-bit frame on both firmware targets and as a separate freestanding WebAssembly module in the browser. TypeScript maps pointer coordinates and UTF-16 selections to the same [layout](../simulator/caret.ts) and UTF-8 boundaries. See [Tasc Terminal](../firmware/fonts/) for type sizes and calibration.
 
 The [Core simulator](https://sim.tasc.run/core/) runs the [Rust and TinyGo sources compiled to WebAssembly](../simulator/wasm/). On either engine, open Status to check its identity. Save a note, switch engines, then reopen Notes. Browser storage and the QEMU flash are separate.
 

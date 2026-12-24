@@ -22,9 +22,10 @@ typedef struct {
 typedef struct {
     const Platform *platform;
     CoreState core;
+    uint8_t text_size;
     bool invalid;
     uint8_t draft[NOTE_BYTES + 1];
-    char input[sizeof "note set " + 2 * NOTE_BYTES];
+    char input[sizeof "ui 15 512 512 " + 2 * NOTE_BYTES];
     unsigned used;
 } Shell;
 

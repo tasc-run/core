@@ -72,6 +72,7 @@ void shell_boot(Shell *shell, const Platform *platform)
 {
     memset(shell, 0, sizeof *shell);
     shell->platform = platform;
+    shell->text_size = 15;
     show(shell);
     char banner[64];
     snprintf(banner, sizeof banner, "Tasc firmware %s", platform->version);
@@ -82,6 +83,53 @@ void shell_boot(Shell *shell, const Platform *platform)
     report(shell);
     show(shell);
     platform->line(shell->core.storage ? "System ready." : "System degraded.");
+}
+
+// Selection offsets refer to UTF-8 bytes, not host UTF-16 code units.
+static bool offset(char **cursor, unsigned *value)
+{
+    char *p = *cursor;
+    *value = 0;
+    while (*p >= '0' && *p <= '9') {
+        if (p - *cursor == 3) return false;
+        *value = *value * 10 + (unsigned)(*p++ - '0');
+    }
+    if (p == *cursor || *p != ' ' || *value > NOTE_BYTES) return false;
+    *cursor = p + 1;
+    return true;
+}
+
+static bool preview(Shell *shell)
+{
+    if (shell->core.page != NOTES || !shell->core.storage) return false;
+    char *hex = shell->input + 3;
+    unsigned size, start, end;
+    if (!offset(&hex, &size) || hex != shell->input + 6 ||
+        (size != 12 && size != 14 && size != 15 && size != 17)) return false;
+    if (!offset(&hex, &start) || !offset(&hex, &end) || start > end) return false;
+
+    // Reuse the selected Core's edit validation without entering the write
+    // path. The temporary Core and draft are discarded after drawing.
+    if (!strcmp(hex, "-")) {
+        strcpy(shell->input, "note clear");
+    } else {
+        static const char prefix[] = "note set ";
+        size_t length = strlen(hex);
+        if (length > 2 * NOTE_BYTES) return false;
+        memmove(shell->input + sizeof prefix - 1, hex, length + 1);
+        memcpy(shell->input, prefix, sizeof prefix - 1);
+    }
+    CoreState state = shell->core;
+    uint8_t draft[NOTE_BYTES + 1];
+    uint32_t action = tasc_step(COMMAND, &state, (const uint8_t *)shell->input,
+                                strlen(shell->input), draft);
+    if (action != WRITE && action != SAVED) return false;
+    if (action == WRITE && shell->platform->can_write && !shell->platform->can_write()) return false;
+    if (end > strlen((const char *)draft) || (draft[start] & 0xc0) == 0x80 ||
+        (draft[end] & 0xc0) == 0x80) return false;
+    shell->text_size = (uint8_t)size;
+    screen_edit(shell, (const char *)draft, start, end);
+    return true;
 }
 
 static bool execute(Shell *shell)
@@ -146,6 +194,7 @@ static bool execute(Shell *shell)
     case HELP:
         p->line("Commands: help status home up down open back splash frame reboot notes");
         p->line("Notes: write <text> | note set <UTF-8 hex> | note clear");
+        p->line("Notes preview: ui <12|14|15|17> <start byte> <end byte> <UTF-8 hex or ->");
         if (p->app) p->line("WebAssembly: app | app rust | app go");
         if (p->set_access) p->line("Current app: access read | access write");
         if (p->manage) p->line("Apps: app | pm launch <id> | pm remove <id> | pm cancel");
@@ -174,7 +223,10 @@ bool shell_receive(Shell *shell, unsigned char byte)
         shell->input[shell->used] = '\0';
         bool note = strncmp(shell->input, "note ", 5) == 0 || strncmp(shell->input, "write ", 6) == 0;
         bool manager = shell->platform->manage && !strncmp(shell->input, "pm ", 3);
-        if (manager && shell->invalid) {
+        if (!strncmp(shell->input, "ui ", 3) || !strcmp(shell->input, "ui")) {
+            bool ok = !shell->invalid && shell->used > 3 && preview(shell);
+            shell->platform->line(ok ? "UI OK" : "UI ERROR");
+        } else if (manager && shell->invalid) {
             // An invalid command must invalidate the pending upload as well.
             if (shell->core.storage) shell->platform->manage("", NULL, NULL);
             else shell->platform->line("PM ERROR Storage unavailable");

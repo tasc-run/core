@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { limit, runDevice } from './console.mjs';
 import { buildImage, cores, selectCore } from './flash.mjs';
+import { parity } from './ui.mjs';
 import { managerTest, managerSwitch } from './manager.mjs';
 
 async function navigation(device) {
@@ -106,7 +107,7 @@ async function applications(layout, path) {
       const restricted = await device.snapshot('access-read');
       assert.equal(restricted.access, 'read');
       assert.equal(restricted.note, note);
-      assert.equal(restricted.pixels, full.pixels);
+      assert.ok(restricted.pixels !== full.pixels);
       device.send('access invalid');
       await device.until('ACCESS ERROR');
       device.send('write forbidden');
@@ -115,6 +116,7 @@ async function applications(layout, path) {
       await assert.rejects(device.snapshot('clear'), { code: 'READ_ONLY' });
       const denied = await device.snapshot('notes');
       assert.equal(denied.note, note);
+      assert.ok(denied.pixels === restricted.pixels);
       assert.deepEqual(denied.wasm, full.wasm);
       const other = await device.snapshot(app === 'go' ? 'app-rust' : 'app-go');
       assert.equal(other.access, 'write');
@@ -123,7 +125,7 @@ async function applications(layout, path) {
       assert.equal((await device.snapshot('reboot')).app, 'rust');
       const restored = await device.snapshot('notes');
       assert.equal(restored.note, note);
-      assert.equal(restored.pixels, full.pixels);
+      assert.ok(restored.pixels === (app === 'rust' ? restricted : full).pixels);
       assert.equal((await device.snapshot('app-' + app)).access, 'read');
       await assert.rejects(device.snapshot('clear'), { code: 'READ_ONLY' });
       if (app === 'rust') assert.equal((await device.snapshot('access-write')).access, 'write');
@@ -204,6 +206,7 @@ async function switchTest(layouts, path) {
 }
 
 const requested = process.argv[2] ?? 'both';
+const uiOnly = process.argv[3] === 'ui';
 const appsOnly = process.argv[3] === 'apps';
 const managerOnly = process.argv[3] === 'manager';
 const selected = requested === 'both' ? cores : [selectCore(requested)];
@@ -213,6 +216,8 @@ try {
   for (const core of selected) {
     const layout = await buildImage(core);
     layouts.set(core, layout);
+    if (!appsOnly && !managerOnly) await parity(layout, join(folder, core + '-ui.bin'));
+    if (uiOnly) continue;
     if (!appsOnly) await managerTest(layout, join(folder, core + '-manager.bin'));
     if (managerOnly) continue;
     await applications(layout, join(folder, core + '-apps.bin'));
@@ -220,7 +225,7 @@ try {
     await persistence(run => runDevice(layout, join(folder, core + '.bin'), run));
     console.log('PASS independent suite for', core);
   }
-  if (selected.length === 2) {
+  if (!uiOnly && selected.length === 2) {
     if (!managerOnly) await switchTest(layouts, join(folder, 'switch.bin'));
     if (!appsOnly) await managerSwitch(layouts, join(folder, 'manager-switch.bin'));
   }

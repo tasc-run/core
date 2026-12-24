@@ -1,3 +1,4 @@
+import './core/scale.ts';
 import {
   type App, type Cartridge, cartridges, isCartridge, homeItems, move, preferences,
   load, save, timer, durations, remaining, toggle, countdown,

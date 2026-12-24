@@ -89,7 +89,9 @@ export async function managerTest(layout, path) {
     const updated = await deploy(device, 'update', second);
     assert.equal(updated.wasm.bytes, go.length);
     assert.equal(updated.note, note);
-    assert.ok(updated.pixels === frame);
+    // An update revokes write permission. The native status and caret change.
+    assert.equal(updated.access, 'read');
+    assert.ok(updated.pixels !== frame);
     await assert.rejects(device.snapshot('clear'), { code: 'READ_ONLY' });
     await assert.rejects(deploy(device, 'update', first), /higher revision/);
     await device.snapshot('reboot');
@@ -97,7 +99,8 @@ export async function managerTest(layout, path) {
     assert.equal(active.package.revision, 2);
     assert.equal(active.access, 'read');
     assert.equal(active.note, note);
-    await device.snapshot('access-write');
+    assert.ok(active.pixels === updated.pixels);
+    assert.ok((await device.snapshot('access-write')).pixels === frame);
     await device.snapshot('save', note + '!');
     const readOnly = await deploy(device, 'update', pkg(3, rust, id, ['notes.read']));
     assert.deepEqual(readOnly.package.requested, ['read']);

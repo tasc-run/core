@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
+import { caretAt, layoutFor } from '../../simulator/caret.ts';
+
 type Core = 'rust' | 'tinygo';
 type App = { id: string; revision: number; requested: string[] };
 type Inspection = App & { digest: string; bytes: number };
@@ -12,6 +14,7 @@ const accessLabel = document.querySelector<HTMLElement>('#access-label')!;
 const output = document.querySelector<HTMLElement>('#output')!;
 const editor = document.querySelector<HTMLElement>('#editor')!;
 const note = document.querySelector<HTMLTextAreaElement>('#note')!;
+const size = document.querySelector<HTMLSelectElement>('#text-size')!;
 const feedback = document.querySelector<HTMLElement>('#feedback')!;
 const save = document.querySelector<HTMLButtonElement>('[data-key=save]')!;
 const clear = document.querySelector<HTMLButtonElement>('[data-key=clear]')!;
@@ -30,31 +33,84 @@ const notes = document.querySelector<HTMLButtonElement>('[data-key=notes]')!;
 const keys: Record<string, string> = { ArrowUp: 'up', ArrowDown: 'down', Enter: 'open', Escape: 'back' };
 const buttons = [...document.querySelectorAll<HTMLButtonElement>('main [data-key]')];
 const selectors = buttons.filter(button => button.hasAttribute('aria-pressed'));
+const encoder = new TextEncoder();
+const dark = matchMedia('(prefers-color-scheme: dark)');
+const invalidText = /[\x00-\x09\x0b-\x1f\x7f-\x9f\ud800-\udfff]/u;
 let active: Device | undefined;
 let candidate: { action: 'install' | 'update'; info: Inspection; bytes: ArrayBuffer } | undefined;
 let busy = false;
 let saved = '';
 let revision = '';
+let home = false;
+let displayed = '';
+let previewTimer: number | undefined;
+let previewVersion = 0;
+let pendingPreview = Promise.resolve();
 
 function dirty() {
   return !editor.hidden && note.value !== saved;
 }
 
 function updateEditor() {
-  const bytes = new TextEncoder().encode(note.value).length;
+  const bytes = encoder.encode(note.value).length;
   document.querySelector('#counter')!.textContent = bytes + ' / 512 bytes';
-  const invalid = /[\x00-\x09\x0b-\x1f\x7f-\x9f]/.test(note.value);
+  const invalid = invalidText.test(note.value);
+  size.disabled = busy || !active?.package;
   note.readOnly = busy || !active?.package || active.access !== 'write';
   save.disabled = note.readOnly || !dirty() || bytes === 0 || bytes > 512 || invalid;
-  clear.disabled = note.readOnly || !saved;
+  clear.disabled = note.readOnly || (!saved && !note.value);
   if (!active) feedback.textContent = 'Access unconfirmed';
   else if (active.access === 'read') feedback.textContent = 'Read only';
   else if (bytes > 512) feedback.textContent = 'Note too long';
-  else if (invalid) feedback.textContent = 'Remove control characters';
+  else if (invalid) feedback.textContent = 'Remove invalid characters';
   else if (dirty()) feedback.textContent = bytes ? 'Unsaved changes' : 'Use Clear to delete';
   else feedback.textContent = saved ? 'Saved on device' : 'Empty note';
 }
-note.addEventListener('input', updateEditor);
+
+function cancelPreview() {
+  window.clearTimeout(previewTimer);
+  ++previewVersion;
+}
+
+// Keep one UART transaction in flight. Editing never persists a note and a
+// delayed response may not redraw over a new selection, command or Core.
+function schedulePreview() {
+  cancelPreview();
+  if (busy || editor.hidden || !active) return;
+  const version = previewVersion;
+  const text = note.value;
+  if (invalidText.test(text) || encoder.encode(text).length > 512) return;
+  const start = encoder.encode(text.slice(0, note.selectionStart)).length;
+  const end = encoder.encode(text.slice(0, note.selectionEnd)).length;
+  previewTimer = window.setTimeout(() => {
+    pendingPreview = pendingPreview.then(async () => {
+      if (version !== previewVersion) return;
+      try {
+        const response = await fetch('/input/preview', {
+          method: 'POST',
+          headers: { 'X-Tasc-Console': '1', 'X-Tasc-Revision': revision, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text, start, end, size: Number(size.value) }), signal: AbortSignal.timeout(20000),
+        });
+        if (version !== previewVersion) return;
+        if (response.status === 403 || response.status === 412) {
+          active = undefined;
+          updateControls();
+          state.textContent = 'Device or access changed. Keep a copy of edits and press Home.';
+          return;
+        }
+        if (!response.ok) throw new Error('Preview unavailable');
+        const frame: Frame = await response.json();
+        if (version === previewVersion && frame.revision === revision) draw(frame.pixels);
+      } catch {
+        if (version === previewVersion) feedback.textContent = 'Display unavailable. Edits remain in the editor.';
+      }
+    });
+  }, 80);
+}
+
+note.addEventListener('input', () => { updateEditor(); schedulePreview(); });
+note.addEventListener('selectionchange', schedulePreview);
+size.addEventListener('change', schedulePreview);
 window.addEventListener('beforeunload', event => {
   if (dirty()) event.preventDefault();
 });
@@ -62,8 +118,9 @@ window.addEventListener('beforeunload', event => {
 function draw(hex: string) {
   const image = ctx.createImageData(canvas.width, canvas.height);
   if (hex.length * 4 !== canvas.width * canvas.height) throw new Error('Bad frame');
-  const ink = [48, 54, 56, 255];
-  const paper = [247, 246, 239, 255];
+  const slate = [48, 54, 56, 255];
+  const ivory = [247, 246, 239, 255];
+  const [ink, paper] = dark.matches ? [ivory, slate] : [slate, ivory];
   let offset = 0;
   for (const digit of hex) {
     const value = Number.parseInt(digit, 16);
@@ -73,7 +130,9 @@ function draw(hex: string) {
     }
   }
   ctx.putImageData(image, 0, 0);
+  displayed = hex;
 }
+dark.addEventListener('change', () => { if (displayed) draw(displayed); });
 
 function clearPreview() {
   candidate = undefined;
@@ -206,6 +265,7 @@ async function send(key: string, payload?: string | File | ArrayBuffer, digest?:
     if (clear.disabled || !confirm('Delete the saved note and discard any edits?')) return;
   } else if (key !== 'save' && key !== 'inspect' && dirty() && !confirm('Discard unsaved edits?')) return;
   busy = true;
+  cancelPreview();
   updateControls();
   if (managing) {
     managerStatus.textContent = key === 'inspect' ? 'Checking package…' : 'Updating the device…';
@@ -215,6 +275,7 @@ async function send(key: string, payload?: string | File | ArrayBuffer, digest?:
       : key.startsWith('app-') ? 'Loading the Notes app…' : 'Reading serial output…';
   }
   try {
+    await pendingPreview;
     const body = payload instanceof File ? await payload.arrayBuffer() : payload;
     const headers: Record<string, string> = { 'X-Tasc-Console': '1', 'X-Tasc-Revision': revision };
     if (digest) headers['X-Tasc-Digest'] = digest;
@@ -248,11 +309,17 @@ async function send(key: string, payload?: string | File | ArrayBuffer, digest?:
     output.textContent = [...boot, ...lines].join('\n');
     output.scrollTop = output.scrollHeight;
     const editing = Boolean(active.package) && typeof text === 'string';
+    home = lines.includes('Home') || switching || key === 'reboot';
+    canvas.classList.toggle('interactive', editing || (home && !!active.package));
     if (editing && editor.hidden) serial.open = false;
     if (!editing && !editor.hidden) serial.open = true;
     document.querySelector<HTMLElement>('#navigation')!.hidden = editing;
     editor.hidden = !editing;
     saved = note.value = editing ? text! : '';
+    if (editing) {
+      note.setSelectionRange(saved.length, saved.length);
+      if (!managing || key === 'launch') note.focus({ preventScroll: true });
+    }
     state.textContent = 'QEMU connected · ' + (active.core === 'rust' ? 'Rust' : 'TinyGo') + ' Core';
     if (managing) {
       clearPreview();
@@ -276,11 +343,47 @@ async function send(key: string, payload?: string | File | ArrayBuffer, digest?:
     busy = false;
     updateControls();
   }
+  // Firmware resets the type size on boot. Reapply this monitor's choice.
+  if (!editor.hidden) schedulePreview();
 }
 
 for (const button of buttons) button.addEventListener('click', () => send(button.dataset.key!));
+canvas.addEventListener('click', event => {
+  if (busy || manager.open || !active) return;
+  const bounds = canvas.getBoundingClientRect();
+  const x = Math.floor((event.clientX - bounds.left) * canvas.width / bounds.width);
+  const y = Math.floor((event.clientY - bounds.top) * canvas.height / bounds.height);
+  if (editor.hidden) {
+    if (home && x >= 16 && x < 224 && y >= 204 && y < 256) notes.click();
+    return;
+  }
+  const layout = layoutFor(Number(size.value));
+  if (y < Math.max(44, layout.header)) {
+    if (x < 48) send('back');
+    else if (x >= 192) send('home');
+  } else if (y < layout.footer) {
+    const position = caretAt(note.value, note.selectionEnd, x, y, Number(size.value));
+    note.focus({ preventScroll: true });
+    note.setSelectionRange(position, position);
+    schedulePreview();
+  } else if (y >= Math.min(266, layout.button) && y < 310) {
+    if (x >= 12 && x < 142) save.click();
+    else if (x >= 150 && x < 228) clear.click();
+  }
+});
 document.addEventListener('keydown', event => {
-  if (manager.open || event.isComposing || event.repeat) return;
+  if (manager.open || event.target === size || event.isComposing || event.repeat) return;
+  if (event.altKey && !event.ctrlKey && !event.metaKey) {
+    const altKey = event.code || event.key;
+    const action = altKey === 'Enter' ? 'home' : altKey === 'Backspace' ? 'back'
+      : home && (altKey === 'KeyE' || altKey === 'Digit2') ? 'up'
+      : home && (altKey === 'KeyX' || altKey === 'Digit8') ? 'down' : undefined;
+    if (action) {
+      event.preventDefault();
+      send(action);
+    }
+    return;
+  }
   if (!editor.hidden && (event.ctrlKey || event.metaKey) && event.key === 'Enter') {
     event.preventDefault();
     send('save');
@@ -288,6 +391,11 @@ document.addEventListener('keydown', event => {
   }
   if (!editor.hidden && event.key !== 'Escape') return;
   if (event.altKey || event.ctrlKey || event.metaKey) return;
+  if (home && event.key.toLowerCase() === 'n') {
+    event.preventDefault();
+    notes.click();
+    return;
+  }
   if (event.key === 'Enter' && event.target instanceof Element && event.target.matches('button,summary')) return;
   const command = keys[event.key];
   if (command) {
@@ -295,4 +403,4 @@ document.addEventListener('keydown', event => {
     send(command);
   }
 });
-send('frame');
+send('home');

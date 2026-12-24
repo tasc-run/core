@@ -77,6 +77,89 @@ static void frame(void)
     assert(strpbrk(output + strlen(start), "123456789abcdef") != NULL);
 }
 
+static bool read_only(void) { return false; }
+
+static bool app_report(const char *name, const char *current)
+{
+    assert(!*name && !strcmp(current, stored));
+    record("WASM report");
+    return true;
+}
+
+static void previews(void)
+{
+    unsigned before = writes;
+    CoreState committed = shell.core;
+    uint8_t draft[sizeof shell.draft];
+    memcpy(draft, shell.draft, sizeof draft);
+    frame();
+    char saved[sizeof output];
+    strcpy(saved, output);
+    assert(shell.text_size == 15);
+    send("ui 12 0 2 c3a80a41\n");
+    assert(!strcmp(output, "UI OK\n"));
+    frame();
+    assert(strcmp(output, saved));
+    char preview[sizeof output];
+    strcpy(preview, output);
+    // The local monitor requests app metadata between each edit and frame.
+    Platform monitor = platform;
+    monitor.app = app_report;
+    shell.platform = &monitor;
+    send("app\n");
+    assert(!strcmp(output, "WASM report\n"));
+    frame();
+    assert(!strcmp(output, preview));
+    shell.platform = &platform;
+    const char *invalid[] = {
+        "ui 0 0 -\n", "ui 13 0 0 -\n", "ui 015 0 0 -\n", "ui 16 0 0 -\n",
+        "ui\n", "ui 15 0 0 \n", "ui 15 -1 0 61\n", "ui 15 1 0 61\n", "ui 15 0 2 61\n",
+        "ui 15 1 2 c3a8\n", "ui 15 0 1 c3a8\n", "ui 15 0 0 c0af\n", "ui 15 0 0 00\n",
+        "ui 15 0 0 61ff\n", "ui 15 0 0 7f\n", "ui 15 1 1 -\n", "ui 15 0 0 6\n",
+        "ui 15 0 0 6g\n", "ui 15 0 0 61\treboot\n", "ui 15 2560 0 61\n",
+    };
+    for (size_t i = 0; i < sizeof invalid / sizeof invalid[0]; ++i) {
+        send(invalid[i]);
+        assert(!strcmp(output, "UI ERROR\n"));
+    }
+    frame();
+    assert(!strcmp(output, preview));
+    assert(shell.text_size == 12);
+    send("ui 14 0 0 -\n");
+    assert(!strcmp(output, "UI OK\n") && shell.text_size == 14);
+    char full[14 + 2 * (NOTE_BYTES + 1) + 2] = "ui 17 512 512 ";
+    for (int i = 0; i <= NOTE_BYTES; ++i) memcpy(full + 14 + 2*i, "61", 2);
+    strcpy(full + 14 + 2*(NOTE_BYTES + 1), "\n");
+    send(full);
+    assert(!strcmp(output, "UI ERROR\n"));
+    strcpy(full + 14 + 2*NOTE_BYTES, "\n");
+    send(full);
+    assert(!strcmp(output, "UI OK\n"));
+    assert(shell.text_size == 17);
+    Platform restricted = platform;
+    restricted.can_write = read_only;
+    shell.platform = &restricted;
+    send("ui 15 0 0 -\n");
+    assert(!strcmp(output, "UI ERROR\n"));
+    assert(shell.text_size == 17);
+    send("ui 15 0 0 43616666c3a821\n");
+    assert(!strcmp(output, "UI OK\n"));
+    assert(shell.text_size == 15);
+    shell.platform = &platform;
+    assert(!memcmp(&shell.core, &committed, sizeof committed));
+    assert(!memcmp(draft, shell.draft, sizeof draft));
+    assert(writes == before && !strcmp(stored, committed.note));
+    send("write Caffè!\n");
+    assert(!strcmp(output, "Saved.\nNotes\nNOTE 43616666c3a821\n") && writes == before);
+    frame();
+    assert(!strcmp(saved, output));
+    send("back\nui 15 0 0 -\n");
+    assert(shell.core.page == HOME && strstr(output, "UI ERROR\n"));
+    send("notes\n");
+    frame();
+    assert(!strcmp(saved, output));
+}
+
 static void notes(void)
 {
     send("home\nup\nopen\n");
@@ -87,6 +170,7 @@ static void notes(void)
     send("write Caffè!\n");
     assert(!strcmp(output, "Saved.\nNotes\nNOTE 43616666c3a821\n"));
     assert(!strcmp(stored, "Caffè!") && writes == 1);
+    previews();
     send("write Caffè!\n");
     assert(writes == 1);
     send("write Caffè\bE\n");
@@ -97,8 +181,11 @@ static void notes(void)
     char saved[sizeof output];
     strcpy(saved, output);
     assert(strcmp(empty, saved));
+    send("ui 12 0 0 -\n");
+    assert(shell.text_size == 12);
     reset_output();
     shell_boot(&shell, &platform);
+    assert(shell.text_size == 15);
     assert(!strstr(output, "NOTE ") && !strstr(output, "Caff"));
     send("notes\n");
     assert(!strcmp(output, "Notes\nNOTE 43616666c3a80a7265626f6f740af09f8c8d\n"));
@@ -223,6 +310,8 @@ int main(void)
     send("notes\n");
     assert(!strcmp(output, "Notes\nNOTE ERROR\n"));
     frame();
+    send("ui 15 0 0 -\n");
+    assert(!strcmp(output, "UI ERROR\n"));
     send("write blocked\n");
     assert(!strcmp(output, "NOTE ERROR\n") && !strcmp(stored, "Verify"));
     puts("PASS firmware shell: navigation, frames, reboot, Notes UTF-8, size limit, NVS failures");

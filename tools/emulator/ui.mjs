@@ -1,0 +1,84 @@
+// SPDX-License-Identifier: MPL-2.0
+// Compare frames from a running firmware image with the actual browser builds.
+// Use disposable flash and in-memory browser storage only.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { runDevice } from './console.mjs';
+import { startCore } from '../../simulator/wasm/driver.ts';
+import { createUI } from '../../simulator/wasm/ui.ts';
+
+function binary(name) {
+  return readFileSync(new URL('../../simulator/wasm/' + name + '.wasm', import.meta.url));
+}
+
+export async function parity(layout, path) {
+  const { core } = layout;
+  const render = await createUI(Uint8Array.from(binary('ui')).buffer);
+  let stored = null;
+  const simulator = await startCore(core, {
+    getItem: () => stored,
+    setItem: (_, value) => { stored = value; },
+  }, Uint8Array.from(binary(core)).buffer);
+  let frames = 0;
+  function compare(frame, phase, edit) {
+    const { note, page } = simulator.state;
+    assert.equal(page, 'Notes');
+    if (!edit) assert.equal(frame.note, note);
+    const pixels = render({ saved: note, text: note, ...edit, writable: frame.access === 'write' });
+    assert.ok(pixels && pixels.length === 9600);
+    const actual = Buffer.from(frame.pixels, 'hex');
+    assert.ok(actual.equals(pixels), core + ': UI mismatch during ' + phase +
+      ' at byte ' + actual.findIndex((byte, i) => byte !== pixels[i]));
+    frames++;
+  }
+  await runDevice(layout, path, async device => {
+    const open = async () => {
+      simulator.command('notes');
+      return device.snapshot('notes');
+    };
+    const preview = async (text, start = text.length, end = text.length, size = 15) => {
+      const frame = await device.snapshot('preview', {
+        text, size, start: Buffer.byteLength(text.slice(0, start)), end: Buffer.byteLength(text.slice(0, end)),
+      });
+      compare(frame, 'draft / selection', { text, start, end, size });
+      return frame.pixels;
+    };
+    compare(await open(), 'empty');
+    const text = 'Caffè a Torino\nOre 08:30\nGo → Rust';
+    const sizes = new Set();
+    for (const size of [12, 14, 17, 15]) sizes.add(await preview(text, 4, 5, size));
+    assert.equal(sizes.size, 4);
+    const last = await preview(text);
+    assert.ok(await preview(text, 4, 5) !== last);
+    assert.ok(await preview(text, 1, 1) !== last);
+    simulator.command('back');
+    await device.snapshot('back');
+    assert.equal(simulator.state.page, 'Home');
+    compare(await open(), 'discard');
+    simulator.save(text);
+    const saved = await device.snapshot('save', text);
+    compare(saved, 'saved');
+    assert.ok(saved.pixels !== last);
+    await preview('');
+    await preview('123456789012345678\n'.repeat(10) + 'fine');
+    const full = 'è'.repeat(256);
+    await preview(full);
+    await preview(full, 0, 0);
+    simulator.save(full);
+    compare(await device.snapshot('save', full), 'full');
+    assert.throws(() => simulator.save(full + 'a'));
+    await assert.rejects(device.snapshot('save', full + 'a'));
+    simulator.command('reboot');
+    await device.snapshot('reboot');
+    compare(await open(), 'restart');
+    compare(await device.snapshot('access-read'), 'read only');
+    await assert.rejects(device.snapshot('preview', { text, start: 0, end: 0 }), { code: 'READ_ONLY' });
+    compare(await device.snapshot('access-write'), 'restored access');
+    simulator.save('');
+    compare(await device.snapshot('clear'), 'clear');
+    simulator.command('home');
+    const home = await device.snapshot('home');
+    assert.ok(home.output.includes(simulator.state.page) && simulator.state.page === 'Home');
+  });
+  console.log('PASS', core, 'Notes: ' + frames + ' identical 9600-byte frames in simulator and QEMU');
+}

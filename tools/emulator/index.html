@@ -3,16 +3,17 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
+  <link rel="icon" href="/symbol.svg">
   <title>Tasc · Firmware monitor</title>
   <link rel="stylesheet" href="/screen.css">
-  <script defer src="/screen.js"></script>
+  <script type="module" src="/screen.js"></script>
 </head>
 <body>
   <header><strong role="img" aria-label="Tasc"></strong><span>Firmware monitor</span><small>ESP32-S3 / QEMU</small></header>
   <main>
     <figure>
       <canvas width="240" height="320" aria-label="Monochrome screen received from firmware"></canvas>
-      <figcaption>240 × 320 <span>1 bit per pixel</span></figcaption>
+      <figcaption>240 × 320 <span>1 bit per pixel · Tasc Terminal</span></figcaption>
     </figure>
     <section>
       <p id="state" role="status">Connecting to QEMU…</p>
@@ -37,7 +38,7 @@
       <p class="core-hint" id="app-hint">Each app has its own access to the shared note.</p>
       <div id="navigation">
         <h1>Device console</h1>
-        <p>Use the arrow keys to select a row. Press Enter to open it and Escape to return home.</p>
+        <p>Use the arrows and Enter, or tap Notes on the display. Press N for Notes and Escape to go back.</p>
         <div class="keys">
           <button data-key="up">Up</button><button data-key="down">Down</button>
           <button data-key="open">Open</button><button data-key="home">Home</button>
@@ -45,8 +46,18 @@
         <button data-key="notes">Open Notes</button>
       </div>
       <div id="editor" hidden>
-        <h1><label for="note">Notes</label></h1>
-        <p id="hint">Notes apps share one note on this virtual device.</p>
+        <div class="editor-heading">
+          <h1><label for="note">Notes</label></h1>
+          <label class="text-size">Text size
+            <select id="text-size">
+              <option>12</option>
+              <option>14</option>
+              <option selected>15</option>
+              <option>17</option>
+            </select>
+          </label>
+        </div>
+        <p id="hint">Edit the shared note here or tap the display. Press Ctrl or ⌘ + Enter to save. Alt + Backspace goes back and Alt + Enter opens Home.</p>
         <textarea id="note" rows="5" spellcheck="false" autocomplete="off" aria-describedby="hint counter" readonly></textarea>
         <div class="info"><span id="feedback" role="status"></span><span id="counter"></span></div>
         <div class="actions">

@@ -16,6 +16,8 @@ The [App Manager](firmware/#app-manager) installs, launches, updates and removes
 
 Try the [cartridge simulator](https://sim.tasc.run/) or run the [Rust and TinyGo system cores in WebAssembly](https://sim.tasc.run/core/) in your browser. See the [firmware lab](https://lab.tasc.run/) for local ESP32-S3 emulation.
 
+[Tasc UI in Notes](firmware/fonts/) shares one 240 × 320 monochrome renderer between the Core simulator and local QEMU. Try Tasc Terminal at 12, 14, 15 or 17 px. The wider UI framework and physical e-paper tests remain open.
+
 ## Development
 
 With Docker Compose and the sibling [Workspace](https://github.com/tasc-run/workspace/blob/main/docs/index.md#run-tasc-locally), run `pnpm --dir ../workspace dev` for the [browser simulator](http://127.0.0.1:4177). Run `pnpm --dir ../workspace firmware:screen` for the [live QEMU screen](http://127.0.0.1:4178). Never flash the emulator image to a physical board.

@@ -19,18 +19,19 @@
   <main>
     <section class="console" aria-label="Virtual T-Deck Pro">
       <div class="device">
-        <div id="screen">
+        <div id="screen" data-scale="native">
           <div id="running">
+            <canvas id="frame" width="240" height="320" aria-hidden="true"></canvas>
             <div class="bar">
               <button id="back" disabled aria-label="Back" title="Back · Alt + Backspace"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12H3M11 4L3 12L11 20"/></svg></button>
-              <span id="active">Starting</span>Wasm
+              <span id="active">Starting</span><span class="runtime">Wasm</span>
               <button id="home" disabled aria-label="Home" title="Home · Alt + Enter"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11 12 3 21 11V21H15V14H9V21H3Z"/></svg></button>
             </div>
             <h1 id="page" tabindex="-1">Home</h1>
             <div id="menu"><button>Status</button><button>About</button><button>Notes</button></div>
             <p hidden id="details"></p>
             <section hidden id="notes">
-              <textarea id="note" inputmode="none" aria-label="Note" spellcheck="false" placeholder="Write a note…"></textarea>
+              <textarea id="note" aria-describedby="saved" inputmode="none" aria-label="Note" spellcheck="false" placeholder="Write a note…"></textarea>
               <p id="saved" role="status"></p>
               <div class="actions"><button id="save">Save</button><button id="clear">Clear</button></div>
             </section>
@@ -48,6 +49,27 @@
       </div>
       <p id="storage" role="status">Loading the Core…</p>
       <button id="restart">Restart Core</button>
+      <label class="picker text-size">Notes text <span class="select"><select id="text-size" aria-label="Notes text size">
+        <option value="12">12 px</option><option value="14">14 px</option><option value="15" selected>15 px</option><option value="17">17 px</option>
+      </select></span></label>
+      <details class="display-scale">
+        <summary>Display</summary>
+        <p>3.1″ e-paper · 240 × 320 pixels<br>47.04 × 62.72 mm · 0.196 mm pitch · ≈130 ppi</p>
+        <div class="scale-options">
+          <div role="group" aria-label="Notes display scale">
+            <button type="button" data-scale="fit" aria-pressed="false">Fit</button>
+            <button type="button" data-scale="native" aria-pressed="true">1:1</button>
+            <button type="button" data-scale="ruler" aria-pressed="false">Calibrate</button>
+          </div>
+          <p>At 1:1, each panel pixel uses one CSS pixel when space allows. Physical size depends on your screen and zoom.</p>
+          <div id="calibration" hidden>
+            <label for="panel-width">Use a ruler to match the line to 47.04 mm.</label>
+            <div class="ruler-line" aria-hidden="true"></div>
+            <input id="panel-width" type="range" min="120" max="342" value="178" aria-describedby="scale-readout">
+            <output id="scale-readout" for="panel-width"></output>
+          </div>
+        </div>
+      </details>
       <h3>Try it</h3>
       <p class="key-help">Tap a menu item or press <strong>N</strong> for Notes. Use the top bar to go back or return home.</p>
       <dl>
@@ -56,7 +78,7 @@
         <div><dt>Up / down in menus</dt><dd><kbd>Alt</kbd> + <kbd>E</kbd> / <kbd>X</kbd></dd></div>
       </dl>
       <label class="native"><input id="native" type="checkbox"> Use phone keyboard in Notes</label>
-      <p>Save a note, switch cores and reopen Notes. Both read the same 512-byte note in this browser.</p>
+      <p>Notes uses the firmware’s 240 × 320 monochrome display code and <a download href="/TascTerminal-Regular.ttf">Tasc Terminal</a>. Save a note, switch cores and reopen Notes. Both read the same 512-byte note in this browser.</p>
       <p class="caption">This runs the system logic compiled for your browser. To test ESP32-S3 firmware and App Manager, <a href="https://lab.tasc.run/">run QEMU locally</a>.</p>
       <a class="mode" href="/">Explore cartridges <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12H21M14 5L21 12L14 19"/></svg></a>
     </aside>

@@ -7,7 +7,7 @@ import metrics from '../src/ui/components.json' with { type: 'json' };
 
 // Serve only the prototype and its public assets, even when Core is mounted in full.
 const files = ['index.html', 'style.css', 'app.ts', 'model.ts', 'keyboard.ts', 'wordmark.svg', 'symbol.svg',
-  'core/index.html', 'core/screen.ts', 'wasm/driver.ts', 'wasm/rust.wasm', 'wasm/tinygo.wasm'];
+  'core/index.html', 'core/screen.ts', 'core/display.ts', 'core/scale.ts', 'caret.ts', 'wasm/ui.ts', 'wasm/ui.wasm', 'wasm/driver.ts', 'wasm/rust.wasm', 'wasm/tinygo.wasm'];
 
 function palette(mode: Mode) {
   const { canvas, foreground, accent } = resolveTheme(mode);
@@ -32,6 +32,7 @@ function tokens() {
 // Export the same allowlist for the public snapshot and the loopback server.
 export function simulatorAssets() {
   const assets = new Map<string, [string, string | Buffer]>([['/tokens.css', ['text/css', tokens()]]]);
+  assets.set('/TascTerminal-Regular.ttf', ['font/ttf', readFileSync(new URL('./TascTerminal-Regular.ttf', import.meta.url))]);
   for (const file of files) {
     const route = '/' + file.replace(/index\.html$/, '');
     const source = readFileSync(new URL(file, import.meta.url));
@@ -60,7 +61,7 @@ export function createSimulator() {
       response.writeHead(404).end();
       return;
     }
-    response.writeHead(200, { 'Content-Type': asset[0] === 'application/wasm' ? asset[0] : asset[0] + '; charset=utf-8' }).end(asset[1]);
+    response.writeHead(200, { 'Content-Type': asset[0].startsWith('text/') ? asset[0] + '; charset=utf-8' : asset[0] }).end(asset[1]);
   });
 }
 

@@ -29,6 +29,17 @@ export const commands = new Set([
 ]);
 export const limit = 512;
 
+export function previewCommand(value) {
+  const { text, start, end, size = 15 } = value ?? {};
+  const bytes = typeof text === 'string' && text.length <= limit && text.isWellFormed() ? Buffer.from(text) : null;
+  if (![12, 14, 15, 17].includes(size) || !bytes || bytes.length > limit || /[\x00-\x09\x0b-\x1f\x7f-\x9f]/.test(text)
+      || !Number.isInteger(start) || !Number.isInteger(end) || start < 0 || start > end || end > bytes.length
+      || (bytes[start] & 0xc0) === 0x80 || (bytes[end] & 0xc0) === 0x80) {
+    throw Object.assign(new Error('Invalid Notes preview'), { code: 'INVALID_PREVIEW' });
+  }
+  return 'ui ' + size + ' ' + start + ' ' + end + ' ' + (bytes.toString('hex') || '-');
+}
+
 function appReport(lines) {
   const found = lines.findLast(line => line.startsWith('WASM '));
   if (!found && lines.includes('NO APP')) return null;
@@ -169,6 +180,8 @@ class Console {
       this.send('app ' + command.slice(4));
     } else if (changeAccess) {
       this.send('access ' + command.slice(7));
+    } else if (command === 'preview') {
+      this.send(previewCommand(note));
     } else if (command === 'save') {
       const data = Buffer.from(note);
       if (!data.length || data.length > limit) throw new Error('Invalid note length');
@@ -191,6 +204,12 @@ class Console {
     }
     const wasm = appReport(log);
     const pkg = wasm && packageReport(log, wasm.app);
+    if (command === 'preview' && !log.includes('UI OK')) {
+      if (!log.includes('UI ERROR')) throw new Error('Unconfirmed Notes preview');
+      throw Object.assign(new Error('Notes preview denied'), {
+        code: pkg?.access === 'read' ? 'READ_ONLY' : 'INVALID_PREVIEW',
+      });
+    }
     if (log.includes('ACCESS DENIED')) {
       throw Object.assign(new Error('Notes is read only'), { code: 'READ_ONLY' });
     }
@@ -207,7 +226,7 @@ class Console {
         state.note = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(Buffer.from(line.slice(5), 'hex'));
       } else state.output.push(line);
     }
-    if (note !== undefined && (!log.includes('Saved.') || state.note !== note)) {
+    if (command !== 'preview' && note !== undefined && (!log.includes('Saved.') || state.note !== note)) {
       throw new Error('Firmware did not confirm the write');
     }
     return state;
