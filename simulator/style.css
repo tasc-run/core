@@ -9,7 +9,7 @@ button:not(:disabled):hover { background: color-mix(in srgb, var(--ink) 8%, tran
 select { appearance: none; width: 112px; padding-right: 32px; background: var(--paper) }
 .select { position: relative; display: inline-flex }
 .select::after { content: ''; pointer-events: none; position: absolute; width: 7px; height: 7px; border: solid var(--ink); border-width: 0 2px 2px 0; transform: rotate(45deg); right: var(--chevron); top: calc(50% - 6px) }
-header, .brand, .picker, .bar, dl div, nav, .actions { display: flex; align-items: center; justify-content: space-between; gap: 12px }
+header, .brand, .picker, .bar, dl div, .actions { display: flex; align-items: center; justify-content: space-between; gap: 12px }
 header { padding: 21px 0; border-bottom: 1px solid }
 .brand { font-weight: 500; font-size: 17px; letter-spacing: -.025em }
 .wordmark { display: block; width: 77px; aspect-ratio: 278 / 102; background: currentColor; mask: url(/wordmark.svg) center / contain no-repeat }
@@ -43,7 +43,7 @@ h3 { font-size: 24px; margin: 36px 0 16px; letter-spacing: -.035em }
 #notes .actions { margin-top:8px }
 #notes #note { min-height:4rem }
 #notes #saved { min-height:1.4em; margin-top:6px }
-dl { margin: 0 }
+dl { margin: 16px 0 }
 dl div { min-height: 44px; border-top: 1px solid var(--line) }
 dl div:last-child { border-bottom: 1px solid var(--line) }
 dd { margin: 0 }
@@ -61,6 +61,11 @@ kbd { border: 1px solid var(--line); padding: 3px 7px; border-radius: var(--radi
 .bar { border-bottom: 1px solid; padding-bottom: 4cqw; font-size: max(11px, 3.8cqw); gap: 3px }
 .bar span { gap: 6px }
 .bar span::before { background: var(--ink); width: 7px; height: 7px }
+.bar button { display: grid; place-items: center; min-height: 40px; min-width: 40px; padding: 0; border: 0; margin-block: -9px }
+.bar button:disabled { display: none }
+.bar svg { width: 22px; fill: none; stroke: currentColor; stroke-width: 1.8 }
+#back { margin-left: -9px }
+#home { margin-right: -9px }
 h1 { margin: 8cqw 0 7cqw; font-size: 12cqw; outline: 0 }
 #menu:empty { display: none }
 #menu { flex: 1; display: grid; grid-auto-rows: 1fr; min-height: 176px }
@@ -105,13 +110,8 @@ h1 { margin: 8cqw 0 7cqw; font-size: 12cqw; outline: 0 }
 }
 .native { display: none }
 @media (any-pointer: coarse) {
-  .console:has(#notes:not([hidden])) .native { display: flex; justify-content: center; align-items: center; gap: 8px; font-size: 14px; min-height: 44px }
+  .native { display: flex; align-items: center; gap: 8px; font-size: 14px; min-height: 44px }
 }
-nav { margin: 12px auto 0; gap: 4px; width: 90% }
-nav button { width: 18%; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50% }
-nav svg { width: 21px; fill: none; stroke: currentColor; stroke-width: 1.7 }
-#open { width: 44px; height: 44px; border: 1px solid; background: var(--ink); color: var(--paper) }
-#open:enabled { color: #303638; background: var(--accent); border-color: var(--ink) }
 @media (max-width: 760px) {
   main { grid-template-columns: minmax(0, 360px); gap: 36px; padding: 28px 0 48px }
   header { padding: 15px 0 }

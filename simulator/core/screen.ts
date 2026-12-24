@@ -7,7 +7,7 @@ const button = (id: string) => element(id) as HTMLButtonElement;
 const choices = [...document.querySelectorAll<HTMLButtonElement>('[data-engine]')];
 const menu = [...document.querySelectorAll<HTMLButtonElement>('#menu button')];
 const editor = element('note') as HTMLTextAreaElement;
-const resetKeyboard = attachKeyboard(editor);
+const resetKeyboard = attachKeyboard(editor, send);
 const picker = element('theme') as HTMLSelectElement;
 const status = element('storage');
 let device: Awaited<ReturnType<typeof startCore>> | undefined;
@@ -52,7 +52,6 @@ function render(focus = false) {
     item.setAttribute('aria-pressed', String(active));
     item.disabled = loading || active;
   }
-  for (const id of ['up', 'down', 'open']) button(id).disabled = loading || !home;
   for (const id of ['home', 'back']) button(id).disabled = loading || !state || home;
   button('restart').disabled = loading;
   for (const item of menu) item.disabled = loading || !home;
@@ -117,7 +116,7 @@ for (const [index, item] of menu.entries()) {
     send('open');
   };
 }
-for (const id of ['home', 'up', 'down', 'open', 'back']) button(id).onclick = () => send(id);
+for (const id of ['home', 'back']) button(id).onclick = () => send(id);
 button('restart').onclick = () => device ? send('reboot') : start('rust');
 button('save').onclick = () => save(editor.value);
 button('clear').onclick = () => { if (confirm('Clear the saved Core note and discard edits?')) save(''); };

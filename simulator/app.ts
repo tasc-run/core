@@ -2,7 +2,7 @@ import {
   type App, type Cartridge, cartridges, isCartridge, homeItems, move, preferences,
   load, save, timer, durations, remaining, toggle, countdown,
 } from './model.ts';
-import { attachKeyboard } from './keyboard.ts';
+import { attachKeyboard, type MenuAction } from './keyboard.ts';
 
 function $<T extends HTMLElement = HTMLElement>(id: string): T {
   const element = document.querySelector<T>('#' + id);
@@ -17,9 +17,8 @@ const state = load(storage);
 const themes = [$<HTMLSelectElement>('theme'), $<HTMLSelectElement>('appearance')];
 const minutes = $<HTMLSelectElement>('minutes');
 const note = $<HTMLTextAreaElement>('note');
-const resetKeyboard = attachKeyboard(note);
-const navigation = ['up', 'down', 'open'].map(id => $<HTMLButtonElement>(id));
-const back = $<HTMLButtonElement>('back');
+const resetKeyboard = attachKeyboard(note, navigate);
+const navigation = ['home', 'back'].map(id => $<HTMLButtonElement>(id));
 type Page = App | 'Home';
 let screen: Page | 'Boot' = 'Boot';
 let position = 0;
@@ -93,8 +92,7 @@ function show(name: Page, focus = true, previous: typeof screen | null = screen)
     button.onclick = () => isCartridge(label) ? selectCartridge(label) : show(label);
     menu.append(button);
   }
-  for (const button of navigation) button.disabled = !items.length;
-  back.disabled = screen === 'Home';
+  for (const button of navigation) button.disabled = screen === 'Home';
   if (screen === 'Home' || screen === 'Cartridges') {
     const target = screen === 'Cartridges' ? state.cartridge : previous;
     highlight(Math.max(0, items.findIndex(label => label === target)), focus);
@@ -104,9 +102,11 @@ function show(name: Page, focus = true, previous: typeof screen | null = screen)
   tick();
 }
 
-function navigate(step: number) {
+function navigate(action: MenuAction) {
+  if (screen === 'Boot') return;
+  if (action === 'open') return $('menu').querySelectorAll('button')[position]?.click();
   const count = $('menu').childElementCount;
-  if (count) highlight(move(position, step, count), true);
+  if (count) highlight(move(position, action === 'up' ? -1 : 1, count), true);
 }
 
 function boot() {
@@ -116,13 +116,10 @@ function boot() {
   minutes.value = String(clock.minutes);
   $('running').hidden = true;
   $('splash').hidden = false;
-  for (const button of [...navigation, back]) button.disabled = true;
+  for (const button of navigation) button.disabled = true;
   bootTimeout = window.setTimeout(() => show('Home', false), 850);
 }
 
-$('up').onclick = () => navigate(-1);
-$('down').onclick = () => navigate(1);
-$('open').onclick = () => $('menu').querySelectorAll('button')[position]?.click();
 $('home').onclick = $('back').onclick = () => show('Home');
 $('restart').onclick = boot;
 
@@ -136,10 +133,10 @@ document.addEventListener('keydown', event => {
   if (screen === 'Boot' || !$('menu').childElementCount) return;
   if (!(event.target instanceof Node)) return;
   if (event.target !== document.body && !$('menu').contains(event.target)) return;
-  const action = { ArrowUp: 'up', ArrowDown: 'down', Enter: 'open' }[event.key];
+  const action = new Map<string, MenuAction>([['ArrowUp','up'], ['ArrowDown','down'], ['Enter','open']]).get(event.key);
   if (action) {
     event.preventDefault();
-    $(action).click();
+    navigate(action);
   }
 });
 

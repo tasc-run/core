@@ -29,18 +29,38 @@ export function editRange(value: string, start: number, end: number, text: strin
   return { start, end, text: '' };
 }
 
-export function attachKeyboard(editor: HTMLTextAreaElement) {
+export type MenuAction = 'up' | 'down' | 'open';
+
+export function shortcut(key: string, layer: Layer, inMenu: boolean) {
+  if (layer === 'Alt' && key === 'Enter') return 'home';
+  if (layer === 'Alt' && key === 'Backspace') return 'back';
+  if (!inMenu) return;
+  if (key === 'Enter') return 'open';
+  if (layer === 'Alt' && (key === 'E' || key === '2')) return 'up';
+  if (layer === 'Alt' && (key === 'X' || key === '8')) return 'down';
+}
+
+export function attachKeyboard(editor: HTMLTextAreaElement, navigate: (action: MenuAction) => void) {
   const panel = document.getElementById('keyboard')!;
   const native = document.getElementById('native') as HTMLInputElement;
   const menu = document.getElementById('menu')!;
+  const inMenu = () => menu.getClientRects().length > 0;
   const keys: HTMLButtonElement[] = [];
   let layer: Layer = null;
 
   function setLayer(next: Layer) {
     layer = next;
+    const menuVisible = inMenu();
     for (const button of keys) {
       const key = button.dataset.key!;
       if (key === 'Alt' || key === 'Sym' || key === 'Shift') button.setAttribute('aria-pressed', String(key === layer));
+      const action = shortcut(key, layer, menuVisible);
+      if (key === 'Backspace' || key === 'Enter' || (layer === 'Alt' && action)) {
+        const label = action ? { home: '⌂', back: '←', up: '↑', down: '↓', open: '↵' }[action] : glyphs.get(key)!;
+        button.lastElementChild!.textContent = label;
+        button.setAttribute('aria-label', layer === 'Alt' && action ? action : key);
+        continue;
+      }
       if (!letters.includes(key)) continue;
       const label = layer ? keyText(key, layer) : key;
       button.lastElementChild!.textContent = label;
@@ -54,12 +74,18 @@ export function attachKeyboard(editor: HTMLTextAreaElement) {
       setLayer(layer === key ? null : key);
       return;
     }
+    const action = shortcut(key, layer, inMenu());
     const text = keyText(key, layer);
     setLayer(null);
+    if (action === 'back' || action === 'home') {
+      document.getElementById(action)!.click();
+      return;
+    }
+    if (action) return navigate(action);
     if (!editor.getClientRects().length) {
-      if (key === 'Backspace' || key === 'Enter') {
-        document.getElementById(key === 'Backspace' ? 'back' : 'open')!.click();
-      } else if (menu.getClientRects().length) {
+      if (key === 'Backspace') {
+        document.getElementById('back')!.click();
+      } else if (inMenu()) {
         const items = [...menu.querySelectorAll('button')];
         const match = items.find(item => item.lastChild?.textContent?.toLowerCase().startsWith(text.toLowerCase()));
         match?.click();
@@ -98,7 +124,16 @@ export function attachKeyboard(editor: HTMLTextAreaElement) {
   setLayer(null);
   native.onchange = () => { editor.inputMode = native.checked ? 'text' : 'none'; };
   document.addEventListener('keydown', event => {
-    if (event.isComposing || event.metaKey || event.ctrlKey || event.altKey || event.target instanceof HTMLSelectElement) return;
+    if (event.isComposing || event.metaKey || event.ctrlKey || event.target instanceof HTMLSelectElement) return;
+    if (event.altKey) {
+      if (event.target !== document.body && !(event.target instanceof Element && event.target.closest('.device'))) return;
+      const code = event.code.replace(/^(Key|Digit)/, '');
+      if (shortcut(code, 'Alt', inMenu())) {
+        event.preventDefault();
+        if (!event.repeat) { setLayer('Alt'); press(code); }
+      }
+      return;
+    }
     const key = event.key === ' ' ? 'Space' : event.key.length === 1 ? event.key.toUpperCase() : event.key;
     if (event.target === editor) {
       for (const button of keys) if (button.dataset.key === key) button.classList.add('pressed');

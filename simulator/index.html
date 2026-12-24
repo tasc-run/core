@@ -20,7 +20,11 @@
         <div id="screen">
           <div id="splash"><span class="wordmark" role="img" aria-label="Tasc"></span><small>Starting up</small></div>
           <div id="running" hidden>
-            <div class="bar"><span id="active"></span><time id="time"></time></div>
+            <div class="bar">
+              <button id="back" disabled aria-label="Back" title="Back · Alt + Backspace"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12H3M11 4L3 12L11 20"/></svg></button>
+              <span id="active"></span><time id="time"></time>
+              <button id="home" disabled aria-label="Home" title="Home · Alt + Enter"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11 12 3 21 11V21H15V14H9V21H3Z"/></svg></button>
+            </div>
             <h1 id="page" tabindex="-1" aria-live="polite">Home</h1>
             <div id="menu"></div>
             <section id="notes" hidden>
@@ -45,14 +49,6 @@
         </div>
         <div id="keyboard" role="group" aria-label="T-Deck Pro keyboard"></div>
       </div>
-      <nav aria-label="Simulator controls">
-        <button id="home" aria-label="Home" title="Home"><svg viewBox="0 0 24 24"><path d="M3 11 12 3 21 11V21H15V14H9V21H3Z"/></svg></button>
-        <button id="up" aria-label="Move up" title="Move up"><svg viewBox="0 0 24 24"><path d="M4 16 12 8 20 16"/></svg></button>
-        <button id="open" aria-label="Open selection" title="Open selection"><svg viewBox="0 0 24 24"><path d="M4 12 10 18 20 6"/></svg></button>
-        <button id="down" aria-label="Move down" title="Move down"><svg viewBox="0 0 24 24"><path d="M4 8 12 16 20 8"/></svg></button>
-        <button id="back" aria-label="Back" title="Back"><svg viewBox="0 0 24 24"><path d="M3 11H15Q21 11 21 17V20M10 4 3 11 10 18"/></svg></button>
-      </nav>
-      <label class="native"><input id="native" type="checkbox"> Use phone keyboard in Notes</label>
     </section>
 
     <aside aria-label="Simulator controls">
@@ -70,12 +66,13 @@
       </div>
       <p id="storage" role="status">Both cartridges share one note in this browser.</p>
       <h3>Keyboard</h3>
-      <p class="key-help">Press N for Notes. Type on the device or your keyboard. Tap Alt for numbers and Sym for symbols.</p>
+      <p class="key-help">Tap a menu item or press <strong>N</strong> for Notes. Use the top bar to go back or return home.</p>
       <dl>
-        <div><dt>Move through a menu</dt><dd><kbd>↑</kbd> <kbd>↓</kbd></dd></div>
-        <div><dt>Open selection</dt><dd><kbd>Enter</kbd></dd></div>
-        <div><dt>Return home</dt><dd><kbd>Esc</kbd></dd></div>
+        <div><dt>Back</dt><dd><kbd>Alt</kbd> + <kbd>⌫</kbd></dd></div>
+        <div><dt>Home</dt><dd><kbd>Alt</kbd> + <kbd>Enter</kbd></dd></div>
+        <div><dt>Up / down in menus</dt><dd><kbd>Alt</kbd> + <kbd>E</kbd> / <kbd>X</kbd></dd></div>
       </dl>
+      <label class="native"><input id="native" type="checkbox"> Use phone keyboard in Notes</label>
       <p class="caption">Try the system menu with a real Rust or TinyGo build. Each mode saves its own note in this browser.</p>
       <a class="mode" href="/core/">Run Core in WebAssembly <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12H21M14 5L21 12L14 19"/></svg></a>
     </aside>

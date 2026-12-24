@@ -26,7 +26,16 @@ node --test simulator/simulator.test.ts
 
 Both modes follow the 35 keys in the [LILYGO reference photo](https://wiki.lilygo.cc/products/t-deck-series/t-deck-pro/index/image/t-deck-pro-1.jpg). On Home, press **N** to open Notes. Type on the virtual keys or use your computer keyboard. Tap Shift for a capital, Alt for the small legends or Sym for extra symbols and accented letters. Each layer applies to the next key. On a phone, enable **Use phone keyboard in Notes** to switch on the native keyboard.
 
-Enter adds a line. Backspace removes a selection or the previous character. Cartridge mode saves as you type. In Core mode press Save or Ctrl/Command + Enter. The separate navigation row below the case is a simulator control. Shortcuts and layers are software choices. The [first-board test](../docs/hardware/t-deck-pro.md) still needs to check the TCA8418 event mapping, modifiers and key repeat on a physical unit.
+Tap any menu item to open it. Inside an app the arrow on the left of the top bar goes back and the house on the right returns Home. Today both lead to the launcher because the apps are one level deep.
+
+| Action | Pro keycaps | Computer equivalent |
+| --- | --- | --- |
+| Move up or down in a menu | Alt then E (2) or X (8) | Up or Down |
+| Open the selection | Enter | Enter |
+| Go back | Alt then Backspace | Escape or Alt + Backspace |
+| Return Home | Alt then Enter | Alt + Enter |
+
+In Notes, Enter adds a line and Backspace removes a selection or the previous character. Alt then E or X types 2 or 8. Cartridge mode saves as you type. In Core mode press Save or Ctrl/Command + Enter. Unsaved Core edits require confirmation before leaving. Shortcuts and layers are software choices. The [first-board test](../docs/hardware/t-deck-pro.md) still needs to check the TCA8418 event mapping, modifiers and key repeat on a physical unit.
 
 ## Walkthrough
 

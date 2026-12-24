@@ -3,7 +3,20 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { resolveTheme } from '../src/theme.ts';
 import { createSimulator } from './server.ts';
-import { editRange, keyText, rows } from './keyboard.ts';
+import { editRange, keyText, rows, shortcut } from './keyboard.ts';
+
+test('device navigation works with the Pro keycaps without taking over Notes input', () => {
+  for (const inMenu of [true, false]) {
+    assert.equal(shortcut('Enter', 'Alt', inMenu), 'home');
+    assert.equal(shortcut('Backspace', 'Alt', inMenu), 'back');
+  }
+  assert.equal(shortcut('Enter', null, true), 'open');
+  assert.equal(shortcut('E', 'Alt', true), 'up');
+  assert.equal(shortcut('X', 'Alt', true), 'down');
+  assert.equal(shortcut('Enter', null, false), undefined);
+  assert.equal(shortcut('Backspace', null, false), undefined);
+  for (const key of ['E', 'X']) assert.equal(shortcut(key, 'Alt', false), undefined);
+});
 import { countdown, homeItems, load, move, remaining, save, timer, toggle } from './model.ts';
 
 test('the 35-key Pro layout has two shifts, a numeric layer and a complete symbol layer', () => {
