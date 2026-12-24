@@ -103,8 +103,11 @@ Send lowercase commands followed by CR, LF or CRLF. Input is not echoed. Backspa
 | Command | Result |
 | --- | --- |
 | `help` | List commands |
-| `up`, `down` | Cycle through Status, About, Notes and Settings on Home or move between Settings rows |
-| `open` | Open the selected Home page or advance the selected setting |
+| `up`, `down` | Cycle through Status, About, Notes, Settings and Timer on Home. Move between Settings rows or change a paused Timer preset |
+| `open` | Open the selected Home page, advance a setting or start and pause Timer |
+| `timer`, `reset` | Open Timer or reset an open countdown to its preset |
+| `event-status` | Read the active event app, countdown and access state |
+| `event-read`, `event-write` | Disable or enable auto-save for the current event release |
 | `settings` | Open Settings with Text size selected |
 | `left`, `right` | Cycle the selected value in Settings and save the change |
 | `text-prev`, `text-next`, `theme-prev`, `theme-next` | Select and adjust a row in Settings |
