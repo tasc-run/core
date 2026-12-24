@@ -21,9 +21,9 @@ The monitor and terminal each use a private virtual device. A Core change on one
 
 ## WebAssembly apps
 
-On a fresh device, open Notes and save some text. In **Notes / WebAssembly**, switch from Rust to Go. The text and pixels stay the same. Edit the note in Go, restart the firmware and open Notes again. Boot prefers `notes-rust`, then the first runnable app in slot order. The saved note belongs to the device.
+On a fresh device, open Notes and save some text. In **Notes / WebAssembly**, switch from Rust to Go. The text and pixels stay the same. Edit the note in Go, restart the firmware and open Notes again. Boot prefers `notes-rust`, then the first runnable Notes app in slot order. The saved note belongs to the device.
 
-Both images embed [two trusted modules](apps/) and a pinned [wasm3 interpreter](https://github.com/wasm3/wasm3/tree/28ecb9af6d2040e474a70f7cb7f43666740141fb) ([MIT](../LICENSES/wasm3-MIT.txt)). The [firmware adapter](main/notes_vm.c) validates each module, limits linear memory to one 64 KiB page and meters execution. The only imports are `tasc.note_read` and `tasc.note_write`. On every activation the app must reject invalid UTF-8, a control character and an oversized length before storage becomes available. A replacement must also load the current note exactly before the previous instance is released.
+Both images embed [two trusted modules](apps/) and a pinned [wasm3 interpreter](https://github.com/wasm3/wasm3/tree/28ecb9af6d2040e474a70f7cb7f43666740141fb) ([MIT](../LICENSES/wasm3-MIT.txt)). The [firmware adapter](main/notes_vm.c) validates each module, limits linear memory to one 64 KiB page and meters execution. Notes imports `tasc.note_read` and `tasc.note_write`. Both version 1 interfaces may also query `tasc.feature`. On every activation the app must reject invalid UTF-8, a control character and an oversized length before storage becomes available. A replacement must also load the current note exactly before the previous instance is released.
 
 The Core validates commands and skips unchanged edits. For a change the firmware calls the guest's `save`. Its write import must match the pending bytes exactly once. Only a successful return permits an NVS commit. The guest then reads back the stored bytes through `load` and the Core checks the result. A guest failure cannot trigger a native write fallback.
 
@@ -38,6 +38,12 @@ From Workspace run `pnpm app:examples` and `pnpm firmware:screen`. Open [App Man
 3. Restart or switch Core, then use **Launch** to reopen the app. **Remove** uninstalls it and frees its slot. Removing the active app selects another runnable app if available. Removing the last app leaves the manager available. Reinstalling restores access to the saved note. To reinstall a removed factory app, generate its original file with `pnpm app:bundle` and install it as a local package.
 
 `pnpm firmware:manager` exercises both images on disposable flash. Use `--core rust` or `--core tinygo` to select one. The suite also runs under `pnpm firmware:test`. It compares the firmware partition and ELF before and after the lifecycle, tests interrupted or incompatible updates, fills all eight slots and checks changes across Core switches.
+
+### Timer
+
+In App Manager select **Timer · Rust v1**, inspect its requirements and confirm **Install**. Close the dialog. Tap the preset arrows or use Up and Down. Start and pause with Open. Enable auto-save, change the preset, run for a few seconds and pause. Select **Timer · Go v2** and confirm **Update**. The saved progress survives, and the new release starts read-only. Switch Core and reopen Timer from Home. Removing the app deletes its private state.
+
+The [event guest](../experiments/timer-wasm/) owns the countdown and gets elapsed seconds while the app is open. The C adapter supplies time and a native one-bit renderer. Leaving Timer pauses it. Auto-save commits on transitions and completion. A sudden loss of power can lose elapsed time since the last checkpoint. The two factory apps are still Notes. Timer needs installation on fresh flash.
 
 ### Packages and access
 
@@ -70,7 +76,7 @@ The UART0 console prints the first eight hexadecimal characters of the applicati
 
 ## Device capabilities
 
-The [T-Deck Pro driver profile](drivers/) supplies the model, panel and supported features. Only the virtual display, keyboard, touch and working storage are enabled in QEMU. The [App Manager](#app-manager) shows required and optional features before installation. Both cores reject incompatible apps before activation and check the same requirements on subsequent launches.
+The [T-Deck Pro driver profile](drivers/) supplies the model, panel and supported features. QEMU exposes virtual keyboard, touch, a one-bit e-paper target, a timer and working storage. Use `feature epaper`, `feature monochrome`, `feature color` and `feature partial-refresh` to check the active adapter. The [App Manager](#app-manager) shows required and optional features before installation. Both cores reject incompatible apps before activation and check the same requirements on subsequent launches.
 
 ## System display
 
@@ -132,4 +138,4 @@ Run `down`, `open`, `frame`, then `back` to inspect About and return to the same
 
 - [main.c](main/main.c) supplies UART0, the ESP-IDF app descriptor, heap, NVS and software reset. The [adapter](main/shell.c) frames UART input and performs the selected Core's requested operations. A changed note requires a successful commit and matching readback before the Core reports success. A failed verification blocks further writes until reboot.
 - [screen.c](main/screen.c) supplies firmware data to the shared [renderer](main/ui.c) and serializes the framebuffer. The [wordmark](main/wordmark.h) is a reserved Tasc brand asset. Regenerate it with `sh test/wordmark.sh` using ImageMagick and the sibling [Workspace artwork](https://github.com/tasc-run/workspace/blob/main/design-system/wordmark.svg), then inspect the diff. No image tools are needed to build.
-- Only trusted local packages implementing the experimental Notes ABI are supported. There is no publisher authentication, WASI, isolation guarantee for untrusted code, physical display driver or remote updater. The browser simulator is a separate prototype.
+- Only trusted local packages implementing the experimental Notes or countdown event interface are supported. There is no publisher authentication, WASI, isolation guarantee for untrusted code, physical display driver or remote updater. The browser simulator is a separate prototype.
