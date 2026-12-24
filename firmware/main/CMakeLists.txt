@@ -1,11 +1,18 @@
 idf_component_register(SRCS "main.c" "shell.c" "screen.c" "ui.c" "panel.c" "notes_vm.c" "package.c"
-                            "app_manager.c" "app_store.c" "capabilities.c"
+                            "app_manager.c" "app_store.c" "capabilities.c" "app_db.c" "sqlite_build.c"
                        INCLUDE_DIRS "."
                        PRIV_REQUIRES esp_driver_uart esp_timer nvs_flash esp_app_format esp_system mbedtls esp_partition)
 
-if(CONFIG_ESP_MAIN_TASK_STACK_SIZE LESS 32768)
+if(CONFIG_ESP_MAIN_TASK_STACK_SIZE LESS 24576)
     message(FATAL_ERROR "WebAssembly needs the new stack defaults. Regenerate this build directory's sdkconfig.")
 endif()
+
+if(NOT EXISTS "$ENV{SQLITE_ROOT}/sqlite3.c")
+    message(FATAL_ERROR "Build the firmware Docker image to obtain the pinned SQLite amalgamation.")
+endif()
+target_include_directories(${COMPONENT_LIB} PRIVATE "$ENV{SQLITE_ROOT}")
+# Apply third-party warning policy to the amalgamation alone.
+set_source_files_properties(sqlite_build.c PROPERTIES COMPILE_OPTIONS "-w")
 
 set(vm "$ENV{WASM3_ROOT}/source")
 if(NOT EXISTS "${vm}/wasm3.h")

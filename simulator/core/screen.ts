@@ -334,7 +334,7 @@ function render(focus = false) {
   status.textContent = state.page === 'Sleep' ? 'Asleep. Press a key or tap the display to wake.' :
     state.page === 'Power' ? 'Auto saver starts at 10% or less when unplugged. Saver suspends sensor access.' :
     state.page === 'Device' ? 'Use Prev and Next to inspect all five groups. Virtual inputs and services are listed in Hardware lab.' :
-    state.page === 'Timer' && widget ? widget.app.title + ' · ' + (widgetLanguage === 'go' ? 'Go v2' : 'Rust v1') +
+    state.page === 'Timer' && widget ? widget.app.title + ' · ' + (widgetLanguage === 'go' ? 'Go v4' : 'Rust v3') +
       (widget.app.persistent ? '. Last 10 operations saved in this browser.' : '. Session only. Reload to reconnect storage.') :
     state.page === 'Timer' ? 'Timer · ' + (release === 'go' ? 'Go v2' : 'Rust v1') +
     '. Auto-save stores private progress. Leaving Timer pauses it.' :

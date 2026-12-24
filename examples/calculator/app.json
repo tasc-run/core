@@ -1,7 +1,7 @@
 {
   "format": "tasc.app.v1",
   "id": "calculator",
-  "revision": 1,
+  "revision": 3,
   "abi": "tasc.events.v1",
   "permissions": ["data.read", "data.write"],
   "requires": ["display", "storage"],

@@ -3,7 +3,7 @@
 #include "event_vm.h"
 
 enum { APP_COUNT = 8, BANK_SIZE = 0x11000, APP_BYTES = PACKAGE_V1_HEADER + 65536 + PACKAGE_DIGEST };
-enum { RECORD_PRIVATE = 3 };
+enum { RECORD_PRIVATE = 3, RECORD_SQLITE = 4 };
 
 // One atomic NVS record selects one of two banks per slot. Bank 0 is an
 // explicit uninstall. Missing records alone can select a factory package.
@@ -15,9 +15,11 @@ typedef struct {
     // Format 2 adds an app-owned word, format 3 adds a private checkpoint.
     uint32_t state;
     uint8_t data[EVENT_DATA_BYTES];
+    // For format 4 the data window is RAM only. NVS stores the reference instead.
+    DbRef database;
 } AppRecord;
 _Static_assert(offsetof(AppRecord, state) == 72 && offsetof(AppRecord, data) == 76 &&
-               sizeof(AppRecord) == 588, "app record layout");
+               offsetof(AppRecord, database) == 588 && DB_VIEW == (int)EVENT_DATA_BYTES, "app record layout");
 
 typedef struct {
     bool (*read)(size_t offset, uint8_t *bytes, size_t size);
@@ -25,6 +27,7 @@ typedef struct {
     bool (*put)(unsigned slot, const AppRecord *record);
     bool (*erase)(size_t offset, size_t size);
     bool (*write)(size_t offset, const uint8_t *bytes, size_t size);
+    bool (*stage)(unsigned slot, DbRef *ref, const uint8_t *rows);
 } AppStore;
 
 const AppStore *app_store_init(void);

@@ -62,7 +62,7 @@ The [native widget API](../firmware/main/ui.md) and the [Astro components](https
 
 Try [Calculator](https://ui.tasc.run/) in the component catalog, then [open the same app in System Core](https://sim.tasc.run/core/?app=calculator). Compare the Rust and Go guests independently of the selected Core. Enter `6*7=` and check for `42`. The [example](../examples/calculator/) shares one [restricted TSX layout](../examples/calculator/ui.tsx) across both releases.
 
-Calculator uses the TUI1 grid. Notes uses its document interface and Timer uses the countdown view. Calculator keeps its last ten operations in a private 512-byte record. System Core saves history locally when browser storage is available. The [firmware monitor](../firmware/#calculator) requires **Enable saving** after each install or update. Try recalling a saved result after restarting. The separate 32-byte clipboard buffer is volatile.
+Calculator uses the TUI1 grid. Notes uses its document interface and Timer uses the countdown view. Calculator uses the [SQLite bindings](../sdk/#private-sqlite-table) to keep ten operations in a [private firmware database](sqlite.md). System Core saves history locally when browser storage is available. The [firmware monitor](../firmware/#calculator) requires **Enable saving** after each install or update. Try recalling a saved result after restarting. The separate 32-byte clipboard buffer is volatile.
 
 From the Core root, follow the [SDK prerequisites](../sdk/) and run these commands. Use `--language go` for TinyGo.
 

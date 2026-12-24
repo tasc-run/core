@@ -37,12 +37,13 @@ export async function buildImage(core = selectCore(), screen = false) {
   return { core, build, image };
 }
 
-// ESP-IDF 6.1.1 partition-table.bin hashes for partitions_singleapp.csv and
-// firmware/partitions.csv. Any other layout needs its own migration review.
+// ESP-IDF 6.1.1 factory, app-only and current partition-table.bin hashes.
+// Any other layout needs its own migration review.
 const legacyTable = '7f00b6c042a89b15b0cac534f82ed988caf29278ff5700b0c511eb1b5bb7c820';
 const appsTable = '266367bfa0a0a47629d273d2bc91f541a22dd463f73b9466d744bd8831efbca9';
+const appdbTable = '8ef5f94d38668854e5baf6424c5409bd8244975ebff5a7da128322f1c315c222';
 const nvsStart = 0x9000, nvsEnd = 0xf000;
-const appsStart = 0x110000, appsEnd = 0x220000;
+const appsStart = 0x110000, appsEnd = 0x220000, databasesEnd = 0x260000;
 
 function partitionTable(image) {
   if (image.length !== 0x400000) throw new Error('Incompatible flash size. Expected 4 MiB.');
@@ -50,19 +51,22 @@ function partitionTable(image) {
 }
 
 export function prepareFlash({ image }, path) {
-  if (partitionTable(image) !== appsTable) throw new Error('Incompatible flash layout in firmware build.');
+  if (partitionTable(image) !== appdbTable) throw new Error('Incompatible flash layout in firmware build.');
   const next = Buffer.from(image);
   if (existsSync(path)) {
     const previous = readFileSync(path);
     const table = partitionTable(previous);
-    if (table === appsTable) {
-      previous.copy(next, appsStart, appsStart, appsEnd);
-    } else if (table === legacyTable && previous.subarray(appsStart).every(byte => byte === 0xff)) {
-      // Only the old factory layout with an unused tail can be upgraded.
-      // Fail before replacing the device if the recovery copy cannot be made.
-      writeFileSync(path + '.pre-apps', previous, { flag: 'wx', mode: 0o600, flush: true });
+    if (table === appdbTable) {
+      previous.copy(next, appsStart, appsStart, databasesEnd);
     } else {
-      throw new Error('Incompatible flash layout. Back up the device before migration.');
+      // Upgrades can claim only erased space. The old device must stay intact
+      // if the recovery copy cannot be made or its name is already in use.
+      const legacy = table === legacyTable;
+      const tail = legacy ? appsStart : appsEnd;
+      if ((!legacy && table !== appsTable) || !previous.subarray(tail).every(byte => byte === 0xff))
+        throw new Error('Incompatible flash layout. Back up the device before migration.');
+      writeFileSync(path + (legacy ? '.pre-apps' : '.pre-appdb'), previous, { flag: 'wx', mode: 0o600, flush: true });
+      if (!legacy) previous.copy(next, appsStart, appsStart, appsEnd);
     }
     previous.copy(next, nvsStart, nvsStart, nvsEnd);
     if (previous.equals(next)) return;

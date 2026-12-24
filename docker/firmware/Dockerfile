@@ -39,5 +39,10 @@ RUN curl -fsSL --retry 3 https://codeload.github.com/wasm3/wasm3/tar.gz/28ecb9af
     && mkdir /opt/wasm3 && tar xzf /tmp/wasm3.tar.gz --strip-components=1 -C /opt/wasm3 --wildcards '*/source/*' '*/LICENSE' \
     && rm /tmp/wasm3.tar.gz
 ENV WASM3_ROOT=/opt/wasm3
+# SQLite public-domain amalgamation. Keep source and headers out of app packages.
+RUN curl -fsSL --retry 3 https://sqlite.org/2026/sqlite-amalgamation-3550000.zip -o /tmp/sqlite.zip \
+    && echo 'c3408626159420e3096ff78825648787eb92e3e1250ecbae1ea096cfeb1fd782  /tmp/sqlite.zip' | sha256sum -c - \
+    && unzip -jq /tmp/sqlite.zip '*/sqlite3.c' '*/sqlite3.h' -d /opt/sqlite && rm /tmp/sqlite.zip
+ENV SQLITE_ROOT=/opt/sqlite
 ENTRYPOINT ["/bin/bash", "/opt/esp/entrypoint.sh"]
 CMD ["idf.py", "build"]

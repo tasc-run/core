@@ -4,8 +4,8 @@ import { layoutFor } from '../caret.ts';
 
 // Only reviewed, content-pinned releases run on the browser's main thread.
 export const calculatorReleases = {
-  rust: { url: '../calculator.tasc', pin: 'defe243f009446ebeaccee7494e4c439ec50da277f1b333bb53749d22417718c' },
-  go: { url: '../calculator-go.tasc', pin: '41a766ba4fadb8e21594e7c5e54e9a0636b22d3d5efaa3fc58ead8c6134a3c46' },
+  rust: { url: '../calculator.tasc', pin: 'dcad6dc02a5461f8618679aa327086091f359edc01695ffc522f518e796b60b8' },
+  go: { url: '../calculator-go.tasc', pin: '026d5cbfe7bfa79b828b854698da1a258996e2ff57c382d2be50146ec851203b' },
 } as const;
 type Guest = {
   memory: WebAssembly.Memory;

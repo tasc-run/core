@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #pragma once
 #include "notes_vm.h"
+#include "app_db.h"
 #include "widget_page.h"
 
 enum {
@@ -19,4 +20,5 @@ typedef struct {
 Vm *event_vm_new(const Package *package, uint32_t saved, const uint8_t *data, EventFrame *out);
 const uint8_t *event_vm_data(const Vm *vm);
 uint8_t *event_vm_clipboard(Vm *vm);
+const DbSchema *event_vm_schema(const Vm *vm);
 bool event_vm_step(Vm *vm, uint32_t event, uint32_t value, uint32_t state, EventFrame *out);

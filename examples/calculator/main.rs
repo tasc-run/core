@@ -259,40 +259,37 @@ impl Calculator {
 
 // Ten newest-first records. Each holds an operator and three signed
 // little-endian millionths. A zero operator marks unused space.
-const RECORD: usize = 25;
-const COUNT: usize = 10;
 struct History([u8; 512]);
 
 impl History {
     fn push(&mut self, op: u8, left: i64, right: i64, result: i64) {
-        self.0.copy_within(0..RECORD * (COUNT - 1), RECORD);
-        self.0[0] = op;
-        self.0[1..9].copy_from_slice(&left.to_le_bytes());
-        self.0[9..17].copy_from_slice(&right.to_le_bytes());
-        self.0[17..25].copy_from_slice(&result.to_le_bytes());
+        ui::SqliteRow {
+            col_operator: op,
+            col_lhs: left,
+            col_rhs: right,
+            col_result: result,
+        }
+        .prepend(&mut self.0);
     }
 
     fn get(&self, index: usize) -> Option<Calculator> {
-        if !(1..=COUNT).contains(&index) {
+        let row = ui::SqliteRow::read(&self.0, index.checked_sub(1)?)?;
+        let op = row.col_operator;
+        if !matches!(op, b'+' | b'-' | b'*' | b'/' | b'%')
+            || [row.col_lhs, row.col_rhs, row.col_result]
+                .iter()
+                .any(|v| !(-LIMIT..=LIMIT).contains(v))
+        {
             return None;
         }
-        let row = &self.0[(index - 1) * RECORD..index * RECORD];
-        let op = row[0];
-        if !matches!(op, b'+' | b'-' | b'*' | b'/' | b'%') {
-            return None;
-        }
-        let number = |bytes: &[u8]| {
-            let n = i64::from_le_bytes(bytes.try_into().ok()?);
-            (-LIMIT..=LIMIT).contains(&n).then_some(n)
-        };
         let mut view = Calculator::new();
-        view.display(number(&row[1..9])?);
+        view.display(row.col_lhs);
         let mut left = view.len();
         view.caption[..left].copy_from_slice(&view.value[..left]);
         if op == b'%' {
             view.caption[left] = op;
         } else {
-            view.display(number(&row[9..17])?);
+            view.display(row.col_rhs);
             let mut right = view.len();
             // The one-line caption is 20 columns. Signal shortened operands
             // explicitly and always render the full result in the main field.
@@ -310,7 +307,7 @@ impl History {
             view.caption[left..left + 3].copy_from_slice(&[b' ', op, b' ']);
             view.caption[left + 3..left + 3 + right].copy_from_slice(&view.value[..right]);
         }
-        view.display(number(&row[17..25])?);
+        view.display(row.col_result);
         Some(view)
     }
 }

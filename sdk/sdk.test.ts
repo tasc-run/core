@@ -100,5 +100,5 @@ test('monitor installation inspects the exact bytes before install or update and
   await assert.rejects(install(calculator, 4188), /newer compatible revision/);
   await install(upgrade, 4188);
   assert.deepEqual(calls, ['frame', 'inspect', 'install', 'frame', 'frame', 'inspect', 'update']);
-  assert.equal(installed, 2);
+  assert.equal(installed, parsePackage(upgrade).manifest.revision);
 });

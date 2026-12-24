@@ -18,6 +18,8 @@ struct Vm {
     IM3Module module;
     IM3Function load, save, event, view, layout;
     uint8_t *data, *clipboard;
+    // Freeze the schema before the first event. A guest may change its own memory.
+    DbSchema *schema;
     uint32_t offset;
     unsigned reads, writes, checks;
     // Accessible only during the matching, synchronous guest call.
@@ -216,6 +218,15 @@ static bool link_app(Vm *vm)
         }
         if (!widget_buffer(vm, "tasc_data", EVENT_DATA_BYTES, &vm->data) ||
             !widget_buffer(vm, "tasc_clipboard", EVENT_CLIP_BYTES, &vm->clipboard)) return false;
+        uint8_t *descriptor = NULL;
+        if (!widget_buffer(vm, "tasc_sqlite", sizeof(DbSchema), &descriptor)) return false;
+        if (descriptor) {
+            if (!vm->data) return false;
+            vm->schema = malloc(sizeof *vm->schema);
+            if (!vm->schema) return false;
+            memcpy(vm->schema, descriptor, sizeof *vm->schema);
+            if (!db_valid(vm->schema)) return false;
+        }
         return !vm->data || !vm->clipboard || vm->data + EVENT_DATA_BYTES <= vm->clipboard ||
                vm->clipboard + EVENT_CLIP_BYTES <= vm->data;
     }
@@ -254,6 +265,7 @@ void vm_free(Vm *vm)
     if (!vm) return;
     if (vm->runtime) m3_FreeRuntime(vm->runtime);
     if (vm->env) m3_FreeEnvironment(vm->env);
+    free(vm->schema);
     free(vm);
 }
 
@@ -366,6 +378,7 @@ bool event_vm_step(Vm *vm, uint32_t event, uint32_t value, uint32_t state, Event
     return true;
 }
 
+const DbSchema *event_vm_schema(const Vm *vm) { return vm->schema; }
 const uint8_t *event_vm_data(const Vm *vm) { return vm->data; }
 uint8_t *event_vm_clipboard(Vm *vm) { return vm->clipboard; }
 

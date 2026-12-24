@@ -14,6 +14,12 @@
 #include "nvs_flash.h"
 #include "psa/crypto.h"
 
+static uint32_t report_heap(void)
+{
+    db_report();
+    return esp_get_free_heap_size();
+}
+
 static uint32_t millis(void) { return (uint32_t)(esp_timer_get_time() / 1000); }
 static bool load_note(char *text);
 static bool save_note(const char *text);
@@ -168,7 +174,7 @@ void app_main(void)
     const Platform platform = {
         .target = CONFIG_IDF_TARGET,
         .version = app->version,
-        .free_heap = esp_get_free_heap_size,
+        .free_heap = report_heap,
         .init_storage = init_storage,
         .line = console_line,
         .load_note = notes_load,

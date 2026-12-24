@@ -24,8 +24,8 @@ function release(filename, revision) {
   return { ...pkg, bytes };
 }
 
-const rust = release('calculator.tasc', 1);
-const go = release('calculator-go.tasc', 2);
+const rust = release('calculator.tasc', 3);
+const go = release('calculator-go.tasc', 4);
 
 // Use a higher revision with a valid package digest. The guest descriptor
 // itself must fail the firmware preflight before replacing the running VM.
@@ -179,7 +179,7 @@ async function verify(core, path) {
       assert.equal(check(await device.snapshot('paste')).value, '15');
     }
     const rebooted = await device.snapshot('reboot');
-    assert.equal(rebooted.apps.find(app => app.id === id)?.revision, 2);
+    assert.equal(rebooted.apps.find(app => app.id === id)?.revision, 4);
     const launched = await device.manage('launch', id);
     const restored = reference(go, history);
     restored.grant();

@@ -1,6 +1,6 @@
 # App packages
 
-The two bundled apps use the shared Notes interface. [Timer](../../experiments/timer-wasm/) uses `tasc.events.v1` and ships as installable [Rust v1](timer.tasc) and [Go v2](timer-go.tasc) packages with one ID. Inspect them with `node firmware/apps/pack.mjs inspect firmware/apps/timer.tasc` from Core. They require a timer, display and storage and request `data.read` and `data.write`. They have one private 32-bit state value per installed app. Installation or update starts read-only. Removing the app erases that value. The event prototype currently renders a countdown.
+The two bundled apps use the shared Notes interface. [Timer](../../experiments/timer-wasm/) uses `tasc.events.v1` and ships as installable [Rust v1](timer.tasc) and [Go v2](timer-go.tasc) packages with one ID. Inspect them with `node firmware/apps/pack.mjs inspect firmware/apps/timer.tasc` from Core. They require a timer, display and storage and request `data.read` and `data.write`. They have one private 32-bit state value per installed app. Installation or update starts read-only. Removing the app erases that value. The event interface also supports [Calculator](../../examples/calculator/), which declares a typed [SQLite history table](../../docs/sqlite.md) and a native grid.
 
 ## Notes
 

@@ -47,11 +47,11 @@ The [event guest](../experiments/timer-wasm/) owns the countdown and gets elapse
 
 ### Calculator
 
-Use the compatible generic runtime on both cores. In App Manager, inspect **Calculator · Rust v1** and confirm **Install**. Tap the grid, or move focus with the arrows and press Open. Try `6*7=` → `42`. Return Home and reopen Calculator from the fifth row. This row follows the active event app. Use App Manager to launch another installed app, such as Timer.
+Use the compatible generic runtime on both cores. In App Manager, inspect **Calculator · Rust v3** and confirm **Install**. Tap the grid, or move focus with the arrows and press Open. Try `6*7=` → `42`. Return Home and reopen Calculator from the fifth row. This row follows the active event app. Use App Manager to launch another installed app, such as Timer.
 
-Choose **Enable saving** and confirm. Calculator requests `data.read` and `data.write`, but each installation and update starts read-only. Complete another calculation and check **Older**. Up to ten completed operations fit in a private 512-byte record. The current operand and the separate 32-byte RAM clipboard do not persist.
+Choose **Enable saving** and confirm. Calculator requests `data.read` and `data.write`, but each installation and update starts read-only. Complete another calculation and check **Older**. Core stores the ten latest operations in a [private SQLite database](../docs/sqlite.md). Run `pnpm firmware:sqlite` from Workspace to test both frozen builds and print memory usage. The current operand and the separate 32-byte RAM clipboard do not persist.
 
-Select **Calculator · Go v2** and confirm **Update**. Reboot, launch Calculator from App Manager and check **Older** for the saved result. The display starts at zero. Select **Enable saving** again to persist new operations or clear the saved history. Without this grant, changes stay in memory. Removal discards the private record. The Rust and Go releases share the same app ID and record format.
+Select **Calculator · Go v4** and confirm **Update**. Reboot, launch Calculator from App Manager and check **Older** for the saved result. The display starts at zero. Select **Enable saving** again to persist new operations or clear the saved history. Without this grant, changes stay in memory. Removal deletes the private database. The Rust and Go releases share the same app ID and schema.
 
 The [SDK](../sdk/) can also install these [packages](../examples/calculator/) into a running local monitor. Use a fresh test flash and run these commands from Core.
 
@@ -87,7 +87,7 @@ idf.py -B build/rust -DTASC_CORE=rust build
 idf.py -B build/rust qemu --qemu-extra-args='-nic none' monitor
 ```
 
-Use `build/tinygo` and `-DTASC_CORE=tinygo` for TinyGo. Each build directory has its own generated configuration, `tasc.elf`, `tasc.bin`, bootloader and partition table. The GUI builds under `build/screen/<core>/`. Old generated configurations using the previous 6 KiB main stack are backed up as `sdkconfig.pre-wasm` and updated to 32 KiB. For custom builds set `CONFIG_ESP_MAIN_TASK_STACK_SIZE` to at least 32768. Exit IDF Monitor with Ctrl+].
+Use `build/tinygo` and `-DTASC_CORE=tinygo` for TinyGo. Each build directory has its own generated configuration, `tasc.elf`, `tasc.bin`, bootloader and partition table. The GUI builds under `build/screen/<core>/`. Generated configurations with the previous 6 or 32 KiB main stack are backed up as `sdkconfig.pre-sqlite` and updated to 24 KiB. Use `CONFIG_ESP_MAIN_TASK_STACK_SIZE=24576` for the tested balance between stack space and heap during a maximum-size app update. Exit IDF Monitor with Ctrl+].
 
 The UART0 console prints the first eight hexadecimal characters of the application ELF digest, `tasc.`, the firmware version, the target, free heap in bytes and the NVS initialization result. Successful initialization leads to Home and `System ready.`. If NVS initialization fails the shell remains available with `System degraded.` and the error code. It does not erase the partition to recover.
 
@@ -115,7 +115,7 @@ Open [the monitor](http://127.0.0.1:4178), choose **Open Notes**, type a note an
 
 The firmware stores a single note in namespace `notes`, key `text`, on the NVS data partition. It accepts up to 512 UTF-8 bytes including LF line breaks. The [Tasc UI renderer](main/ui.c) draws mixed case, accents, word wrapping, a caret, selections, state and controls. The view follows the caret. The [Tasc Terminal size table](fonts/) describes its four layouts. Changing the size or moving the caret only previews a draft. Save writes to flash. Clear removes the key logically. Flash is unencrypted and deletion does not securely wipe previous bytes.
 
-ESP-IDF regenerates the default QEMU flash image on launch. The [Node launcher](../tools/emulator/flash.mjs) supplies a private writable image with `--flash-file`. Workspace keeps `.qemu/screen.bin` and `.qemu/terminal.bin` separate from build products, the browser simulator and automated tests. The launcher preserves NVS and the [apps partition](partitions.csv) across compatible changes. It upgrades only the known previous layout with an erased tail, saving a private `.pre-apps` backup before replacement. Unexpected layouts, occupied spare space and an existing backup during migration block the change. Stop the corresponding process before backing up these files. Never commit or distribute them.
+ESP-IDF regenerates the default QEMU flash image on launch. The [Node launcher](../tools/emulator/flash.mjs) supplies a private writable image with `--flash-file`. Workspace keeps `.qemu/screen.bin` and `.qemu/terminal.bin` separate from build products, the browser simulator and automated tests. The launcher preserves NVS and the [apps partition](partitions.csv) across compatible changes. It preserves `appdb` on subsequent boots. Before allocating the database partition, it checks that the tail is erased and saves a private `.pre-appdb` backup (or `.pre-apps` on the original single-app layout). Unexpected layouts, occupied spare space and an existing backup during migration block the change. Stop the corresponding process before backing up these files. Never commit or distribute them.
 
 The [manager](main/app_manager.c) uses eight slots, including the two factory defaults. Each has two 68 KiB banks. A transfer writes only the inactive bank. The firmware rereads it, verifies the complete package, validates a candidate VM and restores the current note before committing and reading back one NVS record. A restart before commit keeps the prior selection. An unreadable installed package retains its slot for explicit removal. Removing an app writes a tombstone so factory defaults stay removed across boots. Removal is logical and does not securely erase old bytes.
 
@@ -147,7 +147,7 @@ Send lowercase commands followed by CR, LF or CRLF. Input is not echoed. Backspa
 | `feature gnss` | Query one feature by name. Expect `enabled`, `unavailable` or `unsupported` |
 | `prefs` | Report the active size, theme and storage result, for example `DISPLAY 15 system OK` |
 | `home`, `back` | Return to Home, preserving focus |
-| `status` | Refresh the heap reading and show the startup storage result |
+| `status` | Refresh heap and stack statistics, show SQLite counters and report startup storage status |
 | `app` | Report the active app, access and guest counters, then list installed IDs, revisions, requests and origins |
 | `pm launch ID`, `pm remove ID` | Start or uninstall an installed package |
 | `pm install ID SIZE DIGEST`, `pm update ID SIZE DIGEST` | Begin a transfer with total bytes and the 64 lowercase hex characters of the approved package digest |

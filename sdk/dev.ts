@@ -55,7 +55,7 @@ export async function dev(folder: string, language: Language | undefined, port: 
   });
   let timer: NodeJS.Timeout | undefined;
   const watcher = watch(folder, (_, file) => {
-    if (file && !['main.rs', 'main.go', 'ui.tsx', 'app.json'].includes(file)) return;
+    if (file && !['main.rs', 'main.go', 'ui.tsx', 'app.json', 'sqlite.json'].includes(file)) return;
     clearTimeout(timer);
     timer = setTimeout(rebuild, 120);
   });

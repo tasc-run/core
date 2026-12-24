@@ -58,7 +58,7 @@ Calculator uses TUI1. Notes has a separate document ABI and Timer uses the origi
 </Stack>
 ```
 
-See the [Rust](starter/main.rs) and [Go](starter/main.go) handlers. From Core run `node --test sdk/sdk.test.ts examples/calculator/calculator.test.ts` to check parsing, project creation, installation safeguards and the two packaged examples without guest compilers.
+See the [Rust](starter/main.rs) and [Go](starter/main.go) handlers. From Core run `node --test sdk/*.test.ts examples/calculator/calculator.test.ts` to check parsing, project creation, installation safeguards and the two packaged examples without guest compilers.
 
 ## Private data and clipboard
 
@@ -72,3 +72,45 @@ TUI1 guests can export either or both functions below. Each returns a stable byt
 Events 8–13 pass zero as the second argument to `tasc_event`. The app defines its private format. Keep it compatible across updates. [Calculator](../examples/calculator/#history-and-clipboard) stores the ten latest operations and resets the current calculation on launch. Clipboard transfers require an explicit action. The device clipboard lives in RAM and is excluded from saved records.
 
 Request `data.read` and `data.write` to support persistence. In the QEMU monitor choose **Enable saving** after each install or update. The saved record survives a compatible update and reboot. Changes made while saving is disabled remain in memory unless saving is subsequently enabled. Removal discards the record. The [browser simulator](https://sim.tasc.run/core/?app=calculator) automatically saves the reviewed Calculator releases to local browser storage when available. It does not share data with QEMU or the SDK development server.
+
+## Private SQLite table
+
+For a persistent collection, add [`sqlite.json`](../examples/calculator/sqlite.json) beside `ui.tsx` and export `tasc_data()` as described above. Keep `data.read` in the manifest and request `data.write` to save. The SDK generates typed row helpers and a `tasc_sqlite()` export pointing to the [164-byte SQL1 descriptor](../firmware/main/app_db.h). Applications without the schema file keep their existing storage behavior.
+
+```json
+{
+  "table": "measurements",
+  "rows": 16,
+  "columns": [
+    { "name": "present", "type": "u8" },
+    { "name": "value", "type": "i32" },
+    { "name": "time", "type": "i64" }
+  ]
+}
+```
+
+Core selects the database for the installed app and manages transactions, bound integer values and persistence. App code has no database filename, handle or arbitrary SQL interface. This first version supports one table of 1–64 rows and 1–8 columns. The implicit primary key `position` starts at zero. Names must match `[a-z][a-z0-9_]{0,14}` and cannot begin with `sqlite_`. Column names must be distinct and cannot be `position`.
+
+The app sees a packed, little-endian 512-byte window. Types `u8`, `i32` and `i64` use 1, 4 and 8 bytes respectively. Multiply their combined width by the number of rows to check the window limit. Leave unused bytes zero. An all-zero row represents an empty position, so include a presence flag when zero is a valid record.
+
+For the schema above, use these helpers inside the guest event handler, with `data` referencing the same 512-byte array returned by `tasc_data()`.
+
+```rust
+// data: &mut [u8; 512]
+let row = ui::SqliteRow { col_present: 1, col_value: -12, col_time: 123 };
+row.prepend(data);
+let newest = ui::SqliteRow::read(data, 0);
+```
+
+```go
+// data is a *[512]byte.
+row := SQLiteRow{Col_present: 1, Col_value: -12, Col_time: 123}
+row.Prepend(data)
+newest, found := ReadSQLiteRow(data, 0)
+```
+
+Prepending shifts older records one position and drops the oldest when full. For random access use `row.write(data, position)` in Rust or `row.Write(data, position)` in Go. Both return false for an out-of-range position. Reads return `None` in Rust or a false second result in Go for empty or out-of-range rows. To clear a position, write `ui::SqliteRow::default()` or `SQLiteRow{}`.
+
+Use firmware with SQL1 support. Earlier runtimes can ignore the extra export. **Enable saving** creates the private database and imports any compatible existing bytes. Updating an app with saved SQLite data requires the same schema and resets the write grant. Keep the table, row count, column names, order and types stable. Use a separate app ID when testing a different layout. Uninstalling removes access to the saved database.
+
+The preview watches `sqlite.json` and rebuilds on save. It uses an ephemeral in-memory window. To verify SQLite persistence and recovery, use [Calculator in local QEMU](../examples/calculator/#history-and-clipboard).

@@ -73,13 +73,18 @@ function checkModule(wasm: Buffer<ArrayBuffer>, version: number, abi: number) {
   const required = new Set(abi === 2 ? ['memory', 'tasc_event', 'tasc_view'] : ['memory', 'buffer', 'load', 'save']);
   // TinyGo also emits floating-point helpers. Firmware never calls these exports.
   const optional = new Set(['_initialize', 'fminimum', 'fminimumf', 'fmaximum', 'fmaximumf']);
-  if (abi === 2) for (const name of ['tasc_ui', 'tasc_data', 'tasc_clipboard']) optional.add(name);
-  for (const { name, kind } of WebAssembly.Module.exports(module)) {
+  if (abi === 2) for (const name of ['tasc_ui', 'tasc_data', 'tasc_clipboard', 'tasc_sqlite']) optional.add(name);
+  const exports = WebAssembly.Module.exports(module);
+  if (exports.some(item => item.name === 'tasc_sqlite')) {
+    required.add('tasc_data');
+    required.add('tasc_ui');
+  }
+  for (const { name, kind } of exports) {
     if (kind !== (name === 'memory' ? 'memory' : 'function') || (!required.delete(name) && !optional.has(name))) {
       throw new Error('Unexpected WebAssembly export');
     }
   }
-  if (required.size) throw new Error('Missing WebAssembly export');
+  if (required.size) throw new Error('Missing WebAssembly export: ' + [...required].join(', '));
 }
 
 function digest(bytes: Uint8Array) {

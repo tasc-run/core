@@ -3,18 +3,21 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { parsePackage } from '../../firmware/apps/package.ts';
+import { compileSchema } from '../../sdk/sqlite.ts';
 import { compileUI } from '../../sdk/tsx.ts';
 
 const read = (file: string) => readFileSync(new URL(file, import.meta.url));
 const layout = compileUI(read('ui.tsx').toString());
+const schema = compileSchema(read('sqlite.json').toString());
 const manifest = JSON.parse(read('app.json').toString());
 const actions = 'CB~/789*456-123+0.%=';
 const releases = ['calculator', 'calculator-go'];
 
-// Only execute the two local examples. The package inspector never runs code.
+// Only execute the local examples and migration fixture. Inspection never runs code.
 function load(name: string, restored?: Buffer) {
   const { manifest: actual, wasm } = parsePackage(read('dist/' + name + '.tasc'));
-  assert.deepEqual(actual, { ...manifest, revision: releases.indexOf(name) + 1 });
+  const legacy = name === 'legacy/calculator-go';
+  assert.deepEqual(actual, { ...manifest, revision: legacy ? 2 : releases.indexOf(name) + 3 });
   const module = new WebAssembly.Module(wasm);
   assert.deepEqual(WebAssembly.Module.imports(module), []);
   const guest = new WebAssembly.Instance(module).exports as unknown as {
@@ -23,6 +26,7 @@ function load(name: string, restored?: Buffer) {
     tasc_event(event: number, key: number, state: number): number;
     tasc_view(state: number, field: number): number;
     tasc_ui(): number;
+    tasc_sqlite(): number;
     tasc_data(): number;
     tasc_clipboard(): number;
   };
@@ -44,6 +48,13 @@ function load(name: string, restored?: Buffer) {
   event(0);
   const position = guest.tasc_ui();
   assert.ok(memory.subarray(position, position + layout.length).equals(layout));
+  if (legacy) assert.equal(guest.tasc_sqlite, undefined);
+  else {
+    const ptr = guest.tasc_sqlite();
+    assert.deepEqual(memory.subarray(ptr, ptr + 164), schema.bytes);
+    for (const [other, size] of [[offset, 512], [position, 144], [clip, 32]])
+      assert.ok(ptr + 164 <= other || ptr >= other + size);
+  }
   function field(id: number, limit: number) {
     const start = guest.tasc_view(0, id);
     const end = memory.indexOf(0, start);
@@ -70,6 +81,24 @@ function load(name: string, restored?: Buffer) {
   }
   return { press, event, data, copy, paste };
 }
+
+test('SQL1 guests preserve the legacy 512-byte history window, including signed millionths', () => {
+  const legacy = load('legacy/calculator-go');
+  const sequence = '6*7=C1-2=C7/3=C12.5%';
+  legacy.press(sequence);
+  assert.equal(schema.stride, 25);
+  assert.equal(schema.rows, 10);
+  for (const release of releases) {
+    const app = load(release);
+    app.press(sequence);
+    assert.deepEqual(app.data, legacy.data);
+    const upgraded = load(release, legacy.data);
+    for (const expected of ['0.125', '2.333333', '-1', '42']) {
+      upgraded.event(8);
+      assert.equal(upgraded.press('').value, expected);
+    }
+  }
+});
 
 const cases = [
   ['6*7=', '42'], ['1+2*3=', '9'], ['9+-2=', '7'], ['5+7=3', '3'],

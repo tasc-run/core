@@ -271,51 +271,34 @@ func (c *calculator) press(key byte) {
 
 // Ten newest-first records. Each holds an operator and three signed
 // little-endian millionths. A zero operator marks unused space.
-const recordSize = 25
-const capacity = 10
-
 var history [512]byte
 var clipboard [32]byte
 var app, preview calculator
 var cursor int
 
 func record(op byte, left, right, value int64) {
-	copy(history[recordSize:capacity*recordSize], history[:])
-	history[0] = op
-	for i, n := range [3]int64{left, right, value} {
-		for j := 0; j < 8; j++ {
-			history[1+8*i+j] = byte(n)
-			n >>= 8
-		}
-	}
+	SQLiteRow{Col_operator: op, Col_lhs: left, Col_rhs: right, Col_result: value}.Prepend(&history)
 }
 
 func readRecord(index int) bool {
-	if index < 1 || index > capacity {
+	row, ok := ReadSQLiteRow(&history, index-1)
+	op := row.Col_operator
+	if !ok || (op != '+' && op != '-' && op != '*' && op != '/' && op != '%') {
 		return false
 	}
-	row := history[(index-1)*recordSize : index*recordSize]
-	op := row[0]
-	if op != '+' && op != '-' && op != '*' && op != '/' && op != '%' {
-		return false
-	}
-	var numbers [3]int64
-	for i := range numbers {
-		for j := 7; j >= 0; j-- {
-			numbers[i] = numbers[i]<<8 | int64(row[1+8*i+j])
-		}
-		if numbers[i] < -limit || numbers[i] > limit {
+	for _, n := range [3]int64{row.Col_lhs, row.Col_rhs, row.Col_result} {
+		if n < -limit || n > limit {
 			return false
 		}
 	}
 	preview.clear()
-	preview.display(numbers[0])
+	preview.display(row.Col_lhs)
 	left := preview.length()
 	copy(preview.caption[:], preview.value[:left])
 	if op == '%' {
 		preview.caption[left] = op
 	} else {
-		preview.display(numbers[1])
+		preview.display(row.Col_rhs)
 		right := preview.length()
 		// The caption is 20 columns. Signal shortened operands and always
 		// render the complete result in the main field.
@@ -333,7 +316,7 @@ func readRecord(index int) bool {
 		preview.caption[left], preview.caption[left+1], preview.caption[left+2] = ' ', op, ' '
 		copy(preview.caption[left+3:], preview.value[:right])
 	}
-	preview.display(numbers[2])
+	preview.display(row.Col_result)
 	return true
 }
 

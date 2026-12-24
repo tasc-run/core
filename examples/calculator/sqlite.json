@@ -1,0 +1,10 @@
+{
+  "table": "history",
+  "rows": 10,
+  "columns": [
+    { "name": "operator", "type": "u8" },
+    { "name": "lhs", "type": "i64" },
+    { "name": "rhs", "type": "i64" },
+    { "name": "result", "type": "i64" }
+  ]
+}

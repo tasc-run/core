@@ -133,6 +133,13 @@ static void activate_event(int slot, Vm *vm, uint8_t *bytes, EventFrame frame)
     guest.frame = frame;
 }
 
+static bool same_database(const AppRecord *record, const Vm *vm)
+{
+    if (record->format != RECORD_SQLITE) return true;
+    const DbSchema *schema = event_vm_schema(vm);
+    return schema && !memcmp(schema, &record->database.schema, sizeof *schema);
+}
+
 static bool launch_event(int slot)
 {
     App *app = &apps[slot];
@@ -144,7 +151,8 @@ static bool launch_event(int slot)
     if (!open_package(slot, app, &package, &owned)) return false;
     EventFrame frame;
     Vm *vm = event_vm_new(&package, app->record.state, app->record.data, &frame);
-    if (!vm) {
+    if (!vm || !same_database(&app->record, vm)) {
+        vm_free(vm);
         free(owned);
         return false;
     }
@@ -196,7 +204,7 @@ bool manager_start(const NotesStorage *drivers, const AppStore *backend, char *r
         bool found = false;
         if (!store->get(i, &app.record, &found)) return false;
         if (found) {
-            if (!app.record.format || app.record.format > RECORD_PRIVATE || app.record.bank > 2) return false;
+            if (!app.record.format || app.record.format > RECORD_SQLITE || app.record.bank > 2) return false;
             if (!app.record.bank) continue;
             if (app.record.id[32] || !identifier(app.record.id)) return false;
         } else if (i > 1) continue;
@@ -207,7 +215,8 @@ bool manager_start(const NotesStorage *drivers, const AppStore *backend, char *r
             // A read failure must never turn a committed bank into free space.
             // Keep the ID visible for explicit removal, without allowing launch.
             if (!found) continue;
-        } else if (found && ((app.record.format == RECORD_PRIVATE ? ABI_EVENTS : app.record.format) != package.abi ||
+        } else if (found && ((app.record.format >= RECORD_PRIVATE ? ABI_EVENTS : app.record.format) != package.abi ||
+                            (app.record.format == RECORD_SQLITE && !app.record.database.bank) ||
                             !package_grants(&package, app.record.grants))) {
             // A mismatched storage schema cannot authorize a different ABI.
             app.revision = app.abi = 0;
@@ -258,7 +267,19 @@ static bool checkpoint(App *app, uint32_t state, uint8_t grants)
     changed.grants = grants;
     changed.state = state;
     if (data) {
-        changed.format = RECORD_PRIVATE;
+        const DbSchema *schema = event_vm_schema(guest.vm);
+        if (schema) {
+            if (changed.format != RECORD_SQLITE || memcmp(changed.data, data, sizeof changed.data)) {
+                changed.database.schema = *schema;
+                if (!store->stage || !store->stage(guest.slot, &changed.database, data)) {
+                    // The VM has already consumed the action. Never commit that
+                    // tentative state on an unrelated key after an I/O failure.
+                    uncertain = true;
+                    return false;
+                }
+            }
+            changed.format = RECORD_SQLITE;
+        } else changed.format = RECORD_PRIVATE;
         memcpy(changed.data, data, sizeof changed.data);
     }
     if (!commit(guest.slot, &changed)) return false;
@@ -523,6 +544,10 @@ static const char *finish(const char *current, char *restored)
     Package package;
     uint8_t *owned;
     if (!open_package(slot, &app, &package, &owned)) return "Package verification failed";
+    if (apps[slot].record.format == RECORD_SQLITE && !apps[slot].record.database.bank) {
+        free(owned);
+        return "Private database unavailable";
+    }
     if (apps[slot].revision && app.abi != apps[slot].abi) {
         free(owned);
         return "Cannot change app ABI on update";
@@ -539,8 +564,9 @@ static const char *finish(const char *current, char *restored)
     EventFrame frame;
     app.record.format = app.abi;
     app.record.state = apps[slot].record.state;
-    if (apps[slot].record.format == RECORD_PRIVATE) {
-        app.record.format = RECORD_PRIVATE;
+    if (apps[slot].record.format >= RECORD_PRIVATE) {
+        app.record.format = apps[slot].record.format;
+        app.record.database = apps[slot].record.database;
         memcpy(app.record.data, apps[slot].record.data, sizeof app.record.data);
     }
     Vm *candidate = app.abi == ABI_EVENTS ? event_vm_new(&package, app.record.state, app.record.data, &frame)
@@ -549,7 +575,13 @@ static const char *finish(const char *current, char *restored)
         free(owned);
         return app.abi == ABI_EVENTS ? "Incompatible event app" : "Incompatible Notes app";
     }
-    if (app.abi == ABI_EVENTS && event_vm_data(candidate)) app.record.format = RECORD_PRIVATE;
+    if (!same_database(&app.record, candidate)) {
+        vm_free(candidate);
+        free(owned);
+        return "Incompatible SQLite schema";
+    }
+    if (app.abi == ABI_EVENTS && event_vm_data(candidate) && app.record.format != RECORD_SQLITE)
+        app.record.format = RECORD_PRIVATE;
     if (!commit(slot, &app.record)) {
         vm_free(candidate);
         free(owned);
