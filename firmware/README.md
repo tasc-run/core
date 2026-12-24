@@ -68,6 +68,10 @@ Use `build/tinygo` and `-DTASC_CORE=tinygo` for TinyGo. Each build directory has
 
 The UART0 console prints the first eight hexadecimal characters of the application ELF digest, `tasc.`, the firmware version, the target, free heap in bytes and the NVS initialization result. Successful initialization leads to Home and `System ready.`. If NVS initialization fails the shell remains available with `System degraded.` and the error code. It does not erase the partition to recover.
 
+## Device capabilities
+
+The [T-Deck Pro driver profile](drivers/) supplies the model, panel and supported features. Only the virtual display, keyboard, touch and working storage are enabled in QEMU. The [App Manager](#app-manager) shows required and optional features before installation. Both cores reject incompatible apps before activation and check the same requirements on subsequent launches.
+
 ## System display
 
 Open **Home → Settings**. Use **Text size** to choose 12, 14, 15 or 17 px and **Theme** to select System, Light or Dark. Tap the arrows or move with Alt+E and Alt+X and press Enter to cycle. The local monitor also accepts the four arrow keys. Back and Home return to the fourth row.
@@ -98,6 +102,8 @@ Send lowercase commands followed by CR, LF or CRLF. Input is not echoed. Backspa
 | `settings` | Open Settings with Text size selected |
 | `left`, `right` | Cycle the selected value in Settings and save the change |
 | `text-prev`, `text-next`, `theme-prev`, `theme-next` | Select and adjust a row in Settings |
+| `features` | Report the profile version, ID, supported and enabled masks in hex, then the model |
+| `feature gnss` | Query one feature by name. Expect `enabled`, `unavailable` or `unsupported` |
 | `prefs` | Report the active size, theme and storage result, for example `DISPLAY 15 system OK` |
 | `home`, `back` | Return to Home, preserving focus |
 | `status` | Refresh the heap reading and show the startup storage result |
