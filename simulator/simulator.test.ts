@@ -3,7 +3,32 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { resolveTheme } from '../src/theme.ts';
 import { createSimulator } from './server.ts';
+import { editRange, keyText, rows } from './keyboard.ts';
 import { countdown, homeItems, load, move, remaining, save, timer, toggle } from './model.ts';
+
+test('the 35-key Pro layout has two shifts, a numeric layer and a complete symbol layer', () => {
+  assert.deepEqual(rows.map(row => row.length), [10, 10, 10, 5]);
+  assert.deepEqual(rows[3], ['Shift', '0', 'Space', 'Sym', 'Shift']);
+  assert.equal(rows[1].at(-1), 'Backspace');
+  assert.equal(rows[2].at(-1), 'Enter');
+  assert.equal([...'WERSDFZXC0'].map(key => keyText(key, 'Alt')).join(''), '1234567890');
+  for (const key of rows.flat().filter(key => /^[A-Z]$/.test(key))) {
+    assert.equal(keyText(key, null), key.toLowerCase());
+    assert.equal(keyText(key, 'Shift'), key);
+    assert.equal(keyText(key, 'Sym').length, 1);
+  }
+  assert.equal(keyText('Space', null), ' ');
+  assert.equal(keyText('Enter', null), '\n');
+});
+
+test('keyboard respects selections and deletes graphemes without splitting UTF-16', () => {
+  assert.deepEqual(editRange('abcd', 1, 3, 'x'), { start: 1, end: 3, text: 'x' });
+  assert.deepEqual(editRange('abcd', 1, 3, 'Backspace'), { start: 1, end: 3, text: '' });
+  assert.deepEqual(editRange('abc', 0, 0, 'Backspace'), { start: 0, end: 0, text: '' });
+  for (const value of ['ae\u0301', 'a📓', 'a👩‍💻']) {
+    assert.deepEqual(editRange(value, value.length, value.length, 'Backspace'), { start: 1, end: value.length, text: '' });
+  }
+});
 
 test('both cartridges expose Notes and preserve app order with wrapping navigation', () => {
   assert.deepEqual(homeItems('Essential'), ['Notes', 'Clock', 'Cartridges', 'Settings']);
@@ -65,7 +90,7 @@ test('loopback server exposes the prototype and Core palettes only', async t => 
   const html = await page.text();
   assert.match(html, /<title>Tasc/);
   const paths = Array.from(html.matchAll(/(?:href|src)="(.*?)"/g), match => match[1]);
-  for (const path of [...paths, '/model.ts', '/wordmark.svg']) {
+  for (const path of [...paths, '/model.ts', '/keyboard.ts', '/wordmark.svg']) {
     assert.ok(path.startsWith('/'));
     const response = await get(path);
     assert.equal(response.status, 200);

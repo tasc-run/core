@@ -22,6 +22,12 @@ Run the model and HTTP tests without installing any packages.
 node --test simulator/simulator.test.ts
 ```
 
+## T-Deck Pro keyboard
+
+Both modes follow the 35 keys in the [LILYGO reference photo](https://wiki.lilygo.cc/products/t-deck-series/t-deck-pro/index/image/t-deck-pro-1.jpg). On Home, press **N** to open Notes. Type on the virtual keys or use your computer keyboard. Tap Shift for a capital, Alt for the small legends or Sym for extra symbols and accented letters. Each layer applies to the next key. On a phone, enable **Use phone keyboard in Notes** to switch on the native keyboard.
+
+Enter adds a line. Backspace removes a selection or the previous character. Cartridge mode saves as you type. In Core mode press Save or Ctrl/Command + Enter. The separate navigation row below the case is a simulator control. Shortcuts and layers are software choices. The [first-board test](../docs/hardware/t-deck-pro.md) still needs to check the TCA8418 event mapping, modifiers and key repeat on a physical unit.
+
 ## Walkthrough
 
 1. After the splash, press Enter to open Notes. Type a line, then press Escape to return Home. Use the up and down arrow keys to move through a menu. Tab and Shift+Tab reach the other controls. Enter inside the note creates a new line.

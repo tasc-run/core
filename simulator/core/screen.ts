@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: MPL-2.0
 import { startCore, type CoreKind } from '../wasm/driver.ts';
+import { attachKeyboard } from '../keyboard.ts';
 
 const element = (id: string) => document.getElementById(id)!;
 const button = (id: string) => element(id) as HTMLButtonElement;
 const choices = [...document.querySelectorAll<HTMLButtonElement>('[data-engine]')];
 const menu = [...document.querySelectorAll<HTMLButtonElement>('#menu button')];
 const editor = element('note') as HTMLTextAreaElement;
+const resetKeyboard = attachKeyboard(editor);
 const picker = element('theme') as HTMLSelectElement;
 const status = element('storage');
 let device: Awaited<ReturnType<typeof startCore>> | undefined;
@@ -41,6 +43,7 @@ function feedback() {
 }
 
 function render(focus = false) {
+  resetKeyboard();
   const state = device?.state;
   const home = state?.page === 'Home';
   const name = state?.identity === 1 ? 'Rust' : 'TinyGo';
@@ -121,6 +124,11 @@ button('clear').onclick = () => { if (confirm('Clear the saved Core note and dis
 editor.oninput = feedback;
 document.addEventListener('keydown', event => {
   if (loading || event.isComposing || event.repeat || event.target === picker) return;
+  if (event.target === editor && event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+    event.preventDefault();
+    button('save').click();
+    return;
+  }
   if (event.key === 'Escape') { event.preventDefault(); send('back'); return; }
   if (event.target === editor || event.metaKey || event.ctrlKey || event.altKey) return;
   if (event.key === 'Enter' && event.target instanceof Element && event.target.closest('button,a')) return;

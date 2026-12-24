@@ -2,6 +2,7 @@ import {
   type App, type Cartridge, cartridges, isCartridge, homeItems, move, preferences,
   load, save, timer, durations, remaining, toggle, countdown,
 } from './model.ts';
+import { attachKeyboard } from './keyboard.ts';
 
 function $<T extends HTMLElement = HTMLElement>(id: string): T {
   const element = document.querySelector<T>('#' + id);
@@ -16,6 +17,7 @@ const state = load(storage);
 const themes = [$<HTMLSelectElement>('theme'), $<HTMLSelectElement>('appearance')];
 const minutes = $<HTMLSelectElement>('minutes');
 const note = $<HTMLTextAreaElement>('note');
+const resetKeyboard = attachKeyboard(note);
 const navigation = ['up', 'down', 'open'].map(id => $<HTMLButtonElement>(id));
 const back = $<HTMLButtonElement>('back');
 type Page = App | 'Home';
@@ -66,6 +68,7 @@ function highlight(index: number, focus: boolean) {
 }
 
 function show(name: Page, focus = true, previous: typeof screen | null = screen) {
+  resetKeyboard();
   clearTimeout(bootTimeout);
   screen = name;
   $('running').hidden = false;

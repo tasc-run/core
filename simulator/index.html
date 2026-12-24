@@ -15,40 +15,44 @@
     <label class="picker">Theme <span class="select"><select id="theme" aria-label="Theme"></select></span></label>
   </header>
   <main>
-    <section class="device" aria-label="Virtual device">
-      <div id="screen">
-        <div id="splash"><span class="wordmark" role="img" aria-label="Tasc"></span><small>Starting up</small></div>
-        <div id="running" hidden>
-          <div class="bar"><span id="active"></span><time id="time"></time></div>
-          <h1 id="page" tabindex="-1" aria-live="polite">Home</h1>
-          <div id="menu"></div>
-          <section id="notes" hidden>
-            <textarea id="note" aria-label="Note" placeholder="Write a note…" spellcheck="false"></textarea>
-            <p id="saved" role="status"></p>
-          </section>
-          <section id="clock" hidden>
-            <time id="wall"></time>
-            <p id="date"></p><small id="zone"></small>
-          </section>
-          <section id="timer" hidden>
-            <output id="remaining" aria-live="off"></output>
-            <label class="picker">Duration <span class="select"><select id="minutes"></select></span></label>
-            <div class="actions"><button id="toggle">Start</button><button id="reset">Reset</button></div>
-          </section>
-          <section id="settings" hidden>
-            <label class="picker">Theme <span class="select"><select id="appearance"></select></span></label>
-            <p>System follows the appearance of this device.</p>
-            <button id="restart">Restart simulator</button>
-          </section>
+    <section class="console" aria-label="Virtual T-Deck Pro">
+      <div class="device">
+        <div id="screen">
+          <div id="splash"><span class="wordmark" role="img" aria-label="Tasc"></span><small>Starting up</small></div>
+          <div id="running" hidden>
+            <div class="bar"><span id="active"></span><time id="time"></time></div>
+            <h1 id="page" tabindex="-1" aria-live="polite">Home</h1>
+            <div id="menu"></div>
+            <section id="notes" hidden>
+              <textarea id="note" inputmode="none" aria-label="Note" placeholder="Write a note…" spellcheck="false"></textarea>
+              <p id="saved" role="status"></p>
+            </section>
+            <section id="clock" hidden>
+              <time id="wall"></time>
+              <p id="date"></p><small id="zone"></small>
+            </section>
+            <section id="timer" hidden>
+              <output id="remaining" aria-live="off"></output>
+              <label class="picker">Duration <span class="select"><select id="minutes"></select></span></label>
+              <div class="actions"><button id="toggle">Start</button><button id="reset">Reset</button></div>
+            </section>
+            <section id="settings" hidden>
+              <label class="picker">Theme <span class="select"><select id="appearance"></select></span></label>
+              <p>System follows the appearance of this device.</p>
+              <button id="restart">Restart simulator</button>
+            </section>
+          </div>
         </div>
+        <div id="keyboard" role="group" aria-label="T-Deck Pro keyboard"></div>
       </div>
-      <nav aria-label="Device controls">
+      <nav aria-label="Simulator controls">
         <button id="home" aria-label="Home" title="Home"><svg viewBox="0 0 24 24"><path d="M3 11 12 3 21 11V21H15V14H9V21H3Z"/></svg></button>
         <button id="up" aria-label="Move up" title="Move up"><svg viewBox="0 0 24 24"><path d="M4 16 12 8 20 16"/></svg></button>
         <button id="open" aria-label="Open selection" title="Open selection"><svg viewBox="0 0 24 24"><path d="M4 12 10 18 20 6"/></svg></button>
         <button id="down" aria-label="Move down" title="Move down"><svg viewBox="0 0 24 24"><path d="M4 8 12 16 20 8"/></svg></button>
         <button id="back" aria-label="Back" title="Back"><svg viewBox="0 0 24 24"><path d="M3 11H15Q21 11 21 17V20M10 4 3 11 10 18"/></svg></button>
       </nav>
+      <label class="native"><input id="native" type="checkbox"> Use phone keyboard in Notes</label>
     </section>
 
     <aside aria-label="Simulator controls">
@@ -66,6 +70,7 @@
       </div>
       <p id="storage" role="status">Both cartridges share one note in this browser.</p>
       <h3>Keyboard</h3>
+      <p class="key-help">Press N for Notes. Type on the device or your keyboard. Tap Alt for numbers and Sym for symbols.</p>
       <dl>
         <div><dt>Move through a menu</dt><dd><kbd>↑</kbd> <kbd>↓</kbd></dd></div>
         <div><dt>Open selection</dt><dd><kbd>Enter</kbd></dd></div>
