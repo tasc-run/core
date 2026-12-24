@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { deviceReport, displayReport, previewCommand } from './console.mjs';
+import { deviceReport, displayReport, previewCommand, runtimeReport } from './console.mjs';
 
 test('the monitor accepts one known device and a subset of its supported features', () => {
   const report = 'DEVICE 1 lilygo-t-deck-pro 00017fff 0000000f LILYGO T-Deck Pro';
@@ -14,6 +14,13 @@ test('the monitor accepts one known device and a subset of its supported feature
     [report.replace('00017fff', '00000aff')]]) {
     assert.throws(() => deviceReport(lines), /Invalid device/);
   }
+});
+
+test('runtime report preserves focus, readiness and power without hiding failed persistence', () => {
+  const line = 'RUNTIME 8 1 34 0000302f ERROR';
+  assert.deepEqual(runtimeReport([line]), { page: 'Power', selection: 1, power: 34, ready: 0x302f, saved: false });
+  for (const lines of [[], [line, line], [line.replace('34', '64')], [line.replace('302f', 'ffff')]])
+    assert.throws(() => runtimeReport(lines), /Invalid runtime/);
 });
 
 test('display preferences come from one confirmed firmware report', () => {

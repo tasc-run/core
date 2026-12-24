@@ -28,13 +28,27 @@
             </div>
             <h1 id="page" aria-live="polite" tabindex="-1">Home</h1>
             <div id="menu"><button>Status</button><button>About</button><button>Notes</button><button>Settings</button><button>Timer</button></div>
-            <section hidden id="display-settings" aria-label="Display">
+            <section hidden id="display-settings" aria-label="Settings">
               <button data-setting="text-prev">Previous text size</button>
               <button data-setting="text-next">Next text size</button>
               <button data-setting="theme-prev">Previous theme</button>
               <button data-setting="theme-next">Next theme</button>
+              <button data-setting="device">Device</button>
+              <button data-setting="power">Power</button>
               <output id="display-values" aria-live="polite"></output>
             </section>
+            <section hidden id="inspector" data-navigation aria-label="Device inspector">
+              <output id="device-values" aria-live="polite"></output>
+              <button data-setting="left" aria-label="Previous device page">Prev</button>
+              <button data-setting="right" aria-label="Next device page">Next</button>
+            </section>
+            <section hidden id="power-settings" data-navigation aria-label="Power">
+              <output id="power-values" aria-live="polite"></output>
+              <button data-setting="saver-toggle" aria-pressed="false">Battery saver</button>
+              <button data-setting="sensors-toggle" aria-pressed="true">Allow sensors</button>
+              <button data-setting="sleep">Sleep now</button>
+            </section>
+            <button hidden id="wake" data-setting="wake">Wake device</button>
             <p hidden id="details"></p>
             <section id="timer-app" hidden aria-label="Timer">
               <output id="countdown" role="timer"></output>
@@ -67,7 +81,7 @@
         <summary>Device &amp; display</summary>
         <p>{{panel}}<br>{{width}} × {{height}} mm · {{pitch}} mm pitch · ≈{{ppi}} ppi</p>
         <p><strong>Panel · {{panelModel}}</strong><br>{{palette}}<br>{{touch}}<br>{{refresh}}</p>
-        <p><strong>Simulator</strong><br>{{output}} · full frames<br>Touch and keyboard input are simulated.</p>
+        <p><strong>Simulator</strong><br>{{output}} · <span id="frame-mode">full frames</span><br>Touch and keyboard input are simulated.</p>
         <div class="scale-options">
           <div role="group" aria-label="Device display scale">
             <button type="button" data-scale="fit" aria-pressed="false">Fit</button>
@@ -90,14 +104,14 @@
       </details>
       <details class="hardware-lab" id="hardware-lab"><summary>Hardware lab</summary></details>
       <h3>Try it</h3>
-      <p class="key-help">Open <strong>Settings</strong> from Home. Tap the arrows or press Enter to change text size and theme. Changes save automatically in this browser.</p>
+      <p class="key-help">Open <strong>Settings</strong> on Home. Choose <strong>Device</strong> to inspect the panel, inputs and services. Under <strong>Power</strong>, try battery saver or put the device to sleep. Tap or press a key to wake it.</p>
       <dl>
         <div><dt>Back</dt><dd><kbd>Alt</kbd> + <kbd>⌫</kbd></dd></div>
         <div><dt>Home</dt><dd><kbd>Alt</kbd> + <kbd>Enter</kbd></dd></div>
         <div><dt>Up / down in menus</dt><dd><kbd>Alt</kbd> + <kbd>E</kbd> / <kbd>X</kbd></dd></div>
       </dl>
       <label class="native"><input id="native" type="checkbox"> Use phone keyboard in Notes</label>
-      <p>Home, Status, About, Notes, Settings and Timer share the firmware’s 240 × 320 display code and <a download href="/TascTerminal-Regular.ttf">Tasc Terminal</a>. Save a note, switch cores and reopen Notes. Both read the same 512-byte note in this browser.</p>
+      <p>All system screens share the firmware’s 240 × 320 display code and <a download href="/TascTerminal-Regular.ttf">Tasc Terminal</a>. Save a note, switch cores and reopen Notes. Both read the same 512-byte note in this browser.</p>
       <p>In Timer, use the arrows to change the preset and Enter to start or pause. Tap Auto-save to allow Timer to store its own progress. Leaving Timer pauses it.</p>
       <p class="caption">This runs the system logic compiled for your browser. To test ESP32-S3 firmware and App Manager, <a href="https://lab.tasc.run/">run QEMU locally</a>.</p>
       <a class="mode" href="/">Explore cartridges <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12H21M14 5L21 12L14 19"/></svg></a>

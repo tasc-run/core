@@ -4,16 +4,39 @@
 #include <string.h>
 
 static const char *const names[] = FEATURE_NAMES;
-static uint32_t enabled;
+static uint32_t enabled, initialized, policy, power_policy;
+
+static void resolve(void)
+{
+    enabled = tasc_enabled(BOARD_SUPPORTED, initialized, policy & power_policy);
+}
 
 void device_configure(uint32_t ready, uint32_t allowed)
 {
-    enabled = tasc_enabled(BOARD_SUPPORTED, ready, allowed);
+    initialized = ready;
+    policy = allowed;
+    power_policy = FEATURE_ALL;
+    resolve();
 }
 
 void device_disable(uint32_t mask)
 {
-    enabled &= ~mask;
+    initialized &= ~mask;
+    resolve();
+}
+
+uint32_t device_ready(void)
+{
+    return initialized;
+}
+
+void device_power(uint32_t power)
+{
+    power_policy = FEATURE_ALL;
+    if (power & POWER_SENSORS_BLOCKED) power_policy &= ~(FEATURE_GNSS | FEATURE_IMU);
+    if (power & POWER_SLEEPING)
+        power_policy &= ~(FEATURE_TIMER | FEATURE_CLOCK | FEATURE_WIFI | FEATURE_BLUETOOTH | FEATURE_LORA);
+    resolve();
 }
 
 uint32_t device_enabled(void)

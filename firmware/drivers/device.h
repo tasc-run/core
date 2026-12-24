@@ -36,7 +36,9 @@
 #define FEATURE_GRAYSCALE 0x4000u
 #define FEATURE_COLOR 0x8000u
 #define FEATURE_PARTIAL_REFRESH 0x10000u
-#define FEATURE_ALL 0x1ffffu
+#define FEATURE_BUTTONS 0x20000u
+#define FEATURE_TRACKBALL 0x40000u
+#define FEATURE_ALL 0x7ffffu
 #define BOARD_SUPPORTED 0x17fffu
 #define QEMU_READY 0x302fu
-#define FEATURE_NAMES {"display", "keyboard", "touch", "storage", "clock", "timer", "wifi", "bluetooth", "gnss", "lora", "imu", "battery", "epaper", "monochrome", "grayscale", "color", "partial-refresh"}
+#define FEATURE_NAMES {"display", "keyboard", "touch", "storage", "clock", "timer", "wifi", "bluetooth", "gnss", "lora", "imu", "battery", "epaper", "monochrome", "grayscale", "color", "partial-refresh", "buttons", "trackball"}

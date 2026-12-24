@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 // Browser implementation of the caller side of firmware/main/core.h.
 export type CoreKind = 'rust' | 'tinygo';
-const pages = ['Splash', 'Home', 'Status', 'About', 'Notes', 'Settings', 'Timer'] as const;
+const pages = ['Splash', 'Home', 'Status', 'About', 'Notes', 'Settings', 'Timer', 'Device', 'Power', 'Sleep'] as const;
 export type DisplayAction = 9 | 10 | 11 | 12;
+export type ControlAction = DisplayAction | 13 | 14;
 export type CoreState = {
   identity: number;
   page: typeof pages[number];
@@ -18,6 +19,7 @@ type CoreExports = {
   tasc_identity(): number;
   tasc_enabled(supported: number, ready: number, allowed: number): number;
   tasc_missing(enabled: number, required: number): number;
+  tasc_power(flags: number, battery: number): number;
   tasc_step(event: number, state: number, input: number, length: number, draft: number): number;
 };
 
@@ -68,7 +70,8 @@ export async function startCore(kind: CoreKind, storage?: DeviceStorage, binary?
   function snapshot(): CoreState {
     const page = pages[bytes[state]];
     const selection = bytes[state + 1] as CoreState['selection'];
-    if (!page || selection > (page === 'Settings' ? 1 : 4)) throw Error('Invalid Core state.');
+    const lastRow = page === 'Settings' ? 3 : page === 'Power' ? 2 : page === 'Sleep' ? 0 : 4;
+    if (!page || selection > lastRow) throw Error('Invalid Core state.');
     return { identity, page, selection, storage: bytes[state + 2] === 1, note: textAt(state + 3) };
   }
 
@@ -92,12 +95,13 @@ export async function startCore(kind: CoreKind, storage?: DeviceStorage, binary?
     enabled: (supported: number, ready: number, allowed: number) =>
       wasm.tasc_enabled(supported, ready, allowed) >>> 0,
     missing: (enabled: number, required: number) => wasm.tasc_missing(enabled, required) >>> 0,
-    command(line: string, adjust?: (action: DisplayAction) => void) {
+    power: (flags: number, battery: number) => wasm.tasc_power(flags, battery) >>> 0,
+    command(line: string, adjust?: (action: ControlAction) => void) {
       // Only save() can begin a write transaction.
       if (line.startsWith('write ') || line.startsWith('note ')) throw Error('Use the note editor.');
       const action = step(command, encode(line));
       if (action === restart) return reboot();
-      if (adjust && action >= 9 && action <= 12) adjust(action as DisplayAction);
+      if (adjust && action >= 9 && action <= 14) adjust(action as ControlAction);
       else if (action !== show) throw Error('Command unavailable on this page.');
       return snapshot();
     },

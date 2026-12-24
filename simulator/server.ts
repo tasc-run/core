@@ -8,7 +8,7 @@ import { board, describeDisplay } from '../firmware/drivers/device.ts';
 
 // Serve only the prototype and its public assets, even when Core is mounted in full.
 const files = ['index.html', 'style.css', 'cartridge.css', 'app.ts', 'lab.ts', 'core/events.ts', 'model.ts', 'keyboard.ts', 'wordmark.svg', 'symbol.svg', 'profile.ts',
-  'core/index.html', 'core/timer.css', 'core/screen.ts', 'core/display.ts', 'core/scale.ts', 'caret.ts', 'wasm/ui.ts', 'wasm/ui.wasm', 'wasm/driver.ts', 'wasm/rust.wasm', 'wasm/tinygo.wasm'];
+  'core/index.html', 'input.ts', 'core/power.ts', 'wasm/panel.ts', 'wasm/panel.wasm', 'core/timer.css', 'core/screen.ts', 'core/display.ts', 'core/scale.ts', 'caret.ts', 'wasm/ui.ts', 'wasm/ui.wasm', 'wasm/driver.ts', 'wasm/rust.wasm', 'wasm/tinygo.wasm'];
 
 function palette(mode: Mode) {
   const { canvas, foreground, accent } = resolveTheme(mode);

@@ -23,6 +23,8 @@ The [LILYGO reference](https://wiki.lilygo.cc/products/t-deck-series/t-deck-pro/
 
 Mixed case, distinct forms for 1/I/l and 0/O, adjustable size and generous line spacing are design choices for readability. Try 17 px for larger text. The face still needs reading tests with people with dyslexia and on the physical panel. Check accented letters, selection, the last line, contrast and partial refresh in both themes.
 
+The [website preview](https://docs.tasc.run/#note-preview) uses the TrueType build at the same four nominal sizes. [Native controls](../main/ui.md) use the bitmap build, including the Device inspector, Power controls and sleep dialog.
+
 ## Reproduce the assets
 
 Run from the Core root with the sibling Workspace and its firmware image available.

@@ -44,6 +44,15 @@ static void report(const Shell *shell)
     if (p->app && shell->core.storage) p->app("", shell->core.note);
 }
 
+static void apply_power(Shell *shell)
+{
+    uint32_t flags = shell->power_prefs;
+    if (shell->core.page == SLEEP) flags |= POWER_SLEEPING;
+    // QEMU has no physical battery gauge. An unknown reading is never zero.
+    shell->power = tasc_power(flags, UINT32_MAX);
+    device_power(shell->power);
+}
+
 static void show(Shell *shell)
 {
     const Platform *p = shell->platform;
@@ -71,6 +80,20 @@ static void show(Shell *shell)
         p->line("Settings");
         p->line(shell->core.selection == 0 ? "> Text size" : "  Text size");
         p->line(shell->core.selection == 1 ? "> Theme" : "  Theme");
+        p->line(shell->core.selection == 2 ? "> Device" : "  Device");
+        p->line(shell->core.selection == 3 ? "> Power" : "  Power");
+        break;
+    case DEVICE:
+        p->line("Device");
+        break;
+    case POWER:
+        p->line("Power");
+        p->line(shell->core.selection == 0 ? "> Battery saver" : "  Battery saver");
+        p->line(shell->core.selection == 1 ? "> Sensors" : "  Sensors");
+        p->line(shell->core.selection == 2 ? "> Sleep now" : "  Sleep now");
+        break;
+    case SLEEP:
+        p->line("Sleep");
         break;
     case STATUS:
         p->line("Status");
@@ -102,6 +125,13 @@ void shell_boot(Shell *shell, const Platform *platform)
     }
     shell->preferred_size = shell->text_size = prefs.text_size;
     shell->theme = prefs.theme;
+    uint8_t power = 0;
+    if (platform->load_power && (!platform->load_power(&power) || power > 3)) {
+        shell->power_error = true;
+        power = POWER_BLOCK_SENSORS;
+    }
+    shell->power_prefs = power;
+    apply_power(shell);
     show(shell);
     char banner[64];
     snprintf(banner, sizeof banner, "Tasc firmware %s", platform->version);
@@ -206,6 +236,29 @@ static bool execute(Shell *shell)
 {
     const Platform *p = shell->platform;
     const EventDriver *e = p->events;
+    if (!strcmp(shell->input, "runtime")) {
+        char line[72];
+        snprintf(line, sizeof line, "RUNTIME %u %u %lu %08lx %s", (unsigned)shell->core.page,
+                 (unsigned)shell->core.selection, (unsigned long)shell->power,
+                 (unsigned long)device_ready(), shell->power_error ? "ERROR" : "OK");
+        p->line(line);
+        return false;
+    }
+    if (shell->core.page == SLEEP) {
+        const char *line = shell->input;
+        if (!strncmp(line, "pm ", 3)) {
+            p->line("PM ERROR Wake the device first");
+            p->line("PM END");
+            return false;
+        }
+        if (strcmp(line, "frame") && strcmp(line, "wake") && strcmp(line, "back") &&
+            strcmp(line, "open") && strcmp(line, "home") && strcmp(line, "reboot") &&
+            strcmp(line, "features") && strncmp(line, "feature ", 8) &&
+            strcmp(line, "app") && strcmp(line, "event-status") && strcmp(line, "prefs")) {
+            p->line("Sleep");
+            return false;
+        }
+    }
     const bool timer = shell->core.page == TIMER;
     if (timer && strcmp(shell->input, "frame")) shell_poll(shell);
     if (!strcmp(shell->input, "event-status")) {
@@ -229,6 +282,7 @@ static bool execute(Shell *shell)
         }
         if (!strcmp(line, "reboot") || !strcmp(line, "home") || !strcmp(line, "back") ||
             !strcmp(line, "splash") || !strcmp(line, "status") || !strcmp(line, "settings") ||
+            !strcmp(line, "device") || !strcmp(line, "power") ||
             !strcmp(line, "notes") || !strncmp(line, "pm ", 3)) {
             uint32_t remaining, duration;
             bool running, writable;
@@ -312,11 +366,22 @@ static bool execute(Shell *shell)
     case THEME_NEXT:
         adjust_display(shell, action);
         break;
+    case SAVER_TOGGLE:
+    case SENSORS_TOGGLE: {
+        shell->power_prefs ^= action == SAVER_TOGGLE ? POWER_SAVER : POWER_BLOCK_SENSORS;
+        uint8_t stored = UINT8_MAX;
+        shell->power_error = !p->save_power || !p->load_power ||
+            !p->save_power(shell->power_prefs) || !p->load_power(&stored) || stored != shell->power_prefs;
+        apply_power(shell);
+        show(shell);
+        break;
+    }
     case SAVED:
         p->line("Saved.");
         show(shell);
         break;
     case SHOW:
+        apply_power(shell);
         if (shell->core.page == TIMER && e) {
             shell->tick = e->millis();
             shell->event_error = false;
@@ -325,7 +390,8 @@ static bool execute(Shell *shell)
         show(shell);
         break;
     case HELP:
-        p->line("Device: features | feature <name>");
+        p->line("Device: device | features | feature <name> | runtime");
+        p->line("Power: power | saver-toggle | sensors-toggle | sleep | wake");
         p->line("Timer: timer | up/down | open | reset | event-read | event-write | event-status");
         p->line("Commands: help status home up down open back splash frame reboot notes");
         p->line("Notes: write <text> | note set <UTF-8 hex> | note clear");
@@ -361,7 +427,7 @@ bool shell_receive(Shell *shell, unsigned char byte)
         bool note = strncmp(shell->input, "note ", 5) == 0 || strncmp(shell->input, "write ", 6) == 0;
         bool manager = shell->platform->manage && !strncmp(shell->input, "pm ", 3);
         if (!strncmp(shell->input, "ui ", 3) || !strcmp(shell->input, "ui")) {
-            bool ok = !shell->invalid && shell->used > 3 && preview(shell);
+            bool ok = shell->core.page != SLEEP && !shell->invalid && shell->used > 3 && preview(shell);
             shell->platform->line(ok ? "UI OK" : "UI ERROR");
         } else if (manager && shell->invalid) {
             // An invalid command must invalidate the pending upload as well.

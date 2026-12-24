@@ -18,6 +18,7 @@ const assets = new Map([
   ['/screen.js', ['text/javascript', stripTypeScriptTypes(read('screen.ts'))]],
   ['/symbol.svg', ['image/svg+xml', read('../../simulator/symbol.svg')]],
   ['/simulator/caret.ts', ['text/javascript', stripTypeScriptTypes(read('../../simulator/caret.ts'))]],
+  ['/simulator/input.ts', ['text/javascript', stripTypeScriptTypes(read('../../simulator/input.ts'))]],
   ['/wordmark.svg', ['image/svg+xml', read('../../simulator/wordmark.svg')]],
 ]);
 

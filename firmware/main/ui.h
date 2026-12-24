@@ -11,7 +11,11 @@ extern uint8_t pixels[HEIGHT][STRIDE];
 
 typedef enum { BODY, COMPACT, SMALL, MINI, TITLE } Face;
 enum { UI_SYSTEM, UI_LIGHT, UI_DARK };
+enum { UI_POWER_ERROR = 64 };
 unsigned ui_adjust(unsigned action, unsigned value);
+void ui_device(unsigned selection, unsigned size, uint32_t supported, uint32_t ready, uint32_t enabled);
+void ui_power(unsigned selection, unsigned size, unsigned flags, unsigned battery);
+void ui_sleep(unsigned size);
 void ui_timer(unsigned remaining, unsigned duration, unsigned flags, unsigned size);
 void ui_settings(unsigned selection, unsigned size, unsigned theme, bool error);
 // Pass a target and the current heap/version on firmware, NULL for browser data.

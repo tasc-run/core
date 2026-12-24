@@ -215,11 +215,16 @@ async function displaySwitch(layouts, path) {
     await runDevice(layouts.get(core), path, async device => {
       const note = await device.snapshot('notes');
       assert.deepEqual(note.display, expected);
+      assert.equal(note.runtime.power, expected.theme === 'dark' ? 49 : 0);
       if (previous) {
         assert.equal(note.note, 'Shared note');
         assert.ok(note.pixels === previous.pixels, 'Display changed across Core switch');
       } else await device.snapshot('save', 'Shared note');
       if (expected.theme === 'light') return;
+      await device.snapshot('power');
+      const toggled = await device.snapshot('saver-toggle');
+      assert.equal(toggled.runtime.power, core === 'rust' ? 49 : 0);
+      assert.ok(toggled.runtime.saved);
       await device.snapshot('settings');
       if (core === 'rust') {
         await device.snapshot('text-prev');
@@ -234,7 +239,7 @@ async function displaySwitch(layouts, path) {
       assert.equal(previous.note, 'Shared note');
     });
   }
-  console.log('PASS Settings and Notes on shared flash across Rust → TinyGo → Rust');
+  console.log('PASS Settings, Power and Notes on shared flash across Rust → TinyGo → Rust');
 }
 
 const requested = process.argv[2] ?? 'both';

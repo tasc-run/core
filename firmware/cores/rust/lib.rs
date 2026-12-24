@@ -22,6 +22,9 @@ const ABOUT: u8 = 3;
 const NOTES: u8 = 4;
 const SETTINGS: u8 = 5;
 const TIMER: u8 = 6;
+const DEVICE: u8 = 7;
+const POWER: u8 = 8;
+const SLEEP: u8 = 9;
 const MENU: [u8; 5] = [STATUS, ABOUT, NOTES, SETTINGS, TIMER];
 
 const BOOT: u32 = 0;
@@ -40,6 +43,8 @@ const TEXT_PREV: u32 = 9;
 const TEXT_NEXT: u32 = 10;
 const THEME_PREV: u32 = 11;
 const THEME_NEXT: u32 = 12;
+const SAVER_TOGGLE: u32 = 13;
+const SENSORS_TOGGLE: u32 = 14;
 
 #[cfg(not(test))]
 #[panic_handler]
@@ -95,9 +100,21 @@ fn command(state: &mut CoreState, line: &[u8]) -> u32 {
         b"help" => return HELP,
         b"frame" => return FRAME,
         b"reboot" => return REBOOT,
+        b"wake" | b"open" | b"back" | b"home" if state.page == SLEEP => {
+            state.selection = SETTINGS - STATUS;
+            HOME
+        }
+        _ if state.page == SLEEP => return SHOW,
+        b"back" if matches!(state.page, DEVICE | POWER) => {
+            state.selection = if state.page == DEVICE { 2 } else { 3 };
+            state.page = SETTINGS;
+            return SHOW;
+        }
         b"home" | b"back" => {
-            if state.page == SETTINGS || state.page == TIMER {
-                state.selection = state.page - STATUS;
+            if matches!(state.page, SETTINGS | DEVICE | POWER) {
+                state.selection = SETTINGS - STATUS;
+            } else if state.page == TIMER {
+                state.selection = TIMER - STATUS;
             }
             HOME
         }
@@ -106,6 +123,9 @@ fn command(state: &mut CoreState, line: &[u8]) -> u32 {
         b"notes" => NOTES,
         b"settings" => SETTINGS,
         b"timer" => TIMER,
+        b"device" => DEVICE,
+        b"power" => POWER,
+        b"sleep" if matches!(state.page, HOME | POWER) => SLEEP,
         b"up" | b"down" if state.page == HOME => {
             let delta = if line == b"up" { MENU.len() - 1 } else { 1 };
             state.selection = ((state.selection as usize + delta) % MENU.len()) as u8;
@@ -117,10 +137,22 @@ fn command(state: &mut CoreState, line: &[u8]) -> u32 {
             };
             page
         }
+        b"open" | b"right" if state.page == SETTINGS && state.selection == 2 => DEVICE,
+        b"open" | b"right" if state.page == SETTINGS && state.selection == 3 => POWER,
         _ if state.page == SETTINGS => return settings_command(state, line),
+        b"left" | b"up" if state.page == DEVICE => {
+            state.selection = (state.selection + 4) % 5;
+            return SHOW;
+        }
+        b"right" | b"down" | b"open" if state.page == DEVICE => {
+            state.selection = (state.selection + 1) % 5;
+            return SHOW;
+        }
+        b"open" | b"left" | b"right" if state.page == POWER && state.selection == 2 => SLEEP,
+        _ if state.page == POWER => return power_command(state, line),
         _ => return UNKNOWN,
     };
-    if state.page == SETTINGS {
+    if matches!(state.page, SETTINGS | DEVICE | POWER | SLEEP) {
         state.selection = 0;
     }
     SHOW
@@ -128,15 +160,31 @@ fn command(state: &mut CoreState, line: &[u8]) -> u32 {
 
 fn settings_command(state: &mut CoreState, line: &[u8]) -> u32 {
     let (row, action) = match line {
-        b"up" | b"down" => (state.selection ^ 1, SHOW),
+        b"up" => ((state.selection + 3) % 4, SHOW),
+        b"down" => ((state.selection + 1) % 4, SHOW),
         b"text-prev" => (0, TEXT_PREV),
         b"text-next" => (0, TEXT_NEXT),
         b"theme-prev" => (1, THEME_PREV),
         b"theme-next" => (1, THEME_NEXT),
         b"left" if state.selection == 0 => (0, TEXT_PREV),
-        b"left" => (1, THEME_PREV),
+        b"left" if state.selection == 1 => (1, THEME_PREV),
+        b"left" => return SHOW,
         b"open" | b"right" if state.selection == 0 => (0, TEXT_NEXT),
-        b"open" | b"right" => (1, THEME_NEXT),
+        b"open" | b"right" if state.selection == 1 => (1, THEME_NEXT),
+        _ => return UNKNOWN,
+    };
+    state.selection = row;
+    action
+}
+
+fn power_command(state: &mut CoreState, line: &[u8]) -> u32 {
+    let (row, action) = match line {
+        b"up" => ((state.selection + 2) % 3, SHOW),
+        b"down" => ((state.selection + 1) % 3, SHOW),
+        b"saver-toggle" => (0, SAVER_TOGGLE),
+        b"sensors-toggle" => (1, SENSORS_TOGGLE),
+        b"open" | b"left" | b"right" if state.selection == 0 => (0, SAVER_TOGGLE),
+        b"open" | b"left" | b"right" if state.selection == 1 => (1, SENSORS_TOGGLE),
         _ => return UNKNOWN,
     };
     state.selection = row;
@@ -156,6 +204,24 @@ pub extern "C" fn tasc_enabled(supported: u32, ready: u32, allowed: u32) -> u32 
 #[no_mangle]
 pub extern "C" fn tasc_missing(enabled: u32, required: u32) -> u32 {
     required & !enabled
+}
+
+#[no_mangle]
+pub extern "C" fn tasc_power(flags: u32, battery: u32) -> u32 {
+    const MANUAL: u32 = 1;
+    const BLOCK_SENSORS: u32 = 2;
+    const SLEEPING: u32 = 4;
+    const CHARGING: u32 = 8;
+    const SAVING: u32 = 16;
+    const SENSORS_BLOCKED: u32 = 32;
+    let mut policy = flags & 15;
+    if flags & (MANUAL | SLEEPING) != 0 || (battery <= 10 && flags & CHARGING == 0) {
+        policy |= SAVING;
+    }
+    if policy & (BLOCK_SENSORS | SAVING) != 0 {
+        policy |= SENSORS_BLOCKED;
+    }
+    policy
 }
 
 /// # Safety
@@ -202,7 +268,8 @@ pub unsafe extern "C" fn tasc_step(
         }
         COMMAND => {
             let Some(line) = input else { return ERROR };
-            if !line.starts_with(b"write ") && !line.starts_with(b"note ") {
+            if state.page == SLEEP || (!line.starts_with(b"write ") && !line.starts_with(b"note "))
+            {
                 return command(state, line);
             }
             if state.storage != 1 || draft.is_null() {

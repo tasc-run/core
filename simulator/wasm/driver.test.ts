@@ -41,7 +41,7 @@ test('the browser binaries track both firmware sources and the compiler recipe',
 test('the browser and bundled Notes guests agree on the device contract', () => {
   assert.deepEqual(features, ['display', 'keyboard', 'touch', 'storage', 'clock', 'timer',
     'wifi', 'bluetooth', 'gnss', 'lora', 'imu', 'battery',
-    'epaper', 'monochrome', 'grayscale', 'color', 'partial-refresh']);
+    'epaper', 'monochrome', 'grayscale', 'color', 'partial-refresh', 'buttons', 'trackball']);
   for (const app of ['rust', 'go']) {
     const { requires, optional } = JSON.parse(read('../../firmware/apps/' + app + '.json').toString());
     assert.deepEqual(coreNotes, { requires, optional });
@@ -66,6 +66,69 @@ test('a storage object alone does not establish availability', () => {
 });
 
 for (const kind of ['rust', 'tinygo'] as const) {
+  test(kind + ' resolves battery thresholds, charging and user restrictions', async t => {
+    serve(t);
+    const core = await startCore(kind);
+    for (let flags = 0; flags < 16; flags++) {
+      for (const percent of [0, 5, 10, 11, 100, 0xffffffff]) {
+        const saving = !!(flags & 5) || (percent <= 10 && !(flags & 8));
+        const blocked = saving || !!(flags & 2);
+        const expected = flags | (+saving << 4) | (+blocked << 5);
+        assert.equal(core.power(flags, percent), expected);
+        assert.equal(core.power(flags | 0xfffffff0, percent), expected);
+      }
+    }
+  });
+
+  test(kind + ' supports nested Settings, wraps focus and protects the sleeping device', async t => {
+    serve(t);
+    const data = store();
+    const core = await startCore(kind, data);
+    core.save('Keep this');
+    const actions: number[] = [];
+    function expect(line: string, page: string, row: number) {
+      const state = core.command(line, action => actions.push(action));
+      assert.deepEqual([state.page, state.selection], [page, row], line);
+      assert.equal(state.note, 'Keep this');
+    }
+    expect('settings', 'Settings', 0);
+    expect('up', 'Settings', 3);
+    expect('up', 'Settings', 2);
+    expect('open', 'Device', 0);
+    expect('up', 'Device', 4);
+    expect('right', 'Device', 0);
+    expect('down', 'Device', 1);
+    expect('left', 'Device', 0);
+    expect('open', 'Device', 1);
+    expect('back', 'Settings', 2);
+    expect('down', 'Settings', 3);
+    expect('right', 'Power', 0);
+    expect('left', 'Power', 0);
+    expect('open', 'Power', 0);
+    expect('sensors-toggle', 'Power', 1);
+    expect('right', 'Power', 1);
+    expect('saver-toggle', 'Power', 0);
+    expect('up', 'Power', 2);
+    expect('down', 'Power', 0);
+    expect('back', 'Settings', 3);
+    expect('down', 'Settings', 0);
+    expect('device', 'Device', 0);
+    expect('home', 'Home', 3);
+    expect('power', 'Power', 0);
+    expect('up', 'Power', 2);
+    expect('open', 'Sleep', 0);
+    for (const wake of ['wake', 'open', 'back', 'home']) {
+      for (const line of ['power', 'device', 'notes', 'settings', 'saver-toggle', 'up', 'timer']) {
+        expect(line, 'Sleep', 0);
+      }
+      assert.throws(() => core.save('Discard'));
+      expect(wake, 'Home', 3);
+      expect('sleep', 'Sleep', 0);
+    }
+    assert.deepEqual(actions, [13, 13, 14, 14, 13]);
+    assert.equal(data.getItem('tasc.core.note.v1'), 'Keep this');
+  });
+
   test(kind + ' resolves app requirements from board, driver readiness and policy', async t => {
     serve(t);
     const core = await startCore(kind, store());

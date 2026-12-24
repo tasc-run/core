@@ -2,11 +2,13 @@
 
 The [browser Core mode](https://sim.tasc.run/core/) runs the [Rust](../../firmware/cores/rust/lib.rs) and [TinyGo](../../firmware/cores/tinygo/core.go) implementations of the [firmware Core interface](../../firmware/main/core.h). Both export `tasc_identity`, `tasc_step`, `tasc_enabled` and `tasc_missing`. The two modules are compiled directly from the same sources used by the ESP32-S3 builds.
 
-[The TypeScript driver](driver.ts) supplies one extra 64 KiB memory page for the state, input and draft buffers. The Core handles Home, Status, About, Notes, Settings, Timer, menu selection, input validation and write confirmation. Both builds start with one 64 KiB page. The Rust binary is 3,870 bytes and TinyGo is 5,251 bytes before transport compression. The Rust panic handler imports `env.abort`. TinyGo has no imports and needs initialization once per instance.
+[The TypeScript driver](driver.ts) supplies one extra 64 KiB memory page for the state, input and draft buffers. The Core handles Home, Status, About, Notes, Settings, Device, Power, Sleep, Timer, menu selection, input validation and write confirmation. Both builds start with one 64 KiB page. The Rust binary is 5,975 bytes and TinyGo is 6,029 bytes before transport compression. The Rust panic handler imports `env.abort`. TinyGo has no imports and needs initialization once per instance.
 
 The driver assigns capability bits. Each Core uses unsigned 32-bit masks without storing device details. `tasc_enabled(supported, ready, allowed)` includes only bits set in all three masks. `tasc_missing(enabled, required)` returns the required bits that are absent from the enabled mask. In JavaScript, use `>>> 0` on each WebAssembly result to preserve the unsigned value when bit 31 is set.
 
 Open **Settings** from Home. Use Up or Down to select **Text size** or **Theme**, then Left or Right to cycle through values. Open also advances the selected value. Back or Home returns to the Settings entry in Home. Both Cores send the same change requests to the driver, which applies the display preferences separately from the note.
+
+Open **Device** to inspect the effective feature mask and **Power** to adjust the sensor and saver preferences. The driver stores only those two choices under `tasc.core.power.v1`. The selected Core recomputes policy on every change. The [panel adapter](../../firmware/main/panel.md) runs in a separate Wasm instance with its own retained image. Switching back to full frames, changing palette or waking forces a refresh.
 
 The two engines share one note under `tasc.core.note.v1` in this origin's browser storage. The note can contain up to 512 UTF-8 bytes including line breaks. The driver writes only when asked by the active Core and returns the stored bytes for verification. An unsuccessful readback disables further writes until restart. A browser without storage access still supports navigation. Clearing a note is a logical edit. Use sample data on shared devices.
 

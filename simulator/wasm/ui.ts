@@ -10,6 +10,9 @@ type Ui = {
   ui_input(): number;
   ui_frame(): number;
   ui_adjust(action: number, value: number): number;
+  ui_device(selection: number, size: number, supported: number, ready: number, enabled: number): void;
+  ui_power(selection: number, size: number, flags: number, battery: number): void;
+  ui_sleep(size: number): void;
   ui_timer(remaining: number, duration: number, flags: number, size: number): void;
   ui_settings(selection: number, size: number, theme: number, error: number): void;
   ui_system(page: number, selection: number, size: number, identity: number,
@@ -77,7 +80,19 @@ export async function createUI(binary: ArrayBuffer) {
     ui.ui_timer(view?.remaining ?? 0, view?.duration ?? 0, flags, size);
     return pixels;
   }
-  return Object.assign(notes, { system, adjust, timer });
+  function device(selection: number, size: number, supported: number, ready: number, enabled: number) {
+    ui.ui_device(selection, size, supported, ready, enabled);
+    return pixels;
+  }
+  function power(selection: number, size: number, flags: number, battery: number) {
+    ui.ui_power(selection, size, flags, battery);
+    return pixels;
+  }
+  function sleep(size: number) {
+    ui.ui_sleep(size);
+    return pixels;
+  }
+  return Object.assign(notes, { system, adjust, timer, device, power, sleep });
 }
 
 export type TimerView = {

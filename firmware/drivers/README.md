@@ -25,7 +25,9 @@ The local firmware monitor sends virtual input over UART. Its flash and the brow
 
 [LILYGO](https://wiki.lilygo.cc/products/t-deck-series/t-deck-pro/#product-parameters) identifies a 3.1″ GDEQ031T10 e-paper panel and CST328 touch controller. [Good Display](https://www.good-display.com/product/959.html) lists black and white, up to four gray levels and partial refresh. The portrait layout is 240 × 320. The simulator and QEMU render full 9,600-byte frames with one bit per pixel. The browser palette can invert the two tones. No physical panel or refresh timing has been validated.
 
-Declare `display` plus the properties an app needs. The simulated target enables `epaper`, `monochrome` and virtual `touch`. `grayscale` and `partial-refresh` belong to the panel but are unavailable through the current renderer. `color` is unsupported. An app that requires color cannot start here. An app that declares it optional can check `tasc.feature(1 << 15)` and fall back to text and patterns.
+Declare `display` plus the properties an app needs. The simulated target enables `epaper`, `monochrome` and virtual `touch`. The logical image has two tones. `grayscale` is unavailable. `partial-refresh` is enabled only with **Partial preview** in System Core. `color` is unsupported. An app that requires color cannot start here. An app that declares it optional can check `tasc.feature(1 << 15)` and fall back to text and patterns.
+
+**Settings → Device** reports each capability. **Settings → Power** can temporarily deny sensors without losing their initialization state. Battery saver disables GNSS and IMU. A manually blocked sensor stays blocked when the battery recovers. Simulated sleep also masks radios, clock and timer. Only manual saver and sensor switches persist.
 
 ## Hardware lab
 
@@ -37,6 +39,9 @@ Expand **Hardware lab** below **Device & display**. The controls affect this bro
 - Disable the timer service to exercise the missing requirement. Choose a delay for a slower display preview. These timings are test inputs. Both physical refresh times remain unknown.
 - In Cartridges, insert **Focus**, start Timer and select **Eject**. The timer pauses and Home offers only system tools. Reinsert a cartridge to restore its apps. The prototype uses an in-memory slot, with no physical hot swap or firmware cartridge reader.
 
+- **Buttons** and **Trackball** in System Core simulate optional input adapters. Bits 17 and 18 are absent on the baseline profile. Turn off touch to exercise alternate navigation.
+- **Partial preview** in System Core sends the smallest changed rectangle. Five partial updates trigger a full frame on the next change. Physical timing remains unknown.
+
 ## What an app sees
 
 A [v1 manifest](../apps/rust.json) declares `requires` and `optional`. Missing requirements block activation. Missing optional features let the app continue with a fallback. The firmware checks again before running a module, independently of the monitor. Previous working releases and their data survive a rejected update.
@@ -47,7 +52,7 @@ In the serial console, try `features`, `feature display` and `feature gnss`. The
 
 ## Extending the driver
 
-Keep the bit positions in [device.ts](device.ts) stable and append new names only. Implement `BoardProfile` for a new target. Describe CPU and memory, panel geometry and refresh, input, power, radios and sensors. Leave unverified values null. The `supported` subset defines what can be enabled. Supply a readiness mask from the adapter after initializing each service. Keep board checks out of app code. The current renderer targets a 240 × 320 monochrome panel. A different panel needs compatible layout, input and rendering work before it can be selected.
+Keep the bit positions in [device.ts](device.ts) stable and append new names only. Implement `BoardProfile` for a new target. Describe CPU and memory, panel geometry and refresh, input, power, radios and sensors. Leave unverified values null. The `supported` subset defines what can be enabled. Supply a readiness mask from the adapter after initializing each service. Keep board checks out of app code. The [output adapter](../main/panel.md) fits a two-tone frame to the target, packs pixels, rotates the image and maps input back to logical coordinates. A new board still needs an initialized driver and legibility tests.
 
 From the Core repository, regenerate and verify the C header and run the cross-language checks.
 

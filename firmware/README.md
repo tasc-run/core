@@ -86,6 +86,12 @@ Firmware stores the version, size and theme together in the three-byte NVS blob 
 
 Run `pnpm --dir ../../workspace firmware:ui` for a focused comparison. The check boots both cores on temporary QEMU flash and compares each complete frame with the WebAssembly build of the renderer. It covers splash, navigation at all four sizes, theme changes, edits, selection, access, save, reopen and clear. A shared-flash check reads the same preferences and note across Rust → TinyGo → Rust. For Status and About, the test supplies the firmware's measurements to the WebAssembly renderer. The live browser instead shows its own runtime and storage.
 
+## Device and power
+
+From Settings open **Device** to inspect five pages of supported, initialized and enabled services. Use **Power** for battery saver, sensor policy and simulated sleep. Core applies the [driver masks](drivers/) and keeps both preferences in a separate byte at `power/prefs_v1` in NVS. A failed read blocks sensors. If readback fails after a write the UI warns **Not saved**. A low battery (10% or less and unplugged) or manual saving blocks GNSS and IMU. The saver increases the idle serial polling interval from 200 ms to 1 s. QEMU has no battery reading. Sleep suppresses services until wake and does not enter physical deep sleep.
+
+The [native controls](main/ui.md) draw into one logical bitmap. The [panel adapter](main/panel.md) streams it to UART one row at a time so the firmware can still replace a 64 KiB app without a second screen buffer.
+
 ## Notes
 
 Open [the monitor](http://127.0.0.1:4178), choose **Open Notes**, type a note and choose **Save note**. Press **Restart firmware**, then open Notes again. To test a cold boot, run `pnpm --dir ../../workspace firmware:screen` again, refresh the page and reopen Notes. Save before restarting. The monitor only confirms a saved note after the firmware commits and reads it back.
@@ -109,7 +115,11 @@ Send lowercase commands followed by CR, LF or CRLF. Input is not echoed. Backspa
 | `event-status` | Read the active event app, countdown and access state |
 | `event-read`, `event-write` | Disable or enable auto-save for the current event release |
 | `settings` | Open Settings with Text size selected |
-| `left`, `right` | Cycle the selected value in Settings and save the change |
+| `left`, `right` | Adjust Settings, switch Device pages or activate a Power row |
+| `device`, `power` | Open the inspector or energy preferences |
+| `saver-toggle`, `sensors-toggle` | Toggle a preference on the Power page |
+| `sleep`, `wake` | Enter simulated sleep from Home or Power, then wake to Home |
+| `runtime` | Read page, selection, power flags, initialized feature mask and power persistence status |
 | `text-prev`, `text-next`, `theme-prev`, `theme-next` | Select and adjust a row in Settings |
 | `features` | Report the profile version, ID, supported and enabled masks in hex, then the model |
 | `feature gnss` | Query one feature by name. Expect `enabled`, `unavailable` or `unsupported` |

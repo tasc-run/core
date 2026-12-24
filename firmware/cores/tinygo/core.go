@@ -22,6 +22,9 @@ const (
 	notes
 	settings
 	timer
+	device
+	power
+	sleep
 )
 
 const menuSize = timer - status + 1
@@ -45,6 +48,8 @@ const (
 	textNext
 	themePrev
 	themeNext
+	saverToggle
+	sensorsToggle
 )
 
 //export tasc_identity
@@ -58,6 +63,26 @@ func coreEnabled(supported, ready, allowed uint32) uint32 {
 //export tasc_missing
 func coreMissing(enabled, required uint32) uint32 {
 	return required &^ enabled
+}
+
+//export tasc_power
+func corePower(flags, battery uint32) uint32 {
+	const (
+		manual uint32 = 1 << iota
+		blockSensors
+		sleeping
+		charging
+		saving
+		sensorsBlocked
+	)
+	policy := flags & 15
+	if flags&(manual|sleeping) != 0 || (battery <= 10 && flags&charging == 0) {
+		policy |= saving
+	}
+	if policy&(blockSensors|saving) != 0 {
+		policy |= sensorsBlocked
+	}
+	return policy
 }
 
 // The platform owns non-overlapping state, input and 513-byte draft buffers.
@@ -158,17 +183,31 @@ func dispatch(state *coreState, line []byte, draft *byte) uint32 {
 		return frame
 	case is(line, "reboot"):
 		return reboot
+	case state.page == sleep:
+		if is(line, "wake") || is(line, "open") || is(line, "back") || is(line, "home") {
+			state.page, state.selection = home, settings-status
+		}
 	case is(line, "notes"):
 		state.page = notes
 	case is(line, "timer"):
 		state.page = timer
 	case is(line, "settings"):
 		state.page, state.selection = settings, 0
+	case is(line, "device"):
+		state.page, state.selection = device, 0
+	case is(line, "power"):
+		state.page, state.selection = power, 0
+	case is(line, "sleep") && (state.page == home || state.page == power):
+		state.page, state.selection = sleep, 0
 	case is(line, "status"):
 		state.page = status
+	case is(line, "back") && (state.page == device || state.page == power):
+		state.page, state.selection = settings, 2+state.page-device
 	case is(line, "back"), is(line, "home"):
-		if state.page == settings || state.page == timer {
-			state.selection = state.page - status
+		if state.page == settings || state.page == device || state.page == power {
+			state.selection = settings - status
+		} else if state.page == timer {
+			state.selection = timer - status
 		}
 		state.page = home
 	case is(line, "splash"):
@@ -192,6 +231,12 @@ func dispatch(state *coreState, line []byte, draft *byte) uint32 {
 		}
 	case state.page == settings:
 		return settingsCommand(state, line)
+	case state.page == device && (is(line, "left") || is(line, "up")):
+		state.selection = (state.selection + 4) % 5
+	case state.page == device && (is(line, "right") || is(line, "down") || is(line, "open")):
+		state.selection = (state.selection + 1) % 5
+	case state.page == power:
+		return powerCommand(state, line)
 	default:
 		return unknown
 	}
@@ -200,8 +245,11 @@ func dispatch(state *coreState, line []byte, draft *byte) uint32 {
 
 func settingsCommand(state *coreState, line []byte) uint32 {
 	switch {
-	case is(line, "up"), is(line, "down"):
-		state.selection ^= 1
+	case is(line, "up"):
+		state.selection = (state.selection + 3) % 4
+		return show
+	case is(line, "down"):
+		state.selection = (state.selection + 1) % 4
 		return show
 	case is(line, "text-prev"):
 		state.selection = 0
@@ -219,15 +267,56 @@ func settingsCommand(state *coreState, line []byte) uint32 {
 		if state.selection == 0 {
 			return textPrev
 		}
-		return themePrev
-	case is(line, "open"), is(line, "right"):
-		if state.selection == 0 {
-			return textNext
+		if state.selection == 1 {
+			return themePrev
 		}
-		return themeNext
+		return show
+	case is(line, "open"), is(line, "right"):
+		switch state.selection {
+		case 0:
+			return textNext
+		case 1:
+			return themeNext
+		case 2:
+			state.page, state.selection = device, 0
+		case 3:
+			state.page, state.selection = power, 0
+		default:
+			return unknown
+		}
+		return show
 	default:
 		return unknown
 	}
+}
+
+func powerCommand(state *coreState, line []byte) uint32 {
+	switch {
+	case is(line, "up"):
+		state.selection = (state.selection + 2) % 3
+	case is(line, "down"):
+		state.selection = (state.selection + 1) % 3
+	case is(line, "saver-toggle"):
+		state.selection = 0
+		return saverToggle
+	case is(line, "sensors-toggle"):
+		state.selection = 1
+		return sensorsToggle
+	case is(line, "open"), is(line, "left"), is(line, "right"):
+		switch state.selection {
+		case 0:
+			return saverToggle
+		case 1:
+			return sensorsToggle
+		case 2:
+			state.page, state.selection = sleep, 0
+		default:
+			return unknown
+		}
+	default:
+		return unknown
+	}
+	return show
 }
 
 func edit(state *coreState, line, draft []byte) uint32 {

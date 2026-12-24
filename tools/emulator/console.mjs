@@ -40,11 +40,21 @@ export function inspect(bytes) {
 }
 
 // Open also advances the selected preference when Settings is on screen.
-export const displayWrites = new Set(['open', 'text-prev', 'text-next', 'theme-prev', 'theme-next']);
+export const displayWrites = new Set(['open', 'left', 'right', 'saver-toggle', 'sensors-toggle', 'sleep', 'wake', 'text-prev', 'text-next', 'theme-prev', 'theme-next']);
 export const commands = new Set([
-  'home', 'up', 'down', 'back', 'splash', 'status', 'reboot', 'frame', 'notes', 'settings', ...displayWrites, 'timer', 'reset', 'event-write', 'event-read',
+  'home', 'up', 'down', 'back', 'splash', 'status', 'reboot', 'frame', 'notes', 'settings', 'device', 'power', ...displayWrites, 'timer', 'reset', 'event-write', 'event-read',
 ]);
 export const limit = 512;
+
+const pages = ['Splash', 'Home', 'Status', 'About', 'Notes', 'Settings', 'Timer', 'Device', 'Power', 'Sleep'];
+export function runtimeReport(lines) {
+  const reports = lines.filter(line => line.startsWith('RUNTIME '));
+  const fields = /^RUNTIME ([0-9]) ([0-4]) (\d{1,2}) ([0-9a-f]{8}) (OK|ERROR)$/.exec(reports[0]);
+  if (reports.length !== 1 || !fields || +fields[3] > 63 ||
+      (parseInt(fields[4], 16) & ~featureMask(board.supported))) throw Error('Invalid runtime report');
+  return { page: pages[fields[1]], selection: +fields[2], power: +fields[3], ready: parseInt(fields[4], 16),
+    saved: fields[5] === 'OK' };
+}
 
 export function displayReport(lines) {
   const reports = lines.filter(line => line.startsWith('DISPLAY '));
@@ -230,6 +240,7 @@ class Console {
     if (!select && command !== 'status') this.send('app');
     this.send('prefs');
     this.send('features');
+    this.send('runtime');
     this.send('event-status');
     this.send('frame');
     const log = await this.until('FRAME 240 320');
@@ -253,7 +264,7 @@ class Console {
     }
     if (select && pkg?.id !== 'notes-' + command.slice(4)) throw new Error('Unconfirmed app selection');
     const state = { core: this.core, app: wasm?.app ?? 'none', wasm, package: pkg,
-      apps: inventory(log, pkg), access: pkg?.access ?? 'read', display: displayReport(log), device: deviceReport(log),
+      apps: inventory(log, pkg), access: pkg?.access ?? 'read', display: displayReport(log), device: deviceReport(log), runtime: runtimeReport(log),
       boot: this.banner, pixels: rows.join(''), output: [] };
     const event = log.find(line => line.startsWith('EVENT ') && line !== 'EVENT ERROR');
     if (event) {
@@ -265,7 +276,7 @@ class Console {
         running: match[4] === '1', access: match[5], error: log.includes('EVENT ERROR') };
     }
     for (const line of log) {
-      if (line === 'NO EVENT' || line.startsWith('DISPLAY ') || line.startsWith('DEVICE ')) continue;
+      if (line === 'NO EVENT' || line.startsWith('RUNTIME ') || line.startsWith('DISPLAY ') || line.startsWith('DEVICE ')) continue;
       if (line.startsWith('NOTE ')) {
         if (!/^NOTE (?:[0-9a-f]{2}){0,512}$/.test(line)) throw new Error('Notes unavailable');
         state.note = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(Buffer.from(line.slice(5), 'hex'));

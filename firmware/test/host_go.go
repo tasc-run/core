@@ -18,6 +18,9 @@ func tasc_missing(enabled, required uint32) uint32 {
 	return coreMissing(enabled, required)
 }
 
+//export tasc_power
+func tasc_power(flags, battery uint32) uint32 { return corePower(flags, battery) }
+
 //export tasc_step
 func tasc_step(event uint32, state unsafe.Pointer, input *byte, length uint32, draft *byte) uint32 {
 	return coreStep(event, (*coreState)(state), input, length, draft)

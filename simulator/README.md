@@ -16,6 +16,14 @@ Save some text in Notes with Rust, switch to TinyGo, then open Notes again. Try 
 
 Explore the interface in a browser before a board is available. The TypeScript simulator uses Core's theme and control tokens. The [firmware](../firmware/) boots separately in QEMU. The screen has a portrait 3:4 aspect ratio and scales to the viewport. It does not measure e-paper refresh, battery life or memory use.
 
+## Device and power in System Core
+
+Open **Settings → Device**. Step through Display, Input, Services, Sensors and Radios with Prev and Next, the arrow keys or the simulated keyboard. **Ready** means available to an app that declared the feature. **Blocked** means a policy denies access. **Not ready** means the adapter has no active service. **Unsupported** means the target has no such capability.
+
+In Hardware lab, choose **Fix**, open **Settings → Power** and select **5%** in the lab. Core blocks sensor access. Select **Charging** and check Sensors again. Battery saver starts automatically at 10% or less while unplugged. A manual sensor block survives charging and Core changes. **Sleep now** suspends virtual services until a key press or tap. This tests UI and policy only.
+
+Choose **Partial preview** to inspect changed regions and the five-update limit. Turn **Touch off** to navigate with the keyboard, virtual buttons or a trackball. The trackball accepts a swipe or a tap. Reset simulation removes accessories and lab overrides. It keeps your saved preferences.
+
 ## Timer and Hardware lab
 
 In System Core, open **Home → Timer**. Use the arrows to select a duration, Enter to start or pause and Reset to return to the preset. The browser loads the [same Timer packages](../experiments/timer-wasm/) as the local monitor. It accepts only the pinned Rust and Go builds. Choosing a Core and choosing a guest are independent. Switch the guest in **Hardware lab → Timer package**.

@@ -21,10 +21,11 @@ export function launcherRows(size: number) {
   return { top: Math.floor((320 - 5 * height) / 2), height, step: height };
 }
 
-export function settingsRows(size: number) {
-  const { height } = homeRows(size);
-  const step = height + 32;
-  return { top: Math.floor((320 - step - height) / 2) + 10, height, step };
+// Settings occupies four rows. Power reserves the first for the battery readout.
+export const settingsRows = homeRows;
+export function powerRows(size: number) {
+  const { top, height, step } = settingsRows(size);
+  return { top: top + step, height, step };
 }
 
 const sizeKey = 'tasc.system.text-size.v1';

@@ -7,6 +7,9 @@
 void device_configure(uint32_t ready, uint32_t allowed);
 // A failed driver stays unavailable until the next boot.
 void device_disable(uint32_t mask);
+uint32_t device_ready(void);
+// Policy may temporarily suppress services. Never resurrect a failed driver.
+void device_power(uint32_t power);
 uint32_t device_enabled(void);
 uint32_t device_missing(uint32_t required);
 void device_report(void (*line)(const char *), const char *feature);

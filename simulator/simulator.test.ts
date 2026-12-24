@@ -151,7 +151,7 @@ test('loopback server exposes the prototype and Core palettes only', async t => 
   assert.match(settings, /id="appearance"/);
   assert.match(settings, /id="device-size"/);
   assert.match(coreHtml, /<button>Settings<\/button>/);
-  for (const kind of ['rust','tinygo']) {
+  for (const kind of ['rust','tinygo','ui','panel']) {
     const module = await get('/wasm/' + kind + '.wasm');
     assert.equal(module.headers.get('content-type'), 'application/wasm');
     assert.ok(WebAssembly.validate(await module.arrayBuffer()));

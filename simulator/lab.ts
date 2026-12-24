@@ -5,7 +5,10 @@ import type { Cartridge } from './model.ts';
 export interface LabState {
   storage: 'ready' | 'full' | 'unavailable';
   timer: boolean;
+  touch: boolean;
+  controller: 'none' | 'buttons' | 'trackball';
   latency: number;
+  partial: boolean;
   cartridge: 'essential' | 'focus' | 'ejected';
   battery: number | null;
   charging: boolean;
@@ -16,7 +19,7 @@ export interface LabState {
 
 export function defaults(cartridge: Cartridge = 'Essential'): LabState {
   return {
-    storage: 'ready', timer: true, latency: 0,
+    storage: 'ready', timer: true, latency: 0, touch: true, controller: 'none', partial: false,
     cartridge: cartridge === 'Focus' ? 'focus' : 'essential',
     battery: null, charging: false, gnss: 'off', online: false, sensors: true,
   };
@@ -52,18 +55,20 @@ export function attachLab(changed: (previous: LabState) => void, cartridge?: Car
   result.setAttribute('role', 'status');
   result.className = 'lab-readout';
 
+  let suspended = false;
+  let sleeping = false;
   function refresh() {
     for (const { button, patch } of controls) {
       const active = (Object.keys(patch) as (keyof LabState)[]).every(key => state[key] === patch[key]);
       button.setAttribute('aria-pressed', String(active));
       button.disabled = !!patch.gnss && !state.sensors;
     }
-    const { battery, gnss, network } = samples(state);
+    const { battery, gnss, network } = samples(suspended ? { ...state, sensors: false } : state);
     const charge = battery ? battery.percent + '%' + (battery.charging ? ' charging' : ' battery') : 'No battery data';
-    const signal = !state.sensors ? 'Sensors blocked' : !gnss ? 'GNSS off' :
+    const signal = suspended ? 'Sensors blocked by Core' : !state.sensors ? 'Sensors blocked' : !gnss ? 'GNSS off' :
       gnss.fix ? 'GNSS fix at 0°, 0°' : 'GNSS signal lost';
-    result.textContent = [charge, signal, network, 'storage ' + state.storage,
-      state.timer ? 'timer ready' : 'timer disabled',
+    result.textContent = [charge, signal, sleeping ? 'network suspended' : network, 'storage ' + state.storage,
+      sleeping ? 'timer suspended' : state.timer ? 'timer ready' : 'timer disabled',
       ...(cartridge ? [mounted(state) ?? 'slot empty'] : [])].join(' · ');
   }
 
@@ -104,6 +109,12 @@ export function attachLab(changed: (previous: LabState) => void, cartridge?: Car
       ['Eject', { cartridge: 'ejected' }]]);
     paragraph('Eject returns Home. Reinsert a cartridge to reopen its apps. Drafts stay in this tab.');
   } else {
+    group('Panel updates', [['Full frames', { partial: false }], ['Partial preview', { partial: true }]]);
+    const updates = paragraph('');
+    updates.id = 'panel-update';
+    paragraph('Partial preview refreshes changed regions with a full redraw after five partial updates. This is a simulated limit.');
+    group('Display input', [['Touch on', { touch: true }], ['Touch off', { touch: false }]]);
+    group('Virtual controller', [['None', { controller: 'none' }], ['Buttons', { controller: 'buttons' }], ['Trackball', { controller: 'trackball' }]]);
     const link = document.createElement('a');
     link.href = '../';
     link.textContent = 'Cartridges';
@@ -120,6 +131,12 @@ export function attachLab(changed: (previous: LabState) => void, cartridge?: Car
     power.capacityMah + ' mAh. Actual revision unverified.');
   refresh();
   return Object.assign(state, {
+    setPolicy(sensorsOff: boolean, asleep: boolean) {
+      if (suspended === sensorsOff && sleeping === asleep) return;
+      suspended = sensorsOff;
+      sleeping = asleep;
+      refresh();
+    },
     // The normal cartridge picker owns persistent selection. Lab overrides never replace it.
     insert(name: Cartridge) {
       cartridge = name;

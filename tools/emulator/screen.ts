@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
-import { caretAt, launcherRows, layoutFor, settingsRows } from '../../simulator/caret.ts';
+import { caretAt, launcherRows, layoutFor } from '../../simulator/caret.ts';
+
+import { navigate, settingsHit } from '../../simulator/input.ts';
 
 type Core = 'rust' | 'tinygo';
 type App = { id: string; revision: number; requested: string[]; events?: boolean };
@@ -14,7 +16,8 @@ type Device = {
   access: 'read' | 'write';
 };
 type Display = { size: number; theme: 'system' | 'light' | 'dark'; saved: boolean };
-type Frame = Device & { display: Display; pixels: string; boot: string[]; output: string[]; revision: string; note?: string };
+type Runtime = { page: string; selection: number; power: number; ready: number; saved: boolean };
+type Frame = Device & { runtime: Runtime; display: Display; pixels: string; boot: string[]; output: string[]; revision: string; note?: string };
 const shortcutNames = new Map([['notes-rust', 'Rust'], ['notes-go', 'Go']]);
 const canvas = document.querySelector('canvas')!;
 const ctx = canvas.getContext('2d')!;
@@ -40,7 +43,6 @@ const access = document.querySelector<HTMLElement>('#access')!;
 const notes = document.querySelector<HTMLButtonElement>('[data-key=notes]')!;
 const homeItems = ['Status', 'About', 'Notes', 'Settings', 'Timer'];
 const timerAccess = document.querySelector<HTMLButtonElement>('#timer-access')!;
-const keys: Record<string, string> = { ArrowUp: 'up', ArrowDown: 'down', Enter: 'open', Escape: 'back' };
 const buttons = [...document.querySelectorAll<HTMLButtonElement>('main [data-key]')];
 const selectors = buttons.filter(button => button.hasAttribute('aria-pressed'));
 const encoder = new TextEncoder();
@@ -54,8 +56,7 @@ let revision = '';
 let home = false;
 let selection = 0;
 let splash = false;
-let settings = false;
-let setting = 'text';
+let page = 'Home';
 let display: Display;
 let displayed = '';
 let previewTimer: number | undefined;
@@ -235,18 +236,23 @@ function renderApps({ package: pkg, apps, device, event }: Device) {
 }
 
 function updateControls() {
-  for (const button of buttons) button.disabled = busy;
+  const asleep = page === 'Sleep';
+  for (const button of buttons) {
+    const key = button.dataset.key!;
+    button.disabled = busy || (asleep && !['wake', 'home', 'reboot'].includes(key) && !key.startsWith('boot-'));
+    if (key === 'wake') button.hidden = !asleep;
+  }
   for (const button of selectors) {
     const key = button.dataset.key!;
     const running = key === 'boot-' + active?.core ||
       (key.startsWith('app-') && active?.package?.id === 'notes-' + key.slice(4)) ||
       (Boolean(active?.package) && key === 'access-' + active?.access);
     button.setAttribute('aria-pressed', String(running));
-    button.disabled = busy || running || !active || button.hasAttribute('data-incompatible') ||
+    button.disabled = busy || (asleep && !key.startsWith('boot-')) || running || !active || button.hasAttribute('data-incompatible') ||
       (key === 'access-write' && !active.package?.requested.includes('write'));
   }
-  openManager.disabled = busy || !active;
-  notes.disabled = busy || !active?.package;
+  openManager.disabled = busy || asleep || !active;
+  notes.disabled = busy || asleep || !active?.package;
   for (const button of manager.querySelectorAll('button')) {
     button.disabled = busy || (!active && button.id !== 'close-manager') || button.hasAttribute('data-incompatible');
   }
@@ -393,14 +399,11 @@ async function send(key: string, payload?: string | File | ArrayBuffer, digest?:
     output.textContent = [...boot, ...lines].join('\n');
     output.scrollTop = output.scrollHeight;
     const editing = Boolean(active.package) && typeof text === 'string';
-    home = lines.includes('Home') || switching || key === 'reboot';
-    settings = lines.includes('Settings');
-    if (settings) setting = lines.includes('> Theme') ? 'theme' : 'text';
-    if (home) {
-      const selected = homeItems.findIndex(name => lines.includes('> ' + name));
-      selection = selected < 0 ? 0 : selected;
-    }
-    splash = lines.includes('tasc.');
+    page = frame.runtime.page;
+    home = page === 'Home';
+    selection = frame.runtime.selection;
+    splash = page === 'Splash';
+    canvas.setAttribute('aria-label', 'Tasc · ' + page);
     canvas.classList.add('interactive');
     if (editing && editor.hidden) serial.open = false;
     if (!editing && !editor.hidden) serial.open = true;
@@ -412,6 +415,7 @@ async function send(key: string, payload?: string | File | ArrayBuffer, digest?:
       if (!managing || key === 'launch') note.focus({ preventScroll: true });
     }
     state.textContent = 'QEMU connected · ' + (active.core === 'rust' ? 'Rust' : 'TinyGo') + ' Core'
+      + ' · ' + page + (frame.runtime.saved ? '' : ' · Power settings not saved')
       + (display.saved ? '' : ' · Display settings not saved');
     if (!active.event && lines.includes('Timer')) state.textContent = 'Install Timer from App Manager to use it on this device.';
     if (managing) {
@@ -448,6 +452,11 @@ canvas.addEventListener('click', async event => {
   const bounds = canvas.getBoundingClientRect();
   const x = Math.floor((event.clientX - bounds.left) * canvas.width / bounds.width);
   const y = Math.floor((event.clientY - bounds.top) * canvas.height / bounds.height);
+  if (['Settings', 'Power', 'Device', 'Sleep'].includes(page)) {
+    const action = settingsHit(page, display.size, x, y);
+    if (action) await send(action);
+    return;
+  }
   if (home) {
     const { top, height, step } = launcherRows(display.size);
     const row = Math.floor((y - top) / step);
@@ -469,11 +478,6 @@ canvas.addEventListener('click', async event => {
     if (y >= 160 && y < 208 && !active.event.running && (x < 72 || x >= 168)) send(x < 72 ? 'up' : 'down');
     else if (y >= 211 && y < 256) timerAccess.click();
     else if (y >= Math.min(266, layout.button) && y < 310) send(x < 146 ? 'open' : 'reset');
-  } else if (settings) {
-    const { top, height, step } = settingsRows(display.size);
-    const row = Math.floor((y - top) / step);
-    if (x < 12 || x >= 228 || row < 0 || row > 1 || (y - top) % step >= height) return;
-    send((row === 0 ? 'text' : 'theme') + (x < 60 ? '-prev' : '-next'));
   } else if (editor.hidden) return;
   else if (y < layout.footer) {
     const position = caretAt(note.value, note.selectionEnd, x, y, display.size);
@@ -487,11 +491,16 @@ canvas.addEventListener('click', async event => {
 });
 document.addEventListener('keydown', event => {
   if (manager.open || event.isComposing || event.repeat) return;
+  if (page === 'Sleep' && !event.ctrlKey && !event.metaKey && !['Tab', 'Shift', 'Alt', 'Control', 'Meta'].includes(event.key)) {
+    event.preventDefault();
+    void send('wake');
+    return;
+  }
   if (event.altKey && !event.ctrlKey && !event.metaKey) {
     const altKey = event.code || event.key;
     const action = altKey === 'Enter' ? 'home' : altKey === 'Backspace' ? 'back'
-      : (home || settings || active?.event) && (altKey === 'KeyE' || altKey === 'Digit2') ? 'up'
-      : (home || settings || active?.event) && (altKey === 'KeyX' || altKey === 'Digit8') ? 'down' : undefined;
+      : (['Home', 'Settings', 'Power', 'Device'].includes(page) || active?.event) && (altKey === 'KeyE' || altKey === 'Digit2') ? 'up'
+      : (['Home', 'Settings', 'Power', 'Device'].includes(page) || active?.event) && (altKey === 'KeyX' || altKey === 'Digit8') ? 'down' : undefined;
     if (action) {
       event.preventDefault();
       send(action);
@@ -511,8 +520,7 @@ document.addEventListener('keydown', event => {
     return;
   }
   if (event.key === 'Enter' && event.target instanceof Element && event.target.matches('button,summary')) return;
-  const command = settings && event.key === 'ArrowLeft' ? setting + '-prev'
-    : settings && event.key === 'ArrowRight' ? setting + '-next' : keys[event.key];
+  const command = navigate(page, { source: 'keyboard', key: event.key });
   if (command) {
     event.preventDefault();
     send(command);

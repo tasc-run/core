@@ -45,6 +45,16 @@ static bool save_note(const char *text)
     return true;
 }
 
+static uint8_t power_prefs;
+static bool power_write_failed;
+static bool load_power(uint8_t *value) { *value = power_prefs; return true; }
+static bool save_power(uint8_t value)
+{
+    if (power_write_failed) return false;
+    power_prefs = value;
+    return true;
+}
+
 static DisplayPrefs display;
 static unsigned display_writes;
 static bool display_read_failed, display_write_failed, display_mismatch;
@@ -67,7 +77,7 @@ static bool save_display(const DisplayPrefs *prefs)
 
 static const Platform platform = {
     "esp32s3", "0.1.0-dev", free_heap, init_storage, record, load_note, save_note,
-    NULL, NULL, NULL, NULL, NULL, load_display, save_display, NULL
+    NULL, NULL, NULL, NULL, NULL, load_display, save_display, NULL, load_power, save_power
 };
 
 static void reset_output(void)
@@ -288,6 +298,45 @@ static bool remove_app(char *args, const char *current, char *restored)
     return true;
 }
 
+static void device_power_test(void)
+{
+    device_configure(QEMU_READY | FEATURE_GNSS, FEATURE_ALL);
+    power_prefs = 0;
+    shell_boot(&shell, &platform);
+    send("settings\ndown\ndown\nopen\n");
+    assert(shell.core.page == DEVICE && shell.core.selection == 0);
+    send("left\n");
+    assert(shell.core.selection == 4);
+    send("back\n");
+    assert(shell.core.page == SETTINGS && shell.core.selection == 2);
+    send("down\nopen\nopen\n");
+    assert(shell.core.page == POWER && shell.power == (POWER_SAVER | POWER_SAVING | POWER_SENSORS_BLOCKED));
+    assert(device_missing(FEATURE_GNSS) && (device_ready() & FEATURE_GNSS));
+    shell_boot(&shell, &platform);
+    assert(shell.power & POWER_SAVING);
+    send("power\nsaver-toggle\nsensors-toggle\n");
+    assert(shell.power == (POWER_BLOCK_SENSORS | POWER_SENSORS_BLOCKED));
+    send("sensors-toggle\n");
+    assert((device_enabled() & FEATURE_GNSS) && !shell.power);
+    device_disable(FEATURE_STORAGE);
+    send("sleep\n");
+    assert(shell.core.page == SLEEP && (shell.power & POWER_SLEEPING) && device_missing(FEATURE_TIMER));
+    send("status\nnote clear\nsettings\n");
+    assert(shell.core.page == SLEEP && !strcmp(stored, "Verify"));
+    send("wake\n");
+    assert(shell.core.page == HOME && !shell.power && (device_enabled() & FEATURE_TIMER));
+    assert(device_missing(FEATURE_STORAGE));
+    power_write_failed = true;
+    send("power\nopen\n");
+    assert(shell.power_error && shell.power & POWER_SAVING);
+    power_write_failed = false;
+    power_prefs = 0xff;
+    shell_boot(&shell, &platform);
+    assert(shell.power_error && (shell.power & POWER_SENSORS_BLOCKED));
+    power_prefs = 0;
+    device_configure(QEMU_READY, FEATURE_ALL);
+}
+
 static void settings(void)
 {
     unsigned before = writes;
@@ -302,7 +351,7 @@ static void settings(void)
     assert(strstr(output, "> Timer\n"));
     send("up\nopen\n");
     assert(!strcmp(output, "Home\n  Status\n  About\n  Notes\n> Settings\n  Timer\n"
-                           "Settings\n> Text size\n  Theme\n"));
+                           "Settings\n> Text size\n  Theme\n  Device\n  Power\n"));
     send("left\ndown\n");
     assert(strstr(output, "Settings\n  Text size\n> Theme\n"));
     send("left\n");
@@ -436,6 +485,7 @@ int main(void)
     assert(strcmp(output, "Rebooting.\n") == 0);
 
     notes();
+    device_power_test();
     settings();
     reset_output();
     storage_ready = false;

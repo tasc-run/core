@@ -36,6 +36,8 @@ typedef struct {
     bool (*load_display)(DisplayPrefs *prefs);
     bool (*save_display)(const DisplayPrefs *prefs);
     const EventDriver *events;
+    bool (*load_power)(uint8_t *prefs);
+    bool (*save_power)(uint8_t prefs);
 } Platform;
 
 typedef struct {
@@ -46,6 +48,9 @@ typedef struct {
     uint8_t theme;
     bool display_error;
     bool event_error;
+    uint8_t power_prefs;
+    bool power_error;
+    uint32_t power;
     uint32_t tick;
     bool invalid;
     uint8_t draft[NOTE_BYTES + 1];

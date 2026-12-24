@@ -1,0 +1,50 @@
+# Native Tasc UI
+
+The browser and firmware use the same [C renderer](ui.c). Its [widget API](ui_widgets.h) draws into a 240 × 320 logical frame. Each row has 30 bytes with the leftmost pixel in the most significant bit. The display adapter handles delivery and palette. The UI does not allocate memory, read hardware or take ownership of strings. The widget API is for trusted firmware code. The current [event interface](../../experiments/timer-wasm/) exposes only the countdown view to guest apps.
+
+## Share controls with the website
+
+[Core](../../src/ui/components.json) owns the component metrics. Workspace generates [ui_contract.h](ui_contract.h) and [components.css](https://github.com/tasc-run/web/blob/main/public/components.css) together. Run `pnpm ui:sync` after editing the contract and `pnpm check` to catch drift. The [Notes preview](https://docs.tasc.run/#note-preview) uses HTML controls and the TrueType build of Tasc Terminal. Native screens use the bitmap build. The two targets share spacing, strokes and progress height. Native sizes follow the device type scale.
+
+## Compose a screen
+
+Call `ui_begin(size)` once per frame. It clears the frame and selects a [Tasc Terminal layout](../fonts/) for 12, 14, 15 or 17 px, with 15 px as the fallback. Every component draws immediately. Use logical pixel coordinates and valid UTF-8. Keep labels short enough for the largest body size. Single-line text that cannot fit is omitted. Keep bounds within the logical panel. A true ink value draws the foreground in either palette.
+
+```c
+#include "ui_widgets.h"
+
+void draw_choice(unsigned size, bool accepted)
+{
+    const Layout *layout = ui_begin(size);
+    UiRect actions = {12, layout->button, 216, 310 - layout->button};
+    ui_dialog(layout, (UiRect){12, 100, 216, 110}, "Apply?", "Choose an action");
+    ui_button(layout, ui_grid(actions, 2, 1, 8, 0), "Cancel", !accepted, true);
+    ui_button(layout, ui_grid(actions, 2, 1, 8, 1), "Apply", accepted, true);
+}
+```
+
+| Component | Entry point | Example |
+| --- | --- | --- |
+| Text | `ui_text` | Align device properties and values on opposite edges. |
+| Button | `ui_button` | Use a primary action and a secondary action in Notes, Timer and Device. |
+| Input | `ui_input_field` | Draw a multiline field with wrapping, scrolling, selection and a caret. Supply validated UTF-8 with byte offsets on scalar boundaries, at most 512 bytes. Returns the byte count. |
+| List | `ui_list` | Draw Home with an inverted focus row. |
+| Select | `ui_select` | Choose text size or theme with previous and next chevrons. |
+| Toggle | `ui_toggle` | Display the binary preference and its current label in Power. |
+| Dialog | `ui_dialog` | Draw the sleep notice and wake instructions. The caller handles dismissal. |
+| Icon | `ui_icon` | Draw a previous or next chevron at the current optical size. |
+| Progress | `ui_progress` | Draw countdown progress or a battery level against a maximum of 1–65,535. |
+| Stack | `ui_stack` | Lay out equal rows with integer gutters and zero-based indices. |
+| Grid | `ui_grid` | Divide the available area into rows and columns in row-major order. |
+
+## Focus, touch and device state
+
+Core owns selection and transitions. Use [the shared touch geometry](../../simulator/caret.ts) to map pointer events. Settings has four rows, Size, Theme, Device and Power. The first two step either way. Power reserves one row for battery status. Its three controls map to the remaining rows. Focus uses inverse ink, so it remains visible without color. Back and Home stay in the header.
+
+- `ui_device` displays Display, Input, Services, Sensors and Radios. Each feature is **Unsupported** if absent from the profile, **Not ready** if its adapter is unavailable, **Blocked** if policy disables it, and **Ready** otherwise. Prev and Next start at the layout’s action baseline and split at x = 120. An enabled input is still virtual on the simulator and QEMU.
+- `ui_power` accepts a percentage or an unknown value outside 0–100. Unknown battery state has no progress bar. The controls show manual preferences. The footer shows effective sensor policy and automatic saving. The [Core flags](core.h) carry policy and charging status. Bit 6 signals an unconfirmed preference write.
+- `ui_sleep` draws a static wake prompt. The frame alone provides no proof of electrical sleep on a real device.
+
+## Verification
+
+Run `node firmware/fonts/build.ts` and `node --test simulator/wasm/ui.test.ts` from Core. Rebuild the browser renderer from Workspace using `docker compose run --rm --no-deps -T -v "$PWD/../core/simulator/wasm:/simulator/wasm" firmware sh test/ui-wasm.sh --update`. Omit `--update` to compare a clean build with the checked-in bytes. Run `pnpm firmware:test` from Workspace to compare the browser and firmware frames using disposable flash.

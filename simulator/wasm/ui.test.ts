@@ -2,11 +2,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
-import { caretAt, launcherRows, layoutFor, layouts, settingsRows } from '../caret.ts';
+import { caretAt, launcherRows, layoutFor, layouts, powerRows, settingsRows } from '../caret.ts';
 import { optical } from '../../firmware/fonts/optical.ts';
 import { drawings } from '../../firmware/fonts/terminal.ts';
 import { trueType } from '../../firmware/fonts/truetype.ts';
 import { createUI } from './ui.ts';
+import { featureMask, features } from '../../firmware/drivers/device.ts';
 
 const read = (file: string) => readFileSync(new URL(file, import.meta.url));
 const binary = Uint8Array.from(read('./ui.wasm')).buffer;
@@ -76,9 +77,9 @@ test('Home focus, hit regions and system bars follow the same scale on every pag
     assert.ok(!Buffer.from(about).equals(status));
     const settings = render.system({ ...state, page: 'Settings' }, size).slice();
     const rows = settingsRows(size);
-    for (const selection of [0, 1] as const) {
+    for (const selection of [0, 1, 2, 3] as const) {
       const screen = render.system({ ...state, page: 'Settings', selection }, size);
-      for (const row of [0, 1]) for (let y = 0; y < rows.height; y++) {
+      for (const row of [0, 1, 2, 3]) for (let y = 0; y < rows.height; y++) {
         assert.equal(ink(screen, 17, rows.top + row * rows.step + y),
           row === selection || y === 0 || y === rows.height - 1);
       }
@@ -157,5 +158,75 @@ test('Timer renders distinct native states at every system text size', () => {
       frames.add(frame.toString('hex'));
     }
     assert.equal(frames.size, 6);
+  }
+});
+
+test('Device separates four capability states on the correct page for every feature', () => {
+  const pages = [
+    ['display', 'epaper', 'monochrome', 'grayscale', 'color', 'partial-refresh'],
+    ['keyboard', 'touch', 'buttons', 'trackball'],
+    ['storage', 'clock', 'timer'],
+    ['battery', 'gnss', 'imu'],
+    ['wifi', 'bluetooth', 'lora'],
+  ] as const;
+  assert.deepEqual(pages.flat().sort(), [...features].sort());
+  const all = featureMask(features);
+  for (const { size, header, button } of layouts) {
+    const ready = pages.map((_, page) => render.device(page, size, all, all, all).slice());
+    assert.equal(new Set(ready.map(frame => Buffer.from(frame).toString('hex'))).size, pages.length);
+    assert.deepEqual(render.device(99, size, all, all, all), ready[0]);
+    for (const [page, names] of pages.entries()) {
+      // Bottom actions share one baseline and the gutter at x=120 is empty.
+      assert.ok(ink(ready[page], 55, button) && ink(ready[page], 175, button));
+      assert.ok(!ink(ready[page], 120, button));
+      const first = 2 * header - 4;
+      const height = button - first - 6;
+      for (const [row, name] of names.entries()) {
+        const without = all & ~featureMask([name]);
+        const start = 30 * (first + Math.floor(row * height / names.length));
+        const end = 30 * (first + Math.floor((row + 1) * height / names.length));
+        const states = new Set([Buffer.from(ready[page].subarray(start, end)).toString('hex')]);
+        for (const masks of [[without, without, without], [all, without, without], [all, all, without]] as const) {
+          const frame = render.device(page, size, ...masks);
+          assert.deepEqual(frame.subarray(0, start), ready[page].subarray(0, start));
+          assert.deepEqual(frame.subarray(end), ready[page].subarray(end));
+          states.add(Buffer.from(frame.subarray(start, end)).toString('hex'));
+        }
+        assert.equal(states.size, 4, name + ' at ' + size);
+      }
+    }
+  }
+});
+
+test('Power focus, battery progress and preferences follow the device geometry', () => {
+  for (const { size, header } of layouts) {
+    const rows = powerRows(size);
+    const battery = settingsRows(size);
+    assert.equal(rows.top, battery.top + battery.step);
+    assert.ok(rows.top + 2 * rows.step + rows.height <= 320 - header);
+    for (let selection = 0; selection < 3; selection++) {
+      const frame = render.power(selection, size, 0, 0xffffffff);
+      for (let row = 0; row < 3; row++) for (let y = 0; y < rows.height; y++) {
+        assert.equal(ink(frame, 17, rows.top + row * rows.step + y),
+          row === selection || y === 0 || y === rows.height - 1);
+      }
+    }
+    const bar = battery.top + battery.height - 8;
+    for (const percent of [0, 5, 50, 100, 101, 0xffffffff]) {
+      const frame = render.power(0, size, 0, percent);
+      for (let x = 0; x < 216; x++) {
+        assert.equal(ink(frame, 12 + x, bar), percent <= 100 && x < Math.floor(216 * percent / 100));
+        assert.equal(ink(frame, 12 + x, bar + 2), percent <= 100);
+      }
+    }
+    assert.deepEqual(render.power(0, size, 8, 0xffffffff).slice(), render.power(0, size, 0, 101));
+    const states = new Set([0, 8, 16 | 32, 1 | 16 | 32, 2 | 32, 64].map(flags =>
+      Buffer.from(render.power(0, size, flags, 5)).toString('hex')));
+    assert.equal(states.size, 6);
+    const dialog = render.sleep(size);
+    assert.ok(ink(dialog, 12, 160 - header));
+    assert.ok(ink(dialog, 227, 159 + header));
+    assert.ok(!dialog.subarray(0, 30 * (160 - header)).some(Boolean));
+    assert.ok(!dialog.subarray(30 * (160 + header)).some(Boolean));
   }
 });

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "screen.h"
 #include "ui.h"
+#include "capabilities.h"
+#include "panel.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -21,6 +23,18 @@ void screen_draw(const Shell *shell)
 {
     const CoreState *state = &shell->core;
     dark = shell->theme == UI_DARK;
+    if (state->page == DEVICE) {
+        ui_device(state->selection, shell->text_size, BOARD_SUPPORTED, device_ready(), device_enabled());
+        return;
+    }
+    if (state->page == POWER) {
+        ui_power(state->selection, shell->text_size, shell->power | (shell->power_error ? UI_POWER_ERROR : 0), UINT32_MAX);
+        return;
+    }
+    if (state->page == SLEEP) {
+        ui_sleep(shell->text_size);
+        return;
+    }
     if (state->page == TIMER) {
         uint32_t remaining, duration;
         bool running, writable;
@@ -52,10 +66,19 @@ void screen_dump(void (*line)(const char *text))
     static const char digits[] = "0123456789abcdef";
     char row[STRIDE * 2 + 1];
     row[STRIDE * 2] = '\0';
+    // UART always sends full snapshots. Stream one scanline at a time so a
+    // maximum-size app can be staged while the previous VM remains resident.
+    uint8_t output[STRIDE];
+    Panel panel = { .width = WIDTH, .height = 1, .bits = 1, .pitch_um = BOARD_PITCH_UM,
+                    .ink = !dark, .paper = dark, .buffer = output, .capacity = sizeof output };
     line("FRAME 240 320");
     for (int y = 0; y < HEIGHT; ++y) {
+        if (panel_present(&panel, pixels[y], STRIDE, WIDTH, 1, true) != PANEL_FULL) {
+            line("PANEL ERROR");
+            break;
+        }
         for (int i = 0; i < STRIDE; ++i) {
-            uint8_t byte = dark ? (uint8_t)~pixels[y][i] : pixels[y][i];
+            uint8_t byte = output[i];
             row[2 * i] = digits[byte >> 4];
             row[2 * i + 1] = digits[byte & 15];
         }

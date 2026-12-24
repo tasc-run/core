@@ -2,7 +2,7 @@
 // Stable bit positions in a .tasc header and in the guest feature query. Append only.
 export const features = ['display', 'keyboard', 'touch', 'storage', 'clock', 'timer',
   'wifi', 'bluetooth', 'gnss', 'lora', 'imu', 'battery',
-  'epaper', 'monochrome', 'grayscale', 'color', 'partial-refresh'] as const;
+  'epaper', 'monochrome', 'grayscale', 'color', 'partial-refresh', 'buttons', 'trackball'] as const;
 export type Feature = typeof features[number];
 
 export function featureMask(names: readonly Feature[]) {

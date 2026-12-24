@@ -48,6 +48,10 @@ try {
         (tasc_missing(0, 0x80000000) >>> 0) !== 0x80000000) {
       throw Error('Unexpected Core capability masks: ' + file);
     }
+    const { tasc_power } = instance.exports;
+    if (tasc_power(0, 10) !== 48 || tasc_power(8, 10) !== 8 || tasc_power(0, 0xffffffff) !== 0) {
+      throw Error('Unexpected Core power policy: ' + file);
+    }
     outputs.set(file, bytes);
   }
   const manifest = Object.fromEntries(files.map(file => [file, digest(outputs.get(file) ?? read(file))]));

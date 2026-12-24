@@ -51,9 +51,17 @@ func TestABIAndNavigation(t *testing.T) {
 		{"open", show, notes, 2}, {"home", show, home, 2}, {"down", show, home, 3},
 		{"open", show, settings, 0}, {"left", textPrev, settings, 0},
 		{"right", textNext, settings, 0}, {"open", textNext, settings, 0},
-		{"up", show, settings, 1}, {"left", themePrev, settings, 1},
+		{"down", show, settings, 1}, {"left", themePrev, settings, 1},
 		{"right", themeNext, settings, 1}, {"open", themeNext, settings, 1},
-		{"down", show, settings, 0}, {"theme-prev", themePrev, settings, 1},
+		{"up", show, settings, 0}, {"up", show, settings, 3},
+		{"up", show, settings, 2}, {"right", show, device, 0},
+		{"left", show, device, 4}, {"open", show, device, 0},
+		{"back", show, settings, 2}, {"down", show, settings, 3},
+		{"open", show, power, 0}, {"open", saverToggle, power, 0},
+		{"sensors-toggle", sensorsToggle, power, 1}, {"saver-toggle", saverToggle, power, 0},
+		{"down", show, power, 1}, {"left", sensorsToggle, power, 1},
+		{"back", show, settings, 3}, {"down", show, settings, 0},
+		{"theme-prev", themePrev, settings, 1},
 		{"text-next", textNext, settings, 0}, {"theme-next", themeNext, settings, 1},
 		{"text-prev", textPrev, settings, 0}, {"back", show, home, 3},
 		{"text-next", unknown, home, 3}, {"settings", show, settings, 0},
@@ -66,6 +74,25 @@ func TestABIAndNavigation(t *testing.T) {
 		if got := f.step(command, v.line); got != v.action || f.state.page != v.page || f.state.selection != v.selection {
 			t.Fatalf("%q returned %d, page %d, selection %d", v.line, got, f.state.page, f.state.selection)
 		}
+	}
+}
+
+func TestPowerAndWake(t *testing.T) {
+	const missing = ^uint32(0)
+	if corePower(0, 10) != 48 || corePower(0, missing) != 0 || corePower(8, 0) != 8 ||
+		corePower(9, 100) != 57 || corePower(2, 100) != 34 || corePower(4, missing) != 52 {
+		t.Fatal("incorrect power policy")
+	}
+	var f fixture
+	f.step(boot, "keep")
+	for _, line := range []string{"power", "up", "open", "notes", "write discard", "down"} {
+		if f.step(command, line) != show {
+			t.Fatalf("unexpected action for %q", line)
+		}
+	}
+	if f.state.page != sleep || f.step(command, "wake") != show || f.state.page != home ||
+		f.state.selection != 3 || string(f.state.note[:5]) != "keep\x00" {
+		t.Fatal("sleep or wake changed the note or lost Settings focus")
 	}
 }
 

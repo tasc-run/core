@@ -94,6 +94,27 @@ static bool save_display(const DisplayPrefs *prefs)
     return ok;
 }
 
+// Separate record keeps older display settings readable after a firmware update.
+static bool load_power(uint8_t *prefs)
+{
+    nvs_handle_t handle;
+    esp_err_t result = nvs_open("power", NVS_READONLY, &handle);
+    if (result == ESP_ERR_NVS_NOT_FOUND) return true;
+    if (result != ESP_OK) return false;
+    result = nvs_get_u8(handle, "prefs_v1", prefs);
+    nvs_close(handle);
+    return result == ESP_OK || result == ESP_ERR_NVS_NOT_FOUND;
+}
+
+static bool save_power(uint8_t prefs)
+{
+    nvs_handle_t handle;
+    if (nvs_open("power", NVS_READWRITE, &handle) != ESP_OK) return false;
+    bool ok = nvs_set_u8(handle, "prefs_v1", prefs) == ESP_OK && nvs_commit(handle) == ESP_OK;
+    nvs_close(handle);
+    return ok;
+}
+
 static bool load_note(char *text)
 {
     nvs_handle_t handle;
@@ -160,13 +181,16 @@ void app_main(void)
         .load_display = load_display,
         .save_display = save_display,
         .events = &events,
+        .load_power = load_power,
+        .save_power = save_power,
     };
     ESP_ERROR_CHECK(uart_driver_install(UART_NUM_0, 2048, 0, 0, NULL, 0));
     static Shell shell;
     shell_boot(&shell, &platform);
     for (;;) {
         unsigned char byte;
-        TickType_t wait = shell.core.page == TIMER ? pdMS_TO_TICKS(200) : portMAX_DELAY;
+        unsigned poll_ms = (shell.power & POWER_SAVING) ? 1000 : 200;
+        TickType_t wait = shell.core.page == TIMER ? pdMS_TO_TICKS(poll_ms) : portMAX_DELAY;
         if (uart_read_bytes(UART_NUM_0, &byte, 1, wait) != 1) {
             shell_poll(&shell);
         } else if (shell_receive(&shell, byte)) {

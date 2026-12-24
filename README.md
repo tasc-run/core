@@ -18,7 +18,7 @@ Try the [cartridge simulator](https://sim.tasc.run/) or run the [Rust and TinyGo
 
 The [device profile](firmware/drivers/) identifies the LILYGO T-Deck Pro. Open **Device & display** to see which features the current session provides. Both cores check app requirements before activation. The browser’s **Hardware lab** can simulate service failures and sensor states. Physical sensor and radio drivers still need hardware work.
 
-[Tasc UI](firmware/fonts/) draws Home, Status, About, Notes, Settings and Timer with one 240 × 320 monochrome renderer in the Core simulator and local QEMU. Open **Home → Settings** to choose 12, 14, 15 or 17 px for Tasc Terminal and a System, Light or Dark theme. Both settings survive restarts and Core switches. The wider UI framework and physical e-paper tests remain open.
+[Tasc UI](firmware/fonts/) draws Home, Status, About, Notes, Settings and Timer with one 240 × 320 monochrome renderer in the Core simulator and local QEMU. Open **Home → Settings** to choose 12, 14, 15 or 17 px for Tasc Terminal and a System, Light or Dark theme. Both settings survive restarts and Core switches. Open **Device** to check what an app can use and **Power** to control sensor access or try simulated sleep. The [native controls](firmware/main/ui.md) and [Astro components](https://github.com/tasc-run/web/tree/main/src/components) share a [design contract](src/ui/components.json). The TSX compiler and physical e-paper tests remain open.
 
 ## Development
 

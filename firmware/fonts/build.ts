@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { optical } from './optical.ts';
 import { drawings } from './terminal.ts';
-import { layouts, homeRows, settingsRows } from '../../simulator/caret.ts';
+import { layouts, homeRows } from '../../simulator/caret.ts';
 import { trueType } from './truetype.ts';
 
 const dir = import.meta.dirname;
@@ -46,13 +46,8 @@ const layoutRows = layouts.map(l => {
     throw Error('Overlapping UI at ' + l.size);
   const menu = homeRows(l.size);
   if (menu.top < l.header || menu.top + menu.step * 3 + menu.height > 320 - l.header)
-    throw Error('Overlapping Home rows at ' + l.size);
-  const settings = settingsRows(l.size);
-  if (settings.top - l.caption - 8 < l.header || settings.step < settings.height + l.caption + 8 ||
-      settings.top + settings.step + settings.height > 320 - l.header)
-    throw Error('Overlapping Settings rows at ' + l.size);
+    throw Error('Overlapping menu rows at ' + l.size);
   return '{' + [l.size, l.pitch, l.rows, l.header, l.top, l.footer, l.button, l.radius, menu.top, menu.height, menu.step,
-    settings.top, settings.step,
     faces.get(l.size), faces.get(l.title), faces.get(l.caption)].join(', ') + '}';
 });
 const body = header + 'static const Layout layouts[] = {' + lines(layoutRows, 1) + '\n};\n' + 'enum { BODY_COUNT = ' + codes.length + ', ASCII_COUNT = 95 };\n' +

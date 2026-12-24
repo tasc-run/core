@@ -6,7 +6,7 @@ out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 run_suite() {
     "${CC:-cc}" -std=c17 -Wall -Wextra -Werror -pedantic -Imain -DEXPECTED_ID="$1" \
-        main/shell.c main/screen.c main/ui.c main/capabilities.c test/shell_test.c "$out/$2.a" -lpthread -ldl -lm -o "$out/check"
+        main/shell.c main/screen.c main/ui.c main/panel.c main/capabilities.c test/shell_test.c "$out/$2.a" -lpthread -ldl -lm -o "$out/check"
     "$out/check"
 }
 rustc --edition 2021 --test cores/rust/lib.rs -o "$out/rust-tests"
@@ -23,6 +23,7 @@ run_suite 2 tinygo
 # same module bytes against fake storage to exercise I/O failures off device.
 if [ -n "${WASM3_ROOT:-}" ]; then
     sh test/ui-wasm.sh
+    sh test/panel-wasm.sh
     node apps/pack.mjs bundle "$out"
     (cd "$out" && ld -r -b binary rust.tasc go.tasc -o guests.o)
     src="$WASM3_ROOT/source"

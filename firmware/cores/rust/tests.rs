@@ -82,10 +82,25 @@ fn identity_layout_and_navigation() {
         ("left", TEXT_PREV, SETTINGS, 0),
         ("right", TEXT_NEXT, SETTINGS, 0),
         ("open", TEXT_NEXT, SETTINGS, 0),
-        ("up", SHOW, SETTINGS, 1),
+        ("down", SHOW, SETTINGS, 1),
         ("left", THEME_PREV, SETTINGS, 1),
         ("right", THEME_NEXT, SETTINGS, 1),
         ("open", THEME_NEXT, SETTINGS, 1),
+        ("up", SHOW, SETTINGS, 0),
+        ("up", SHOW, SETTINGS, 3),
+        ("up", SHOW, SETTINGS, 2),
+        ("right", SHOW, DEVICE, 0),
+        ("left", SHOW, DEVICE, 4),
+        ("open", SHOW, DEVICE, 0),
+        ("back", SHOW, SETTINGS, 2),
+        ("down", SHOW, SETTINGS, 3),
+        ("open", SHOW, POWER, 0),
+        ("open", SAVER_TOGGLE, POWER, 0),
+        ("sensors-toggle", SENSORS_TOGGLE, POWER, 1),
+        ("saver-toggle", SAVER_TOGGLE, POWER, 0),
+        ("down", SHOW, POWER, 1),
+        ("left", SENSORS_TOGGLE, POWER, 1),
+        ("back", SHOW, SETTINGS, 3),
         ("down", SHOW, SETTINGS, 0),
         ("theme-prev", THEME_PREV, SETTINGS, 1),
         ("text-next", TEXT_NEXT, SETTINGS, 0),
@@ -112,6 +127,24 @@ fn identity_layout_and_navigation() {
         assert_eq!(device.state.page, page);
         assert_eq!(device.state.selection, selection);
     }
+}
+
+#[test]
+fn power_and_wake() {
+    assert_eq!(tasc_power(0, 10), 48);
+    assert_eq!(tasc_power(0, u32::MAX), 0);
+    assert_eq!(tasc_power(8, 0), 8);
+    assert_eq!(tasc_power(9, 100), 57);
+    assert_eq!(tasc_power(2, 100), 34);
+    assert_eq!(tasc_power(4, u32::MAX), 52);
+    let mut device = Device::boot(b"keep");
+    for line in ["power", "up", "open", "notes", "write discard", "down"] {
+        assert_eq!(device.step(COMMAND, line.as_bytes()), SHOW);
+    }
+    assert_eq!(device.state.page, SLEEP);
+    assert_eq!(device.step(COMMAND, b"wake"), SHOW);
+    assert_eq!((device.state.page, device.state.selection), (HOME, 3));
+    assert_eq!(&device.state.note[..5], b"keep\0");
 }
 
 #[test]
