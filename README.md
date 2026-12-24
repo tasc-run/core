@@ -10,13 +10,13 @@ Tasc operating system experiments. Boot the [ESP32-S3 firmware](firmware/) in QE
 
 **Early development — establishing the foundations.**
 
-The experimental firmware boots a serial shell, checks storage and draws monochrome screens. The browser simulator lets you use Notes, Clock and Timer and switch between two cartridges. The host tools also validate manifests and render [shared controls](docs/index.md#shared-controls). The WebAssembly runtime, TSX compiler, compiled UI framework and SDK are planned. No physical T-Deck Pro has been validated.
+The experimental firmware stores one [note](firmware/#notes) in virtual flash across QEMU restarts. The TypeScript browser simulator offers Notes, Clock and Timer across two cartridges. The [language experiments](experiments/) test native firmware components and host-side WebAssembly apps written in Rust and Go. The device runtime, TSX compiler, compiled UI framework and SDK are planned. No physical T-Deck Pro has been validated.
 
 ## Development
 
 With Docker Compose and the sibling [Workspace](https://github.com/tasc-run/workspace/blob/main/docs/index.md#run-tasc-locally), run `pnpm --dir ../workspace dev` for the [browser simulator](http://127.0.0.1:4177). Run `pnpm --dir ../workspace firmware:screen` for the [live QEMU screen](http://127.0.0.1:4178). Never flash the emulator image to a physical board.
 
-Use Node.js 22 or later. Clone [Registry](https://github.com/tasc-run/registry) alongside Core for the example.
+Use Node.js 22.23.4 or newer. Clone [Registry](https://github.com/tasc-run/registry) alongside Core for the example.
 
 ```sh
 node --test

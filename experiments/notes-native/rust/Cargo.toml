@@ -1,0 +1,16 @@
+[package]
+name = "notes"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "MPL-2.0"
+
+[lib]
+path = "notes.rs"
+crate-type = ["staticlib"]
+
+[profile.release]
+opt-level = "s"
+codegen-units = 1
+lto = true
+panic = "abort"

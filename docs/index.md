@@ -6,7 +6,7 @@ The implemented host tool checks a decoded JSON manifest and prints its applicat
 
 ## Try it locally
 
-Use Node.js 22 or newer. From this checkout run `node --test` for the standalone tests. No package installation is required.
+Use Node.js 22.23.4 or newer. From this checkout run `node --test` for the standalone tests. No package installation is required.
 
 With sibling checkouts of [Specs](https://github.com/tasc-run/specs) and [Registry](https://github.com/tasc-run/registry), run the following commands.
 
@@ -33,13 +33,13 @@ node src/preview.mjs ../registry/cartridges/field-notes.json dark > dark.svg
 node src/preview.mjs ../registry/cartridges/field-notes.json system dark > system.svg
 ```
 
-[Theme tokens](../src/themes.json) define the canvas, foreground and decorative accent. [resolveTheme(preference, system)](../src/theme.mjs) returns the selected mode and colors. An embedding host supplies its current appearance and can render again when it changes.
+[Theme tokens](../src/themes.json) define the canvas, foreground and decorative accent. [resolveTheme(preference, system)](../src/theme.ts) returns the selected mode and colors. An embedding host supplies its current appearance and can render again when it changes.
 
 - **System** (`system`, the default) follows the supplied appearance. Missing or unrecognized host information falls back to Light.
 - **Light** (`light`) and **Dark** (`dark`) override the supplied appearance. Unknown preferences are rejected.
 - The CLI accepts `light` or `dark` as its optional final argument. It does not read OS settings or persist a preference.
 
-The [view](../src/cartridge-view.mjs) uses the shared sans-serif font for IDs and a monospace status label. Rows use muted numbering and theme-specific dividers. Orange marks the header decoratively. The mode has a text label. Tests compare the SVG output to both examples and check the foreground against its canvas at the 4.5:1 AA threshold for normal text. Actual fonts depend on the viewer.
+The [view](../src/cartridge-view.ts) uses the shared sans-serif font for IDs and a monospace status label. Rows use muted numbering and theme-specific dividers. Orange marks the header decoratively. The mode has a text label. Tests compare the SVG output to both examples and check the foreground against its canvas at the 4.5:1 AA threshold for normal text. Actual fonts depend on the viewer.
 
 ## Shared controls
 
@@ -47,7 +47,7 @@ The [view](../src/cartridge-view.mjs) uses the shared sans-serif font for IDs an
 | --- | --- |
 | ![Light theme with focused System selector, action button and selected Core row](components-light.svg) | ![Dark theme with focused System selector, action button and selected Core row](components-dark.svg) |
 
-The [component metrics](../src/ui/components.json) and theme colors drive a [320-pixel host preview](../src/ui/components.mjs). Both examples show System with a supplied host appearance. The outline shows keyboard focus and the check identifies the selected row. The cartridge list shares the 64-pixel rows and status marker.
+The [component metrics](../src/ui/components.json) and theme colors drive a [320-pixel host preview](../src/ui/components.ts). Both examples show System with a supplied host appearance. The outline shows keyboard focus and the check identifies the selected row. The cartridge list shares the 64-pixel rows and status marker.
 
 ```sh
 node src/ui/sheet.mjs light > docs/components-light.svg
@@ -58,6 +58,6 @@ These standalone SVGs can be copied into a static site. They illustrate states w
 
 ## Device work
 
-The [browser simulator](../simulator/) runs independent host-side app prototypes. The [ESP32-S3 firmware](../firmware/) runs a small C shell under ESP-IDF with a serial console and a one-bit display buffer. The [QEMU screen](../tools/emulator/) reads that buffer directly. The WebAssembly runtime and compiler are planned.
+The TypeScript [browser simulator](../simulator/) runs independent host-side app prototypes. The [ESP32-S3 firmware](../firmware/) runs a small C shell under ESP-IDF with a serial console and a one-bit display buffer. The [QEMU screen](../tools/emulator/) reads that buffer directly. The [Rust and Go WebAssembly examples](../experiments/) run on Node.js. Device-side WebAssembly and the compiler are planned.
 
 No physical T-Deck Pro has been tested. Use the [first-board protocol](hardware/t-deck-pro.md) and [blank run record](hardware/run-template.md) to document the original firmware before any flash and test future Tasc builds separately.
