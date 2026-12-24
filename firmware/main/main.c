@@ -10,9 +10,49 @@
 #include "freertos/FreeRTOS.h"
 #include "nvs.h"
 #include "nvs_flash.h"
+#include "psa/crypto.h"
 
 static bool load_note(char *text);
 static bool save_note(const char *text);
+
+bool package_matches(const uint8_t *data, size_t size, const uint8_t *pin)
+{
+    return psa_hash_compare(PSA_ALG_SHA_256, data, size, pin, PACKAGE_DIGEST) == PSA_SUCCESS;
+}
+
+// Only the two pinned, built-in packages receive their original access on a
+// fresh device. A damaged setting or a different release loses write access.
+static uint8_t load_access(const char *id, const uint8_t *pin)
+{
+    nvs_handle_t handle;
+    uint8_t record[PACKAGE_DIGEST + 1];
+    size_t size = sizeof record;
+    esp_err_t result = nvs_open("app_access", NVS_READONLY, &handle);
+    if (result == ESP_OK) {
+        result = nvs_get_blob(handle, id, record, &size);
+        nvs_close(handle);
+    }
+    if (result == ESP_ERR_NVS_NOT_FOUND) return NOTES_ALL;
+    if (result != ESP_OK || size != sizeof record || memcmp(record, pin, PACKAGE_DIGEST))
+        return NOTES_READ;
+    return record[PACKAGE_DIGEST] == NOTES_ALL ? NOTES_ALL : NOTES_READ;
+}
+
+static bool save_access(const char *id, const uint8_t *pin, uint8_t grants)
+{
+    nvs_handle_t handle;
+    if (nvs_open("app_access", NVS_READWRITE, &handle) != ESP_OK) return false;
+    uint8_t record[PACKAGE_DIGEST + 1], stored[sizeof record];
+    memcpy(record, pin, PACKAGE_DIGEST);
+    record[PACKAGE_DIGEST] = grants;
+    size_t size = sizeof stored;
+    bool ok = nvs_set_blob(handle, id, record, sizeof record) == ESP_OK &&
+              nvs_commit(handle) == ESP_OK &&
+              nvs_get_blob(handle, id, stored, &size) == ESP_OK &&
+              size == sizeof record && !memcmp(stored, record, size);
+    nvs_close(handle);
+    return ok;
+}
 
 static bool init_storage(void)
 {
@@ -21,7 +61,8 @@ static bool init_storage(void)
     if (result != ESP_OK) {
         printf("NVS error: %s\n", esp_err_to_name(result));
     }
-    return result == ESP_OK && notes_start(load_note, save_note);
+    static const NotesStorage drivers = {load_note, save_note, load_access, save_access};
+    return result == ESP_OK && notes_start(&drivers);
 }
 
 static bool load_note(char *text)
@@ -80,6 +121,8 @@ void app_main(void)
         .load_note = notes_load,
         .save_note = notes_save,
         .app = notes_app,
+        .can_write = notes_can_write,
+        .set_access = notes_set_access,
     };
     ESP_ERROR_CHECK(uart_driver_install(UART_NUM_0, 2048, 0, 0, NULL, 0));
     static Shell shell;

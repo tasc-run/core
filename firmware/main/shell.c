@@ -83,6 +83,22 @@ void shell_boot(Shell *shell, const Platform *platform)
 static bool execute(Shell *shell)
 {
     const Platform *p = shell->platform;
+    if (p->set_access && !strncmp(shell->input, "access ", 7)) {
+        const char *mode = shell->input + 7;
+        bool write = !strcmp(mode, "write");
+        if (!shell->core.storage || (!write && strcmp(mode, "read")) || !p->set_access(write))
+            p->line("ACCESS ERROR");
+        else
+            show(shell);
+        return false;
+    }
+    // Permission denial is not an NVS failure. Leave the Core's state intact,
+    // even for an unchanged edit or an already empty note.
+    if (p->can_write && shell->core.storage && !p->can_write() &&
+        (!strncmp(shell->input, "write ", 6) || !strncmp(shell->input, "note ", 5))) {
+        p->line("ACCESS DENIED");
+        return false;
+    }
     if (p->app && (!strcmp(shell->input, "app") || !strncmp(shell->input, "app ", 4))) {
         const char *name = shell->used == 3 ? "" : shell->input + 4;
         if (!shell->core.storage || shell->used == 4 || !p->app(name, shell->core.note)) {
@@ -113,6 +129,7 @@ static bool execute(Shell *shell)
         p->line("Commands: help status home up down open back splash frame reboot notes");
         p->line("Notes: write <text> | note set <UTF-8 hex> | note clear");
         if (p->app) p->line("WebAssembly: app | app rust | app go");
+        if (p->set_access) p->line("Current app: access read | access write");
         break;
     case FRAME:
         screen_dump(p->line);

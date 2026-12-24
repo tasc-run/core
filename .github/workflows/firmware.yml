@@ -29,7 +29,7 @@ jobs:
         run: node experiments/notes-wasm/bundle.mjs
       - name: Build the ESP-IDF environment
         run: docker build --tag tasc-local/firmware:dual-idf-6.1.1 docker/firmware
-      - name: Test both cores, bundled WebAssembly apps and cross-boot compatibility in QEMU
+      - name: Test both cores, package permissions and cross-boot compatibility in QEMU
         run: |
           mkdir -p firmware/build
           docker run --rm --init --network none --cap-drop ALL \
@@ -44,6 +44,8 @@ jobs:
           name: tasc-qemu-only-${{ github.sha }}
           path: |
             LICENSES/wasm3-MIT.txt
+            firmware/build/rust/apps/*.tasc
+            firmware/apps/trusted.json
             firmware/build/rust/tasc.elf
             firmware/build/rust/tasc.bin
             firmware/build/rust/qemu_flash.bin

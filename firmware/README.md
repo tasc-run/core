@@ -29,6 +29,14 @@ The Core validates commands and skips unchanged edits. For a change the firmware
 
 Run `pnpm firmware:apps` from Workspace to test Rust and Go on both cores or add `--core tinygo` to test just that image. Node drives UART and checks the flash image. The ESP32-S3 executes the guest code. The optional [source rebuild and Node tests](../experiments/notes-wasm/) are separate.
 
+### Packages and access
+
+Each image embeds [two approved `.tasc` packages](apps/). The [loader](main/package.c) checks the format, ABI, requested permissions, lengths, app ID and digest before sending any bytes to wasm3. Each digest covers the header and module. The expected values come from the firmware build's reviewed allowlist. Inspecting a package does not install it or authorize it.
+
+In the monitor, select **Read only** for Rust. Copying is still available. Editing and deletion are denied in firmware. Switch to Go to edit the same note, then return to Rust to see the updated contents with the restriction still in place. Select **Read & write** and confirm to restore editing. The local UART console can also change the policy. Keep it private.
+
+Both bundled releases request reading and writing and initially retain both grants. The effective permissions are the intersection of the package request and the device grant. The Notes ABI requires reading. An app that only requests reading cannot be granted writing. The device saves each choice in the `app_access` NVS namespace under the package ID, bound to its digest. A changed digest or invalid record limits access to reading. If the device cannot confirm a policy update, the current instance falls back to reading and reports an error. Recheck the stored setting after reboot.
+
 ## Build and verification
 
 With [Workspace](https://github.com/tasc-run/workspace/blob/main/docs/index.md#run-tasc-locally) alongside Core, use `pnpm --dir ../../workspace firmware:test` from this directory. It runs both host suites, boots both Xtensa images independently and alternates the cores on a single disposable flash. Passing `--core rust` or `--core tinygo` limits the QEMU run to that implementation and skips the cross-boot sequence.
@@ -69,8 +77,9 @@ Send lowercase commands followed by CR, LF or CRLF. Input is not echoed. Backspa
 | `open` | Show the selected page |
 | `home`, `back` | Return to Home, preserving focus |
 | `status` | Refresh the heap reading and show the startup storage result |
-| `app` | Report the active Wasm module, its size, successful guest reads and writes, and rejection checks for this instance |
+| `app` | Report package ID, revision, request, effective access, Wasm size and guest counters |
 | `app rust`, `app go` | Switch the Notes implementation without restarting the Core |
+| `access read`, `access write` | Restrict the active package to reading or allow edits and deletion if requested |
 | `notes` | Open the note and read `NOTE ` followed by its hex-encoded UTF-8 bytes |
 | `write Caffè` | Replace the note with a single UTF-8 line |
 | `note set 410a42` | Write two lines, A and B. Use hexadecimal pairs for multiline notes |

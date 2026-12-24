@@ -19,6 +19,15 @@ function appReport(lines) {
   return { app: fields[1], bytes: Number(fields[2]), reads: Number(fields[3]), writes: Number(fields[4]) };
 }
 
+function packageReport(lines, app) {
+  const found = lines.findLast(line => line.startsWith('PACKAGE '));
+  const fields = /^PACKAGE (notes-(?:rust|go)) revision=([1-9]\d*) requested=(read(?:,write)?) access=(read|write)$/.exec(found);
+  if (!fields || fields[1] !== 'notes-' + app || (fields[4] === 'write' && fields[3] === 'read')) {
+    throw new Error('Invalid firmware package report');
+  }
+  return { id: fields[1], revision: Number(fields[2]), requested: fields[3].split(','), access: fields[4] };
+}
+
 class Console {
   constructor({ build, core }, path) {
     this.core = core;
@@ -77,13 +86,17 @@ class Console {
     }
     const report = appReport(lines);
     if (report.app !== 'rust' || report.reads !== 1 || report.writes !== 0) throw new Error('Invalid startup app');
-    this.banner = [...lines.slice(lines.indexOf(build)).filter(line => !line.startsWith('WASM ')), 'System ready.'];
+    packageReport(lines, report.app);
+    this.banner = [...lines.slice(lines.indexOf(build)).filter(line => !/^(WASM|PACKAGE) /.test(line)), 'System ready.'];
   }
 
   async snapshot(command, note) {
     const select = command === 'app-rust' || command === 'app-go';
+    const changeAccess = command === 'access-read' || command === 'access-write';
     if (select) {
       this.send('app ' + command.slice(4));
+    } else if (changeAccess) {
+      this.send('access ' + command.slice(7));
     } else if (command === 'save') {
       const data = Buffer.from(note);
       if (!data.length || data.length > limit) throw new Error('Invalid note length');
@@ -105,8 +118,16 @@ class Console {
       throw new Error('Invalid 240 × 320 monochrome frame');
     }
     const wasm = appReport(log);
+    const pkg = packageReport(log, wasm.app);
+    if (log.includes('ACCESS DENIED')) {
+      throw Object.assign(new Error('Notes is read only'), { code: 'READ_ONLY' });
+    }
+    if (changeAccess && (log.includes('ACCESS ERROR') || pkg.access !== command.slice(7))) {
+      throw new Error('Unconfirmed permission change');
+    }
     if (select && wasm.app !== command.slice(4)) throw new Error('Unconfirmed app selection');
-    const state = { core: this.core, app: wasm.app, wasm, boot: this.banner, pixels: rows.join(''), output: [] };
+    const state = { core: this.core, app: wasm.app, wasm, package: pkg, access: pkg.access,
+      boot: this.banner, pixels: rows.join(''), output: [] };
     for (const line of log) {
       if (line.startsWith('NOTE ')) {
         if (!/^NOTE (?:[0-9a-f]{2}){0,512}$/.test(line)) throw new Error('Notes unavailable');

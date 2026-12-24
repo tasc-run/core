@@ -19,8 +19,9 @@ figcaption{margin-top:12px}
 .cores span,#app-label span{display:block;font:11px/1.5 ui-monospace,monospace;text-transform:uppercase;letter-spacing:.04em}
 button[aria-pressed=true]{color:var(--bg);background:var(--fg);opacity:1}
 .cores button[aria-pressed=true]:after{content:"";width:9px;height:9px;background:#ff5626;position:absolute;top:14px;right:13px}
-.apps{display:grid;grid-template-columns:1fr 24% 24%;align-items:center;gap:8px;margin:12px 0}
-#app-label{font-weight:600}
+.apps{display:grid;grid-template-columns:1fr 29% 29%;align-items:center;gap:8px;margin:10px 0}
+.apps button{padding:4px;font-size:15px;line-height:1.15}
+#app-label,#access-label{font-weight:600}
 .core-hint{margin:0 0 22px;font-size:14px}
 h1{font-size:clamp(32px,4vw,48px);letter-spacing:-.06em;margin:12px 0;line-height:1.04}
 button{color:inherit;background:transparent;border:1px solid var(--fg);border-radius:3px;min-height:44px;font:inherit;font-weight:500;cursor:pointer;padding:0 12px}
@@ -30,6 +31,7 @@ button:disabled{cursor:default}
 button:disabled:not([aria-pressed=true]){opacity:.55}
 button[data-key=notes]{margin-top:8px;width:100%}
 textarea{display:block;width:100%;padding:12px;resize:vertical;border:1px solid var(--fg);border-radius:3px;background:var(--bg);color:var(--fg);font:inherit}
+textarea:read-only{border-color:var(--line)}
 .info,.actions{display:flex;align-items:center;gap:8px}
 .info{justify-content:space-between;font-size:14px;margin:10px 0 18px}
 #counter{font:12px ui-monospace,monospace;white-space:nowrap}

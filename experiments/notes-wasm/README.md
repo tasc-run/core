@@ -22,7 +22,7 @@ node experiments/notes-wasm/build.mjs
 
 This compiles into the ignored `build/` directory, runs the same host tests there and compares the new hashes to the manifest. Digest checks alone cannot prove that a binary came from the listed sources. Rebuild independently when reviewing a change.
 
-For intentional updates run `node experiments/notes-wasm/build.mjs --update`. This compiles and tests both guests before replacing the packaged files and manifest. Run the bundle and QEMU checks again, then review and commit the source, recipe, manifest and modules together.
+For intentional updates run `node experiments/notes-wasm/build.mjs --update`. This compiles and tests both guests before replacing the Wasm files and their source digests. It leaves the separate package allowlist unchanged. Follow the [package review steps](../../firmware/apps/#approving-bundled-changes) for changed modules, then run the bundle and QEMU checks again.
 
 ## Contract
 

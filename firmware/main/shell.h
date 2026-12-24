@@ -13,6 +13,8 @@ typedef struct {
     bool (*load_note)(char *text);
     bool (*save_note)(const char *text);
     bool (*app)(const char *name, const char *current);
+    bool (*can_write)(void);
+    bool (*set_access)(bool writable);
 } Platform;
 
 typedef struct {

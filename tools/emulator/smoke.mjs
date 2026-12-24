@@ -72,7 +72,10 @@ async function applications(layout, path) {
   const sizes = {};
   for (const app of ['rust', 'go']) {
     const bytes = readFileSync('apps/' + app + '.wasm');
-    assert.ok(image.includes(bytes), 'Missing embedded ' + app + ' guest');
+    const pkg = readFileSync(join(layout.build, 'apps', app + '.tasc'));
+    assert.ok(image.includes(pkg), 'Missing embedded ' + app + ' package');
+    assert.ok(pkg.subarray(48, -32).equals(bytes));
+    assert.ok(createHash('sha256').update(pkg.subarray(0, -32)).digest().equals(pkg.subarray(-32)));
     sizes[app] = bytes.length;
   }
   let note = '';
@@ -81,6 +84,7 @@ async function applications(layout, path) {
     for (const app of ['rust', 'go']) {
       const start = await device.snapshot('app-' + app);
       assert.equal(start.note, note);
+      assert.deepEqual(start.package, { id: 'notes-' + app, revision: 1, requested: ['read', 'write'], access: 'write' });
       assert.deepEqual(start.wasm, { app, bytes: sizes[app], reads: 1, writes: 0 });
       const text = 'Caffè a Torino\n' + app + ' → ' + core + ' 🌍';
       const saved = await device.snapshot('save', text);
@@ -98,19 +102,41 @@ async function applications(layout, path) {
       note = app === 'rust' ? 'R'.repeat(limit) : 'è'.repeat(limit / 2);
       const full = await device.snapshot('save', note);
       assert.deepEqual(full.wasm, { ...start.wasm, reads: 3, writes: 2 });
+      const restricted = await device.snapshot('access-read');
+      assert.equal(restricted.access, 'read');
+      assert.equal(restricted.note, note);
+      assert.equal(restricted.pixels, full.pixels);
+      device.send('access invalid');
+      await device.until('ACCESS ERROR');
+      device.send('write forbidden');
+      await device.until('ACCESS DENIED');
+      await assert.rejects(device.snapshot('save', 'blocked'), { code: 'READ_ONLY' });
+      await assert.rejects(device.snapshot('clear'), { code: 'READ_ONLY' });
+      const denied = await device.snapshot('notes');
+      assert.equal(denied.note, note);
+      assert.deepEqual(denied.wasm, full.wasm);
       const other = await device.snapshot(app === 'go' ? 'app-rust' : 'app-go');
+      assert.equal(other.access, 'write');
       assert.equal(other.note, note);
       assert.equal(other.pixels, full.pixels);
       assert.equal((await device.snapshot('reboot')).app, 'rust');
       const restored = await device.snapshot('notes');
       assert.equal(restored.note, note);
       assert.equal(restored.pixels, full.pixels);
+      assert.equal((await device.snapshot('app-' + app)).access, 'read');
+      await assert.rejects(device.snapshot('clear'), { code: 'READ_ONLY' });
+      if (app === 'rust') assert.equal((await device.snapshot('access-write')).access, 'write');
+      console.log('PASS', core, 'Core /', app, 'per-package read-only grant survives restart, edit and delete denied');
       console.log('PASS', core, 'Core /', app, 'Wasm, 3 guest rejections, UTF-8, readback, 512 B, app switch and reboot');
     }
   });
   await runDevice(layout, path, async device => {
     assert.equal((await device.snapshot('notes')).note, note);
-    assert.equal((await device.snapshot('app-go')).note, note);
+    const restricted = await device.snapshot('app-go');
+    assert.equal(restricted.note, note);
+    assert.equal(restricted.access, 'read');
+    await assert.rejects(device.snapshot('clear'), { code: 'READ_ONLY' });
+    assert.equal((await device.snapshot('access-write')).access, 'write');
     const cleared = await device.snapshot('clear');
     assert.deepEqual(cleared.wasm, { app: 'go', bytes: sizes.go, reads: 2, writes: 1 });
     assert.equal((await device.snapshot('app-rust')).note, '');
@@ -156,7 +182,17 @@ async function switchTest(layouts, path) {
       else contract = trace;
       console.log('PASS', core, 'loaded', Buffer.byteLength(note), 'bytes on shared test flash');
       if (next !== null) {
-        if (core === 'tinygo') await device.snapshot('app-go');
+        if (next === first) {
+          await device.snapshot('app-go');
+          await device.snapshot('access-read');
+          await device.snapshot('app-rust');
+        }
+        if (core === 'tinygo') {
+          assert.equal((await device.snapshot('app-go')).access, 'read');
+          await assert.rejects(device.snapshot('clear'), { code: 'READ_ONLY' });
+          assert.equal((await device.snapshot('access-write')).access, 'write');
+          console.log('PASS Rust → TinyGo preserved the Go package restriction');
+        }
         const saved = await device.snapshot(next ? 'save' : 'clear', next);
         note = next;
         pixels = saved.pixels;

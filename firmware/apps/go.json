@@ -1,0 +1,7 @@
+{
+  "format": "tasc.app.v0",
+  "id": "notes-go",
+  "revision": 1,
+  "abi": "tasc.notes.v0",
+  "permissions": ["notes.read", "notes.write"]
+}

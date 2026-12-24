@@ -1,6 +1,6 @@
-idf_component_register(SRCS "main.c" "shell.c" "screen.c" "notes_vm.c"
+idf_component_register(SRCS "main.c" "shell.c" "screen.c" "notes_vm.c" "package.c"
                        INCLUDE_DIRS "."
-                       PRIV_REQUIRES esp_driver_uart nvs_flash esp_app_format esp_system)
+                       PRIV_REQUIRES esp_driver_uart nvs_flash esp_app_format esp_system mbedtls)
 
 if(CONFIG_ESP_MAIN_TASK_STACK_SIZE LESS 32768)
     message(FATAL_ERROR "WebAssembly needs the new stack defaults. Regenerate this build directory's sdkconfig.")
@@ -18,6 +18,8 @@ target_compile_options(m3 PRIVATE -O2 -freorder-blocks)
 target_link_libraries(${COMPONENT_LIB} PRIVATE m3)
 
 set(apps "${CMAKE_CURRENT_LIST_DIR}/../apps")
+set(packages "${CMAKE_BINARY_DIR}/apps")
+set(pkg_inputs "${apps}/pack.mjs" "${apps}/package.ts" "${apps}/trusted.json")
 file(READ "${apps}/sha256.json" digests)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${apps}/sha256.json")
 foreach(app rust go)
@@ -28,7 +30,18 @@ foreach(app rust go)
     if(NOT digest STREQUAL expected)
         message(FATAL_ERROR "Unexpected ${app}.wasm digest. Check the Notes bundle.")
     endif()
-    target_add_binary_data(${COMPONENT_LIB} "${binary}" BINARY)
+    list(APPEND pkg_inputs "${binary}" "${apps}/${app}.json")
+endforeach()
+add_custom_command(OUTPUT "${packages}/rust.tasc" "${packages}/go.tasc" "${packages}/trusted.h"
+    COMMAND node "${apps}/pack.mjs" bundle "${packages}"
+    DEPENDS ${pkg_inputs}
+    COMMENT "Packing approved Tasc apps"
+    VERBATIM)
+add_custom_target(tasc_packages DEPENDS "${packages}/trusted.h")
+add_dependencies(${COMPONENT_LIB} tasc_packages)
+target_include_directories(${COMPONENT_LIB} PRIVATE "${packages}")
+foreach(app rust go)
+    target_add_binary_data(${COMPONENT_LIB} "${packages}/${app}.tasc" BINARY)
 endforeach()
 
 set(cores "${CMAKE_CURRENT_LIST_DIR}/../cores")

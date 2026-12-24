@@ -105,6 +105,7 @@ async function serve() {
     const command = url.slice(7);
     const target = cores.find(name => command === 'boot-' + name);
     const write = command === 'save' || command === 'clear' || Boolean(target)
+      || command === 'access-read' || command === 'access-write'
       || command === 'app-rust' || command === 'app-go' || command === 'reboot';
     if (!url.startsWith('/input/') || !(commands.has(command) || write)) return reply(400);
     let note;
@@ -123,7 +124,8 @@ async function serve() {
       if (target) await switchCore(target);
       const state = await device.snapshot(target ? 'frame' : command, note);
       reply(200, 'application/json', JSON.stringify({ ...state, revision }));
-    } catch {
+    } catch (error) {
+      if (error?.code === 'READ_ONLY') return reply(403);
       if (target) console.error('No confirmed boot for ' + target);
       reply(503, 'text/plain', 'No confirmed response from QEMU');
     } finally { busy = false; }

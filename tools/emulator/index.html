@@ -25,7 +25,12 @@
         <button data-key="app-rust" aria-pressed="false" disabled>Rust</button>
         <button data-key="app-go" aria-pressed="false" disabled>Go</button>
       </div>
-      <p class="core-hint">Switch Notes apps without restarting. A restart or Core change loads the Rust app and keeps your saved note.</p>
+      <div class="apps" role="group" aria-labelledby="access-label">
+        <span id="access-label">Note access</span>
+        <button data-key="access-read" aria-pressed="false" disabled>Read only</button>
+        <button data-key="access-write" aria-pressed="false" disabled>Read &amp; write</button>
+      </div>
+      <p class="core-hint">Access is saved separately for each app. Restarting or changing Core loads the Rust app and keeps your note.</p>
       <div id="navigation">
         <h1>Device console</h1>
         <p>Use the arrow keys to select a row. Press Enter to open it and Escape to return home.</p>
@@ -37,8 +42,8 @@
       </div>
       <div id="editor" hidden>
         <h1><label for="note">Notes</label></h1>
-        <p id="hint">One note on this virtual device. Save to update the firmware screen.</p>
-        <textarea id="note" rows="5" spellcheck="false" autocomplete="off" aria-describedby="hint counter"></textarea>
+        <p id="hint">Both apps share one note on this virtual device.</p>
+        <textarea id="note" rows="5" spellcheck="false" autocomplete="off" aria-describedby="hint counter" readonly></textarea>
         <div class="info"><span id="feedback" role="status"></span><span id="counter"></span></div>
         <div class="actions">
           <button data-key="save" disabled>Save note</button>
