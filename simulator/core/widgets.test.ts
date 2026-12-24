@@ -63,3 +63,28 @@ test('both releases share private history and never overwrite a newer tab', asyn
   go.history('erase-history');
   assert.equal((await load('rust')).history('older').caption, 'No history');
 });
+
+test('Ledger widgets preserve the active edit when another tab saves a different page', async () => {
+  const store = new Map<string, string>();
+  const load = (file: string) => {
+    const bytes = readFileSync(new URL('../../examples/ledger/dist/' + file + '.tasc', import.meta.url));
+    return openWidgets(Uint8Array.from(bytes).buffer, bytes.subarray(-32).toString('hex'), () => 9, {
+      getItem: key => store.get(key) ?? null,
+      setItem: (key, value) => { store.set(key, value); },
+    });
+  };
+  const first = await load('ledger'), stale = await load('ledger-go');
+  first.press('8');
+  first.press('f');
+  assert.equal(first.press('l').value, '10000002560');
+  stale.press('f');
+  assert.equal(stale.persistent, false);
+  assert.equal(stale.press('8').value, 'Save first');
+  assert.equal(stale.press('q').value, '10000000010');
+  assert.equal(stale.press('8').value, 'Save first');
+  assert.deepEqual([...store.keys()], ['tasc.app.ledger.data.v1']);
+  const reopened = await load('ledger-go');
+  assert.equal(reopened.view().value, 'Empty');
+  assert.equal(reopened.press('8').value, '10000002250');
+  assert.equal(reopened.press('l').value, '10000002560');
+});

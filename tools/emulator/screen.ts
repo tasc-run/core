@@ -196,6 +196,8 @@ function renderApps({ package: pkg, apps, device, event, launcher }: Device) {
   document.querySelector<HTMLElement>('#guest-ui')!.hidden = !ui;
   document.querySelector<HTMLElement>('#guest-actions')!.hidden = !ui || !guest?.requested.includes('write');
   if (ui) {
+    document.querySelector<HTMLElement>('#calculator-actions')!.hidden = guest?.id === 'ledger';
+    document.querySelector<HTMLElement>('#ledger-help')!.hidden = guest?.id !== 'ledger';
     dataAccess.textContent = event.access === 'write' ? 'Disable saving' : 'Enable saving';
     document.querySelector('#guest-caption')!.textContent = ui.caption;
     document.querySelector('#guest-value')!.textContent = ui.value;
@@ -502,7 +504,7 @@ document.querySelector<HTMLButtonElement>('#paste-value')!.onclick = async () =>
   if (input !== null && active === session && active?.event?.ui) pasteNumber(input);
 };
 document.addEventListener('paste', event => {
-  if (manager.open || !active?.event?.ui || !event.clipboardData) return;
+  if (manager.open || !active?.event?.ui || active.event.id === 'ledger' || !event.clipboardData) return;
   event.preventDefault();
   pasteNumber(event.clipboardData.getData('text/plain'));
 });
@@ -596,11 +598,14 @@ document.addEventListener('keydown', event => {
   const ui = active?.event?.ui;
   if (ui) {
     const aliases = new Map([['Backspace', 'B'], ['Delete', 'C'], [',', '.']]);
-    const key = event.key.length === 1 && ui.actions.includes(event.key)
-      ? event.key : aliases.get(event.key) ?? event.key.toUpperCase();
+    const typed = event.key.length === 1 && !ui.actions.includes(event.key) && ui.actions.includes(event.key.toLowerCase())
+      ? event.key.toLowerCase() : event.key;
+    const key = typed.length === 1 && ui.actions.includes(typed)
+      ? typed : aliases.get(typed) ?? typed.toUpperCase();
     const action = key.length === 1 && ui.actions.includes(key)
       ? 'key-' + key.charCodeAt(0)
-      : new Map([['H', 'older'], ['J', 'newer'], ['R', 'recall'], ['Y', 'copy'], ['V', 'paste']]).get(key)
+      : (active?.event?.id !== 'ledger'
+        ? new Map([['H', 'older'], ['J', 'newer'], ['R', 'recall'], ['Y', 'copy'], ['V', 'paste']]).get(key) : undefined)
         ?? navigate('Timer', { source: 'keyboard', key: event.key });
     if (action) {
       event.preventDefault();

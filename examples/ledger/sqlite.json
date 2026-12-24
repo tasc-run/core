@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "pages": 8,
+  "tables": [
+    {
+      "since": 1,
+      "table": "entries",
+      "rows": 32,
+      "columns": [
+        { "name": "sequence", "type": "i32" },
+        { "name": "amount", "type": "i32" },
+        { "name": "balance", "type": "i64" }
+      ]
+    }
+  ],
+  "queries": [
+    { "name": "posted", "table": "entries", "column": "sequence", "op": "gt" }
+  ]
+}

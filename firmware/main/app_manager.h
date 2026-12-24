@@ -28,6 +28,8 @@ typedef struct {
     bool (*erase)(size_t offset, size_t size);
     bool (*write)(size_t offset, const uint8_t *bytes, size_t size);
     bool (*stage)(unsigned slot, DbRef *ref, const uint8_t *rows);
+    bool (*page)(unsigned slot, const DbRef *ref, unsigned page, uint8_t *rows);
+    bool (*stage_page)(unsigned slot, const AppRecord *prior, DbRef *ref, unsigned page, const uint8_t *rows);
 } AppStore;
 
 const AppStore *app_store_init(void);

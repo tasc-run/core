@@ -8,7 +8,7 @@ import { attachController, navigate } from '../input.ts';
 import { power, powerSettings } from './power.ts';
 import { attachLab } from '../lab.ts';
 import { features, type Feature } from '../../firmware/drivers/device.ts';
-import { loadCalculator, moveFocus, type HistoryAction, type WidgetApp } from './widgets.ts';
+import { loadWidget, moveFocus, type HistoryAction, type WidgetApp } from './widgets.ts';
 import { fetchTimer, openTimer, type Release, type actions } from './events.ts';
 
 const element = (id: string) => document.getElementById(id)!;
@@ -26,7 +26,7 @@ let device: Awaited<ReturnType<typeof startCore>> | undefined;
 let loading = false;
 let store: Storage | undefined;
 let guest: Awaited<ReturnType<typeof openTimer>> | undefined;
-let widget: { app: WidgetApp; focus: number } | undefined;
+let widget: { app: WidgetApp; focus: number; name: 'calculator' | 'ledger' } | undefined;
 let widgetLanguage: Release = 'rust';
 const appChoices = [...document.querySelectorAll<HTMLButtonElement>('[data-app], [data-widget]')];
 let lastTick = 0;
@@ -117,8 +117,9 @@ async function selectApp(name: string, language: Release) {
   loading = true;
   render();
   try {
-    const app = await loadCalculator(language, enabled);
-    widget = { app, focus: 0 };
+    const selected = name === 'ledger' ? 'ledger' : 'calculator';
+    const app = await loadWidget(selected, language, enabled);
+    widget = { app, focus: 0, name: selected };
     widgetLanguage = language;
     guest = undefined;
     element('widget-keys').style.gridTemplateColumns = 'repeat(' + app.columns + ', minmax(0, 1fr))';
@@ -156,6 +157,12 @@ function pressWidget(index: number) {
 
 function widgetKey(key: string) {
   if (!widget || device?.state.page !== 'Timer' || loading) return false;
+  if (widget.name === 'ledger') {
+    const index = widget.app.buttons.findIndex(b => b.action === key.toLowerCase());
+    if (index < 0) return false;
+    pressWidget(index);
+    return true;
+  }
   const command = key.toUpperCase();
   if (['H', 'J', 'R'].includes(command)) {
     applyWidget(app => app.history(command === 'H' ? 'older' : command === 'J' ? 'newer' : 'recall'));
@@ -173,7 +180,7 @@ function widgetKey(key: string) {
 }
 
 for (const item of appChoices) item.onclick = () =>
-  selectApp(item.dataset.app ?? 'calculator', item.dataset.widget as Release ?? widgetLanguage);
+  selectApp(item.dataset.app ?? widget?.name ?? 'calculator', item.dataset.widget as Release ?? widgetLanguage);
 for (const item of document.querySelectorAll<HTMLButtonElement>('[data-history]')) {
   item.onclick = () => {
     const action = item.dataset.history as HistoryAction;
@@ -200,12 +207,12 @@ button('paste-value').onclick = async () => {
   if (input !== null && active === widget) applyWidget(app => app.paste(input));
 };
 document.addEventListener('paste', event => {
-  if (!widget || device?.state.page !== 'Timer' || !event.clipboardData) return;
+  if (widget?.name !== 'calculator' || device?.state.page !== 'Timer' || !event.clipboardData) return;
   event.preventDefault();
   applyWidget(app => app.paste(event.clipboardData!.getData('text/plain')));
 });
 document.addEventListener('copy', event => {
-  if (!widget || device?.state.page !== 'Timer' || !event.clipboardData || window.getSelection()?.toString()) return;
+  if (widget?.name !== 'calculator' || device?.state.page !== 'Timer' || !event.clipboardData || window.getSelection()?.toString()) return;
   event.preventDefault();
   applyWidget(app => event.clipboardData!.setData('text/plain', app.copy()));
 });
@@ -294,11 +301,17 @@ function render(focus = false) {
   menu[4].textContent = widget?.app.title ?? 'Timer';
   builds.hidden = !!widget;
   element('widget-releases').hidden = !widget;
-  element('widget-actions').hidden = !widget || state?.page !== 'Timer';
+  const ledger = widget?.name === 'ledger';
+  element('widget-actions').hidden = widget?.name !== 'calculator' || state?.page !== 'Timer';
+  element('ledger-help').hidden = !ledger || state?.page !== 'Timer';
+  const releases = element('widget-releases');
+  releases.setAttribute('aria-label', (ledger ? 'Ledger' : 'Calculator') + ' package');
+  const versions = ledger ? ['Rust · v1', 'Go · v2'] : ['Rust · v5', 'Go · v6'];
+  for (const [i, button] of [...releases.children].entries()) button.textContent = versions[i];
   for (const item of appChoices) {
     item.disabled = loading || !state || state.page === 'Sleep';
     item.setAttribute('aria-pressed', String(item.dataset.widget
-      ? item.dataset.widget === widgetLanguage : item.dataset.app === (widget ? 'calculator' : 'timer')));
+      ? item.dataset.widget === widgetLanguage : item.dataset.app === (widget?.name ?? 'timer')));
   }
   for (const id of ['home', 'back']) button(id).disabled = loading || !state || home;
   for (const button of builds.querySelectorAll('button')) {
@@ -334,8 +347,9 @@ function render(focus = false) {
   status.textContent = state.page === 'Sleep' ? 'Asleep. Press a key or tap the display to wake.' :
     state.page === 'Power' ? 'Auto saver starts at 10% or less when unplugged. Saver suspends sensor access.' :
     state.page === 'Device' ? 'Use Prev and Next to inspect all five groups. Virtual inputs and services are listed in Hardware lab.' :
-    state.page === 'Timer' && widget ? widget.app.title + ' · ' + (widgetLanguage === 'go' ? 'Go v6' : 'Rust v5') +
-      (widget.app.persistent ? '. Last 10 operations saved in this browser.' : '. Session only. Reload to reconnect storage.') :
+    state.page === 'Timer' && widget ? widget.app.title + ' · ' + versions[widgetLanguage === 'go' ? 1 : 0].replace(' · ', ' ') +
+      (widget.app.persistent ? (ledger ? '. Sample entries saved in this browser.' : '. Last 10 operations saved in this browser.') :
+        '. Session only. Reload to reconnect storage.') :
     state.page === 'Timer' ? 'Timer · ' + (release === 'go' ? 'Go v2' : 'Rust v1') +
     '. Auto-save stores private progress. Leaving Timer pauses it.' :
     state.storage && lab.storage === 'ready' ? name + ' Core running locally. Your note stays in this browser.' :
@@ -344,7 +358,7 @@ function render(focus = false) {
   if (focus) (home ? menu[state.selection] : state.page === 'Notes' ? editor : element('page')).focus({ preventScroll: true });
 }
 
-async function start(kind: CoreKind, calculator = !!widget) {
+async function start(kind: CoreKind, appName: string | null = widget?.name ?? null) {
   if (loading || !discard()) return;
   suspend();
   guest = undefined;
@@ -365,7 +379,7 @@ async function start(kind: CoreKind, calculator = !!widget) {
     return;
   }
   loading = false;
-  if (calculator) return selectApp('calculator', widgetLanguage);
+  if (appName === 'calculator' || appName === 'ledger') return selectApp(appName, widgetLanguage);
   render();
 }
 
@@ -395,7 +409,7 @@ function send(line: string) {
     if (!activeRequirements().compatible) {
       device.command('home');
       render(true);
-      status.textContent = 'Calculator needs display and storage. Check Hardware lab.';
+      status.textContent = widget.app.title + ' needs display and storage. Check Hardware lab.';
       return;
     }
   }
@@ -489,4 +503,4 @@ document.addEventListener('keydown', event => {
   const key = device && navigate(device.state.page, { source: 'keyboard', key: event.key });
   if (key) { event.preventDefault(); send(key); }
 });
-void start('rust', new URLSearchParams(location.search).get('app') === 'calculator');
+void start('rust', new URLSearchParams(location.search).get('app'));

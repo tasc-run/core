@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 // Local development only. Load the developer's current build, never an uploaded file.
-import { eventQueries } from '../simulator/core/query.ts';
+import { eventQueries, widgetEvents } from '../simulator/core/query.ts';
 
 type Guest = {
   memory: WebAssembly.Memory;
@@ -9,7 +9,7 @@ type Guest = {
   tasc_event(event: number, value: number, state: number): number;
   tasc_view(state: number, field: number): number;
 };
-type Build = { id: string; revision: number; enabled: number; digest: string; error: string };
+type Build = { id: string; revision: number; enabled: number; digest: string; writable: boolean; error: string };
 const status = document.querySelector<HTMLElement>('#status')!;
 const grid = document.querySelector<HTMLElement>('[role=group]')!;
 let digest = '';
@@ -25,24 +25,22 @@ async function start(build: Build) {
   if (!response.ok) throw Error('Waiting for the current build…');
   const queries = eventQueries((): Guest => guest);
   const { instance } = await WebAssembly.instantiate(await response.arrayBuffer(), {
-    tasc: { query: queries.query, feature: (bit: number) => +(!!bit && !(bit & (bit - 1)) && !!(bit & build.enabled)) },
+    tasc: { query: queries.query, page: queries.page, feature: (bit: number) => +(!!bit && !(bit & (bit - 1)) && !!(bit & build.enabled)) },
   });
   const guest = instance.exports as unknown as Guest;
   guest._initialize?.();
-  queries.beginEvent();
-  let state = guest.tasc_event(0, 0, 0);
+  queries.open(build.writable);
+  const step = widgetEvents(guest, queries, (ptr, max) =>
+    text(new Uint8Array(guest.memory.buffer).subarray(ptr, ptr + max + 1)));
+  let view = step(0);
   const bytes = new Uint8Array(guest.memory.buffer, guest.tasc_ui(), 144).slice();
   const columns = bytes[4], count = bytes[5];
   if (String.fromCharCode(...bytes.subarray(0, 4)) !== 'TUI1' ||
     columns < 1 || columns > 4 || !count || count > 5 * columns || count % columns)
     throw Error('Invalid Tasc UI descriptor');
-  function field(index: number, max: number) {
-    const ptr = guest.tasc_view(state, index) >>> 0;
-    return text(new Uint8Array(guest.memory.buffer).subarray(ptr, ptr + max + 1));
-  }
   function draw() {
-    document.querySelector('#value')!.textContent = field(3, 16);
-    document.querySelector('#caption')!.textContent = field(4, 20);
+    document.querySelector('#value')!.textContent = view.value;
+    document.querySelector('#caption')!.textContent = view.caption;
   }
   const buttons = Array.from({ length: count }, (_, i) => {
     const offset = 24 + i * 6;
@@ -51,8 +49,7 @@ async function start(build: Build) {
     button.textContent = text(bytes.subarray(offset + 2, offset + 6));
     button.classList.toggle('primary', bytes[offset + 1] === 1);
     button.onclick = () => {
-      queries.beginEvent();
-      state = guest.tasc_event(7, bytes[offset], state);
+      view = step(7, bytes[offset]);
       draw();
     };
     return button;

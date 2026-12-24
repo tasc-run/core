@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { compileSchema } from '../../sdk/sqlite.ts';
-import { eventQueries, queryHost } from './query.ts';
+import { eventQueries, queryHost, widgetEvents } from './query.ts';
 
 function fixture() {
   const memory = new WebAssembly.Memory({ initial: 1 });
@@ -67,4 +67,112 @@ test('SQL2 permits eight calls per event, including failed queries', () => {
   assert.equal(empty(), -1);
   host.beginEvent();
   assert.equal(empty(), 0);
+});
+
+function paged(pages = 3, version = 1) {
+  const { guest, sql, window } = fixture();
+  const items = { since: 1, table: 'items', rows: 4, columns: [{ name: 'price', type: 'i64' }] };
+  const labels = { since: 2, table: 'labels', rows: 3, columns: [{ name: 'tag', type: 'u8' }] };
+  sql.set(compileSchema(JSON.stringify({
+    version, pages, tables: version === 1 ? [items] : [items, labels], queries: [],
+  })).bytes);
+  return { host: eventQueries(guest), window, sql };
+}
+
+test('SQL3 switches only clean pages and resets the four-change budget per event', () => {
+  const { host, window, sql } = paged();
+  host.open(true);
+  sql[6] = 8; // Mutating guest memory cannot enlarge the host's frozen layout.
+  assert.equal(host.page(1), -1);
+  host.run(() => {
+    assert.equal(host.page(-1), 0);
+    assert.equal(host.page(-2), -1);
+    assert.equal(host.page(3), -1);
+    window.setBigInt64(8, 77n, true);
+    assert.equal(host.page(1), -1);
+    return 0;
+  });
+  host.run(() => {
+    assert.equal(host.query(0, 0, 0, 77n, 0), 2);
+    assert.equal(host.page(1), 1);
+    assert.equal(host.query(0, 0, 0, 77n, 0), 0);
+    assert.equal(host.page(1), 1);
+    assert.equal(host.page(2), 2);
+    assert.equal(host.page(1), 1);
+    assert.equal(host.page(0), 0);
+    assert.equal(host.page(1), -1);
+    assert.equal(window.getBigInt64(8, true), 77n);
+    return 0;
+  });
+  assert.equal(host.run(() => host.page(1)), 1);
+  assert.throws(() => host.run(() => { throw Error('trap'); }), /trap/);
+  assert.equal(host.page(0), -1);
+});
+
+test('SQL3 promotes legacy rows on a writable checkpoint and verifies every stored schema', () => {
+  const legacy = Buffer.alloc(512);
+  legacy.writeBigInt64LE(123n);
+  let saved = legacy.toString('base64');
+  const storage = {
+    getItem: () => saved,
+    setItem: (_: string, value: string) => { saved = value; },
+  };
+  const reader = paged();
+  reader.host.open(false, 'app', storage);
+  assert.equal(reader.window.getBigInt64(0, true), 123n);
+  assert.equal(reader.host.run(() => reader.host.page(2)), 2);
+  assert.equal(reader.window.getBigInt64(0, true), 0n);
+  assert.equal(saved, legacy.toString('base64'));
+  const writer = paged();
+  writer.host.open(true, 'app', storage);
+  writer.host.run(() => writer.host.page(1), false);
+  assert.equal(saved, legacy.toString('base64'));
+  writer.host.run(() => { writer.window.setBigInt64(8, -8n, true); return 0; });
+  const first = saved;
+  const upgrade = paged(3, 2);
+  upgrade.host.open(true, 'app', storage);
+  assert.equal(upgrade.window.getBigInt64(0, true), 123n);
+  assert.equal(saved, first);
+  assert.equal(upgrade.host.run(() => upgrade.host.page(1)), 1);
+  assert.equal(upgrade.window.getBigInt64(8, true), -8n);
+  assert.equal(upgrade.window.getUint8(32), 0);
+  assert.notEqual(saved, first);
+  const next = saved;
+  const renamed = paged(3, 2);
+  renamed.sql[11] = 'a'.charCodeAt(0);
+  for (const bad of [renamed, paged(3, 1), paged(4, 2)])
+    assert.throws(() => bad.host.open(true, 'app', storage), /Incompatible/);
+  assert.throws(() => eventQueries(fixture().guest).open(true, 'app', storage), /downgrade/);
+  assert.equal(saved, next);
+  const corrupt = Buffer.from(saved, 'base64');
+  corrupt[corrupt.length - 1] = 1;
+  saved = corrupt.toString('base64');
+  assert.throws(() => paged(3, 2).host.open(true, 'app', storage), /Invalid private rows/);
+});
+
+test('widget views share the event budget and both fields must validate before saving', () => {
+  const { host, window } = paged();
+  let writes = 0;
+  host.open(true, 'app', { getItem: () => null, setItem: () => { writes++; } });
+  const match = () => host.query(0, 0, 0, 42n, 0);
+  const step = widgetEvents({
+    tasc_event(_event, key, state) {
+      assert.equal(state, 0);
+      window.setBigInt64(0, 42n, true);
+      for (let i = 0; i < 7; i++) assert.equal(match(), 1);
+      return key;
+    },
+    tasc_view(state, field) {
+      assert.equal(match(), field === 3 ? 1 : -1);
+      return field === 4 && state === 1 ? 99 : field;
+    },
+  }, host, offset => {
+    if (offset === 99) throw Error('Invalid caption');
+    return String(offset);
+  });
+  assert.throws(() => step(7, 1), /Invalid caption/);
+  assert.equal(writes, 0);
+  assert.equal(match(), -1);
+  assert.deepEqual(step(7, 2), { value: '3', caption: '4' });
+  assert.equal(writes, 1);
 });

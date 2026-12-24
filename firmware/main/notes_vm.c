@@ -10,7 +10,14 @@
 #include <stdlib.h>
 #include <string.h>
 
+typedef struct {
+    ReadPage read;
+    unsigned slot, page;
+    uint8_t clean[DB_VIEW];
+} Cursor;
+
 struct Vm {
+    Cursor *cursor;
     Package package;
     uint8_t grants;
     IM3Environment env;
@@ -25,7 +32,7 @@ struct Vm {
     // Accessible only during the matching, synchronous guest call.
     const char *input;
     bool reading, called;
-    uint8_t queries_left;
+    uint8_t queries_left, changes_left;
 };
 
 static Vm *active;
@@ -54,6 +61,26 @@ static m3ApiRawFunction(query_rows)
     if (!vm->schema || !vm->data || !vm->queries_left) m3ApiReturn(-1)
     vm->queries_left--;
     m3ApiReturn(db_query(vm->schema, vm->data, table, column, op, value, offset))
+}
+
+static m3ApiRawFunction(select_page)
+{
+    m3ApiReturnType(int32_t)
+    m3ApiGetArg(int32_t, page)
+    Vm *vm = m3_GetUserData(runtime);
+    Cursor *c = vm->cursor;
+    if (!c) m3ApiReturn(-1)
+    if (page == -1 || page == (int32_t)c->page) m3ApiReturn((int32_t)c->page)
+    if (page < 0 || (unsigned)page >= db_pages(vm->schema) || !vm->changes_left ||
+        memcmp(vm->data, c->clean, DB_VIEW)) m3ApiReturn(-1)
+    // Keep both the previous page and its baseline intact on read failure.
+    vm->changes_left--;
+    uint8_t next[DB_VIEW];
+    if (!c->read(c->slot, (unsigned)page, next)) m3ApiReturn(-1)
+    memcpy(c->clean, next, DB_VIEW);
+    memcpy(vm->data, next, DB_VIEW);
+    c->page = (unsigned)page;
+    m3ApiReturn(page)
 }
 
 static m3ApiRawFunction(feature)
@@ -141,9 +168,9 @@ static bool transfer(Vm *vm, char *out, const char *text)
 // The pinned interpreter does not expose a public import iterator. Unlinked
 // functions can remain dormant until called, so check the parsed import table
 // even if no guest call has tried to access a forbidden service.
-static bool event_imports(IM3Module module, bool *queries)
+static bool event_imports(IM3Module module, bool *queries, bool *pages)
 {
-    if (module->numMemories != 1 || module->memories[0]->imported || module->numFuncImports > 2)
+    if (module->numMemories != 1 || module->memories[0]->imported || module->numFuncImports > 3)
         return false;
     for (unsigned i = 0; i < module->numGlobals; ++i)
         if (module->globals[i].imported) return false;
@@ -159,6 +186,7 @@ static bool event_imports(IM3Module module, bool *queries)
         if (strcmp(import->moduleUtf8, "tasc")) return false;
         if (!features && !strcmp(import->fieldUtf8, "feature")) features = true;
         else if (!*queries && !strcmp(import->fieldUtf8, "query")) *queries = true;
+        else if (!*pages && !strcmp(import->fieldUtf8, "page")) *pages = true;
         else return false;
     }
     return true;
@@ -186,7 +214,7 @@ static bool widget_buffer(Vm *vm, const char *name, size_t length, uint8_t **out
 static bool link_app(Vm *vm)
 {
     const bool events = vm->package.abi == ABI_EVENTS;
-    bool queries = false;
+    bool queries = false, pages = false;
     if (!events && !(vm->grants & NOTES_READ)) return false;
     vm->env = m3_NewEnvironment();
     if (!vm->env) return false;
@@ -203,7 +231,11 @@ static bool link_app(Vm *vm)
     CHECK(m3_FindExportedMemory(vm->module, "memory", &memory));
     if (memory != 0) return false;
     if (events) {
-        if (!event_imports(vm->module, &queries)) return false;
+        if (!event_imports(vm->module, &queries, &pages)) return false;
+        if (pages) {
+            if (vm->package.format != 1) return false;
+            CHECK(m3_LinkRawFunction(vm->module, "tasc", "page", "i(i)", select_page));
+        }
         if (queries) {
             if (vm->package.format != 1) return false;
             CHECK(m3_LinkRawFunction(vm->module, "tasc", "query", "i(iiiIi)", query_rows));
@@ -247,7 +279,8 @@ static bool link_app(Vm *vm)
             !widget_buffer(vm, "tasc_clipboard", EVENT_CLIP_BYTES, &vm->clipboard)) return false;
         uint8_t *descriptor = NULL;
         if (!widget_buffer(vm, "tasc_sqlite", sizeof(DbSchema), &descriptor)) return false;
-        if (queries && (!descriptor || memcmp(descriptor, "SQL2", 4))) return false;
+        if (queries && (!descriptor || (memcmp(descriptor, "SQL2", 4) && memcmp(descriptor, "SQL3", 4)))) return false;
+        if (pages && (!descriptor || memcmp(descriptor, "SQL3", 4))) return false;
         if (descriptor) {
             if (!vm->data) return false;
             vm->schema = malloc(sizeof *vm->schema);
@@ -293,6 +326,7 @@ void vm_free(Vm *vm)
     if (!vm) return;
     if (vm->runtime) m3_FreeRuntime(vm->runtime);
     if (vm->env) m3_FreeEnvironment(vm->env);
+    free(vm->cursor);
     free(vm->schema);
     free(vm);
 }
@@ -383,6 +417,7 @@ bool event_vm_step(Vm *vm, uint32_t event, uint32_t value, uint32_t state, Event
     if (event == EVENT_TICK && !(declared & device_enabled() & FEATURE_TIMER)) return false;
     // Wasm gas excludes work in host calls. Bound database work per event.
     vm->queries_left = 8;
+    vm->changes_left = 4;
     // One execution budget covers the event and all three view queries.
     uint32_t next, fields[3];
     const void *args[] = {&event, &value, &state};
@@ -412,7 +447,20 @@ const DbSchema *event_vm_schema(const Vm *vm) { return vm->schema; }
 const uint8_t *event_vm_data(const Vm *vm) { return vm->data; }
 uint8_t *event_vm_clipboard(Vm *vm) { return vm->clipboard; }
 
-Vm *event_vm_new(const Package *package, uint32_t saved, const uint8_t *data, EventFrame *out)
+unsigned event_vm_page(const Vm *vm) { return vm->cursor ? vm->cursor->page : 0; }
+
+bool event_vm_dirty(const Vm *vm, const uint8_t *first)
+{
+    return vm->data && memcmp(vm->data, vm->cursor ? vm->cursor->clean : first, DB_VIEW);
+}
+
+void event_vm_saved(Vm *vm)
+{
+    if (vm->cursor) memcpy(vm->cursor->clean, vm->data, DB_VIEW);
+}
+
+Vm *event_vm_new(const Package *package, uint32_t saved, const uint8_t *data, EventFrame *out,
+                 unsigned slot, ReadPage read_page)
 {
     if (package->abi != ABI_EVENTS || device_missing(package->required)) return NULL;
     Vm *vm = calloc(1, sizeof *vm);
@@ -420,6 +468,12 @@ Vm *event_vm_new(const Package *package, uint32_t saved, const uint8_t *data, Ev
     vm->package = *package;
     if (!link_app(vm) || (vm->data && !data)) goto invalid;
     if (vm->data) memcpy(vm->data, data, EVENT_DATA_BYTES);
+    if (db_pages(vm->schema) > 1) {
+        if (!read_page || !(vm->cursor = calloc(1, sizeof(Cursor)))) goto invalid;
+        vm->cursor->slot = slot;
+        vm->cursor->read = read_page;
+        event_vm_saved(vm);
+    }
     if (vm->clipboard) memset(vm->clipboard, 0, EVENT_CLIP_BYTES);
     if (event_vm_step(vm, EVENT_RESTORE, 0, saved, out)) return vm;
 invalid:

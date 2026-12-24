@@ -62,6 +62,10 @@ sdk/tasc install examples/calculator/dist/calculator-go.tasc
 
 From Workspace, run `pnpm firmware:widgets` with both compatible images already built. The [test](../tools/emulator/widgets.mjs) uses disposable flash and checks the firmware binary, ELF, pristine flash image and running firmware partition for changes. It compares native frames on Rust and TinyGo, including focus changes, calculations, error recovery, rejected layouts and relaunch. The test also removes Calculator and checks its absence after reboot. Physical input and e-paper behavior remain unverified.
 
+### Ledger
+
+In App Manager install **Ledger · Rust v1** on a build supporting SQL3. Choose **Enable saving**. Select **8**, **Set**, **+1**, **1st**. The first balance on page eight should be `10000002251`. Update to **Ledger · Go v2** or switch Core, launch Ledger again and check page eight. Both guests use the same private file. A fresh VM opens on page one. Reopening the running VM preserves the cursor. For the [full paging test](../docs/sqlite.md#paged-access-with-ledger), run `pnpm firmware:pages` from Workspace with both images already built.
+
 ### Packages and access
 
 Each image embeds [two approved `.tasc` packages](apps/). The [loader](main/package.c) checks the format, ABI, requested permissions, lengths, app ID and digest before sending any bytes to wasm3. Each digest covers the header and module. Bundled digests come from the build's reviewed allowlist. For local files the monitor sends the digest approved by the owner. A digest cannot authenticate the publisher. Keep the UART and the local monitor private.

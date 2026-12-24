@@ -12,6 +12,8 @@ const read = file => readFileSync(new URL(file, import.meta.url), 'utf8');
 const assets = new Map([
   ['/calculator.tasc', ['application/octet-stream', readFileSync('/examples/calculator/dist/calculator.tasc')]],
   ['/calculator-go.tasc', ['application/octet-stream', readFileSync('/examples/calculator/dist/calculator-go.tasc')]],
+  ['/ledger.tasc', ['application/octet-stream', readFileSync('/examples/ledger/dist/ledger.tasc')]],
+  ['/ledger-go.tasc', ['application/octet-stream', readFileSync('/examples/ledger/dist/ledger-go.tasc')]],
   ['/timer.tasc', ['application/octet-stream', readFileSync('/project/apps/timer.tasc')]],
   ['/timer-go.tasc', ['application/octet-stream', readFileSync('/project/apps/timer-go.tasc')]],
   ['/', ['text/html', read('index.html').replace('{{panel}}', panel.panel).replace('{{touch}}', panel.touch)

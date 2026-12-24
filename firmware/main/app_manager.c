@@ -133,6 +133,19 @@ static void activate_event(int slot, Vm *vm, uint8_t *bytes, EventFrame frame)
     guest.frame = frame;
 }
 
+// The slot comes from the launcher, never from a guest argument. Keep the
+// committed page zero in the existing record for relaunch and legacy upgrades.
+static bool read_page(unsigned slot, unsigned page, uint8_t *rows)
+{
+    if (slot >= APP_COUNT) return false;
+    const AppRecord *record = &apps[slot].record;
+    if (!page) memcpy(rows, record->data, DB_VIEW);
+    else if (record->format != RECORD_SQLITE || db_pages(&record->database.schema) == 1)
+        memset(rows, 0, DB_VIEW);
+    else return store->page && store->page(slot, &record->database, page, rows);
+    return true;
+}
+
 static bool compatible_database(const AppRecord *record, const Vm *vm)
 {
     if (record->format != RECORD_SQLITE) return true;
@@ -150,7 +163,7 @@ static bool launch_event(int slot)
     uint8_t *owned;
     if (!open_package(slot, app, &package, &owned)) return false;
     EventFrame frame;
-    Vm *vm = event_vm_new(&package, app->record.state, app->record.data, &frame);
+    Vm *vm = event_vm_new(&package, app->record.state, app->record.data, &frame, slot, read_page);
     if (!vm || !compatible_database(&app->record, vm)) {
         vm_free(vm);
         free(owned);
@@ -261,8 +274,8 @@ static bool event_writable(void)
 static bool checkpoint(App *app, uint32_t state, uint8_t grants)
 {
     const uint8_t *data = event_vm_data(guest.vm);
-    if (app->record.grants == grants && app->record.state == state &&
-        (!data || !memcmp(app->record.data, data, EVENT_DATA_BYTES))) return true;
+    const bool dirty = event_vm_dirty(guest.vm, app->record.data);
+    if (app->record.grants == grants && app->record.state == state && !dirty) return true;
     AppRecord changed = app->record;
     changed.grants = grants;
     changed.state = state;
@@ -273,9 +286,13 @@ static bool checkpoint(App *app, uint32_t state, uint8_t grants)
             // may publish an upgraded schema, even when the row bytes are unchanged.
             if (changed.format != RECORD_SQLITE ||
                 memcmp(&changed.database.schema, schema, sizeof *schema) ||
-                memcmp(changed.data, data, sizeof changed.data)) {
+                dirty) {
                 changed.database.schema = *schema;
-                if (!store->stage || !store->stage(guest.slot, &changed.database, data)) {
+                bool staged = db_pages(schema) > 1
+                    ? store->stage_page && store->stage_page(guest.slot, &app->record, &changed.database,
+                                                            event_vm_page(guest.vm), data)
+                    : store->stage && store->stage(guest.slot, &changed.database, data);
+                if (!staged) {
                     // The VM has already consumed the action. Never commit that
                     // tentative state on an unrelated key after an I/O failure.
                     uncertain = true;
@@ -284,10 +301,11 @@ static bool checkpoint(App *app, uint32_t state, uint8_t grants)
             }
             changed.format = RECORD_SQLITE;
         } else changed.format = RECORD_PRIVATE;
-        memcpy(changed.data, data, sizeof changed.data);
+        if (!event_vm_page(guest.vm)) memcpy(changed.data, data, sizeof changed.data);
     }
     if (!commit(guest.slot, &changed)) return false;
     app->record = changed;
+    event_vm_saved(guest.vm);
     return true;
 }
 
@@ -573,7 +591,7 @@ static const char *finish(const char *current, char *restored)
         app.record.database = apps[slot].record.database;
         memcpy(app.record.data, apps[slot].record.data, sizeof app.record.data);
     }
-    Vm *candidate = app.abi == ABI_EVENTS ? event_vm_new(&package, app.record.state, app.record.data, &frame)
+    Vm *candidate = app.abi == ABI_EVENTS ? event_vm_new(&package, app.record.state, app.record.data, &frame, slot, read_page)
                                          : vm_prepare(&package, NOTES_READ, current, restored);
     if (!candidate) {
         free(owned);

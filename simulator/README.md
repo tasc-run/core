@@ -26,7 +26,7 @@ Choose **Partial preview** to inspect changed regions and the five-update limit.
 
 ## Calculator in System Core
 
-[Launch Calculator](https://sim.tasc.run/core/?app=calculator) or append `?app=calculator` to the local `/core/` URL. The fifth Home entry opens the selected event app, Timer or Calculator. Compare Rust v5 with Go v6 on either Core. Use the on-screen keys or move focus with the arrows and press Enter. Check `0.1+0.2=` → `0.3`, then clear and try `9/0=` → `Error`. A new digit starts a fresh calculation.
+[Launch Calculator](https://sim.tasc.run/core/?app=calculator) or append `?app=calculator` to the local `/core/` URL. The fifth Home entry opens the selected event app, Timer, Calculator or Ledger. Compare Rust v5 with Go v6 on either Core. Use the on-screen keys or move focus with the arrows and press Enter. Check `0.1+0.2=` → `0.3`, then clear and try `9/0=` → `Error`. A new digit starts a fresh calculation.
 
 System Core runs the pinned [Calculator packages](../examples/calculator/) with the [native renderer](../firmware/main/ui.md). Calculator requires display and storage and requests `data.read` and `data.write`. The two releases share the last ten operations in `tasc.app.calculator.data.v1` on this browser origin. Saves are automatic when storage is available. A failed write or a change in another tab stops saving in this session. The live calculation resets on reload. The [query adapter](core/query.ts) evaluates SQL2 comparisons against the same typed rows. Only the [local firmware](../docs/sqlite.md) runs SQL through SQLite. Browser history stays on this origin.
 
@@ -35,6 +35,12 @@ Use **H** for older entries, **J** for newer ones and **R** to recall a result i
 Use **Y** to copy the visible number and **V** to paste a decimal. The guest exchanges text through a 32-byte RAM buffer. The browser may ask for clipboard access or show a manual prompt. Your operating system controls the lifetime of text copied to its clipboard.
 
 In QEMU, choose **Enable saving** after each install or update. Switching previews leaves local QEMU flash untouched. For installation, updates and removal use the [firmware monitor](../firmware/#calculator). The [web catalog](https://ui.tasc.run/) shows the same app alongside the shared controls.
+
+## Ledger and paged data
+
+[Open Ledger](https://sim.tasc.run/core/?app=ledger) and select **8**, **Set**, **+1**, then **1st**. Expect `10000002251`. Reload and select **8** again. The [same packages](../examples/ledger/) also run in the SDK preview and in QEMU. Ledger’s eight pages share one 512-byte guest window. A query sees the selected page, including edits. A dirty page must be saved or its edits reverted before switching. Each event allows four actual page changes and eight queries. Preview checkpoints last until the app reloads.
+
+The simulator adapter saves all pages and their schema together under the app’s existing origin-local key. Earlier browser records contain just 512 bytes, so the adapter can check their size and padding but cannot recover their original column names or types. Compatible legacy rows become page zero on a writable checkpoint. Later migrations check the stored descriptor and reject changes to the page count or existing tables. The browser keeps a copy of the pages in memory. Use local QEMU for firmware memory measurements.
 
 ## Timer and Hardware lab
 

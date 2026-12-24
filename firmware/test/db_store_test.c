@@ -105,6 +105,26 @@ int psa_hash_compute(int type, const uint8_t *bytes, size_t size, uint8_t *out, 
     return PSA_SUCCESS;
 }
 
+int psa_hash_setup(psa_hash_operation_t *op, int type)
+{
+    assert(type == PSA_ALG_SHA_256);
+    *op = (psa_hash_operation_t){0};
+    return PSA_SUCCESS;
+}
+int psa_hash_update(psa_hash_operation_t *op, const uint8_t *bytes, size_t size)
+{
+    for (size_t i = 0; i < size; i++) op->digest[op->size++ % 32] ^= bytes[i];
+    return PSA_SUCCESS;
+}
+int psa_hash_finish(psa_hash_operation_t *op, uint8_t *bytes, size_t cap, size_t *written)
+{
+    assert(cap == sizeof op->digest);
+    memcpy(bytes, op->digest, cap);
+    *written = cap;
+    return PSA_SUCCESS;
+}
+int psa_hash_abort(psa_hash_operation_t *op) { (void)op; return PSA_SUCCESS; }
+
 bool package_matches(const uint8_t *bytes, size_t size, const uint8_t *pin)
 {
     uint8_t digest[PACKAGE_DIGEST];
@@ -180,6 +200,30 @@ int main(void)
     assert(migrated.data[8] == 1 && !memcmp(&migrated.database.schema, sql2, sizeof sql2));
     assert(db_query(&migrated.database.schema, migrated.data, 1, 0, 0, 1, 0) == 1);
 
+    // Promote SQL2 in place, writing a different page first. A failed
+    // transaction must leave page zero and the old descriptor untouched.
+    AppRecord paged = migrated;
+    paged.database.schema.magic[3] = '3';
+    paged.database.schema.reserved[0] = 8;
+    uint8_t window[DB_VIEW] = {99};
+    assert(db_compatible(&migrated.database.schema, &paged.database.schema));
+    assert(!db_compatible(&paged.database.schema, &migrated.database.schema));
+    fail_write = true;
+    assert(!store->stage_page(2, &migrated, &paged.database, 7, window));
+    fail_write = false;
+    assert(load(2).data[0] == 50);
+    assert(store->stage_page(2, &migrated, &paged.database, 7, window));
+    fail_commit = true;
+    assert(!store->put(2, &paged));
+    fail_commit = false;
+    assert(load(2).database.schema.magic[3] == '2');
+    assert(store->put(2, &paged));
+    a = load(2);
+    assert(a.database.bank && a.data[0] == 50 && a.data[8] == 1);
+    assert(store->page(2, &a.database, 7, window) && window[0] == 99);
+    assert(!store->page(2, &a.database, 8, window));
+    assert(store->page(2, &a.database, 6, window) && !window[0]);
+    assert(load(3).data[0] == 77);
     // Damage an active bank. Keep the ID reserved but expose no data.
     flash[2][a.database.bank - 1][256] ^= 1;
     AppRecord damaged = load(2);
@@ -188,5 +232,34 @@ int main(void)
     assert(store->put(2, &(AppRecord){.format = 1}) && !load(2).bank);
     for (size_t i = 0; i < sizeof flash[2]; i++) assert(((uint8_t *)flash[2])[i] == 0xff);
     assert(load(3).data[0] == 77);
+    // Four narrow tables have unusually high SQLite row overhead. A dense
+    // file will hit the bank limit before the last logical page is full.
+    const uint8_t dense[sizeof(DbSchema)] = {
+        'S','Q','L','3', 1,4,8,0,
+        1,64,1,'a',0,1,'v',0, 1,64,1,'b',0,1,'v',0,
+        1,64,1,'c',0,1,'v',0, 1,64,1,'d',0,1,'v',0
+    };
+    AppRecord current = {.format = RECORD_PRIVATE, .bank = 1, .id = "dense"};
+    unsigned filled = 0;
+    for (; filled < 8; filled++) {
+        AppRecord next = current;
+        next.format = RECORD_SQLITE;
+        memcpy(&next.database.schema, dense, sizeof dense);
+        memset(window, 0, sizeof window);
+        memset(window, 160 + filled, 256);
+        if (!store->stage_page(4, &current, &next.database, filled, window)) break;
+        assert(store->put(4, &next));
+        current = load(4);
+        assert(current.database.bank);
+    }
+    assert(filled > 0 && filled < 8);
+    AppRecord recovered = load(4);
+    assert(!memcmp(&current.database, &recovered.database, sizeof(DbRef)));
+    for (unsigned i = 0; i < 8; i++) {
+        assert(store->page(4, &recovered.database, i, window));
+        for (unsigned j = 0; j < DB_VIEW; j++)
+            assert(window[j] == (i < filled && j < 256 ? 160 + i : 0));
+    }
+    printf("PASS SQL3 recovered %u full pages after bank overflow (%u bytes)\n", filled, (unsigned)current.database.length);
     puts("PASS SQLite flash, SQL2 migration, NVS recovery, legacy records, app isolation, corruption and removal");
 }

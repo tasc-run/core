@@ -45,6 +45,7 @@ export async function dev(folder: string, language: Language | undefined, port: 
     if (url === '/build.json') {
       return response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({
         error, digest: last?.digest, id: last?.manifest.id, revision: last?.manifest.revision,
+        writable: last?.manifest.permissions.includes('data.write'),
         enabled: last && featureMask(adapters.core) & (last.required | last.optional),
       }));
     }

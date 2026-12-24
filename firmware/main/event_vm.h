@@ -17,7 +17,12 @@ typedef struct {
     WidgetPage page;
 } EventFrame;
 
-Vm *event_vm_new(const Package *package, uint32_t saved, const uint8_t *data, EventFrame *out);
+typedef bool (*ReadPage)(unsigned slot, unsigned page, uint8_t *rows);
+Vm *event_vm_new(const Package *package, uint32_t saved, const uint8_t *data, EventFrame *out,
+                 unsigned slot, ReadPage read_page);
+unsigned event_vm_page(const Vm *vm);
+bool event_vm_dirty(const Vm *vm, const uint8_t *first);
+void event_vm_saved(Vm *vm);
 const uint8_t *event_vm_data(const Vm *vm);
 uint8_t *event_vm_clipboard(Vm *vm);
 const DbSchema *event_vm_schema(const Vm *vm);

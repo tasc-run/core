@@ -83,7 +83,11 @@ export function compileSchema(source: string) {
     return { ...first, bytes, tables: [first], queries: [], versioned: false };
   }
 
-  const { version, tables: entries, queries } = fields(input, ['version', 'tables', 'queries']);
+  const keys = ['version', 'tables', 'queries'];
+  if (Object.hasOwn(input, 'pages')) keys.push('pages');
+  const { version, tables: entries, queries, pages } = fields(input, keys);
+  if (pages !== undefined && (typeof pages !== 'number' || !Number.isInteger(pages) || pages < 2 || pages > 8))
+    throw Error('Specify 2–8 SQLite pages or omit pages for a single window');
   if (!Array.isArray(entries) || !entries.length || entries.length > 4)
     throw Error('Specify 1–4 SQLite tables');
   const tables: Table[] = [];
@@ -101,9 +105,10 @@ export function compileSchema(source: string) {
   }
   if (previous !== version) throw Error('SQLite version must match the final migration');
   if (body.length > 156) throw Error('SQLite schema exceeds the 164-byte descriptor');
-  bytes.write('SQL2');
+  bytes.write(pages === undefined ? 'SQL2' : 'SQL3');
   bytes[4] = previous;
   bytes[5] = tables.length;
+  if (pages !== undefined) bytes[6] = pages;
   bytes.set(body, 8);
   return { ...tables[0], bytes, tables, queries: readQueries(queries, tables), versioned: true };
 }
@@ -113,7 +118,8 @@ type Schema = ReturnType<typeof compileSchema>;
 export function sqliteBindings(schema: Schema, language: Language) {
   const { bytes, tables, queries, versioned } = schema;
   const rows = tables.map(t => rowBinding(t, language, versioned ? capital(t.table) : '')).join('');
-  const bindings = queries.length ? queryBindings(queries, language) : '';
+  const bindings = (bytes[6] ? pageBindings(bytes[6], language) : '') +
+    (queries.length ? queryBindings(queries, language) : '');
   if (language === 'rust') return `
 static SQL_SCHEMA: [u8; 164] = [${bytes.join(',')}];
 #[no_mangle]
@@ -194,6 +200,41 @@ ${columns.map(c => `    for i := 0; i < ${c.width}; i++ {
     }`).join('\n')}
     return true
 }
+`;
+}
+
+function pageBindings(pages: number, language: Language) {
+  if (language === 'rust') return `
+#[link(wasm_import_module = "tasc")]
+extern "C" {
+    #[link_name = "page"]
+    fn tasc_page(page: i32) -> i32;
+}
+
+#[allow(dead_code)]
+pub const DB_PAGES: u32 = ${pages};
+
+#[allow(dead_code)]
+pub fn db_page(page: u32) -> bool {
+    page < DB_PAGES && unsafe { tasc_page(page as i32) == page as i32 }
+}
+
+#[allow(dead_code)]
+pub fn db_current_page() -> u32 {
+    unsafe { tasc_page(-1) as u32 }
+}
+`;
+  return `
+//go:wasmimport tasc page
+func tascPage(page int32) int32
+
+const DBPages uint32 = ${pages}
+
+func DBPage(page uint32) bool {
+    return page < DBPages && tascPage(int32(page)) == int32(page)
+}
+
+func DBCurrentPage() uint32 { return uint32(tascPage(-1)) }
 `;
 }
 

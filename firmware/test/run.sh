@@ -29,14 +29,15 @@ if [ -n "${WASM3_ROOT:-}" ]; then
     src="$WASM3_ROOT/source"
     "${CC:-cc}" -std=gnu17 -Os -I"$SQLITE_ROOT" -c main/sqlite_build.c -o "$out/sqlite.o"
     "${CC:-cc}" -std=gnu17 -Wall -Wextra -Werror -Imain -I"$SQLITE_ROOT" -c main/app_db.c -o "$out/db.o"
-    "${CC:-cc}" -std=gnu17 -Imain test/app_db_test.c "$out/db.o" "$out/sqlite.o" -lm -o "$out/db-test"
+    "${CC:-cc}" -std=gnu17 -Wall -Wextra -Werror -Imain -I"$SQLITE_ROOT" -c main/app_pager.c -o "$out/pager.o"
+    "${CC:-cc}" -std=gnu17 -Imain test/app_db_test.c "$out/db.o" "$out/pager.o" "$out/sqlite.o" -lm -o "$out/db-test"
     "$out/db-test"
     "${CC:-cc}" -std=gnu17 -Wall -Wextra -Werror -Itest/stubs -Imain \
-        main/app_store.c test/db_store_test.c "$out/db.o" "$out/sqlite.o" -lm -o "$out/db-store"
+        main/app_store.c test/db_store_test.c "$out/db.o" "$out/pager.o" "$out/sqlite.o" -lm -o "$out/db-store"
     "$out/db-store"
     "${CC:-cc}" -std=gnu17 -O2 -Imain -I"$src" -I"$out" -DESP32 -DM3_IN_IRAM -DM3_HAS_TAIL_CALL=0 \
         -Dd_m3HasGasMetering=1 -Dd_m3MaxNativeStack=20480 \
         test/notes_vm_test.c main/app_manager.c main/notes_vm.c main/package.c "$out/guests.o" "$src"/m3_*.c \
-        main/capabilities.c "$out/db.o" "$out/sqlite.o" "$out/rust.a" -Wl,-z,noexecstack -lpthread -ldl -lm -o "$out/notes-vm"
+        main/capabilities.c "$out/db.o" "$out/pager.o" "$out/sqlite.o" "$out/rust.a" -Wl,-z,noexecstack -lpthread -ldl -lm -o "$out/notes-vm"
     "$out/notes-vm"
 fi

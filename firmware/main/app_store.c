@@ -22,12 +22,82 @@ static size_t address(unsigned slot, unsigned bank)
     return (2 * slot + bank - 1) * DB_BANK_BYTES;
 }
 
+enum { BLOCK = 1024 };
+typedef struct {
+    unsigned source, destination, length, written;
+} Banks;
+
+// Read the immutable source until SQLite has supplied a replacement block.
+// The flash driver never holds a full file or a second app's data in memory.
+static bool bank_read(void *context, unsigned offset, void *bytes, unsigned size)
+{
+    Banks *b = context;
+    while (size) {
+        unsigned n = BLOCK - offset % BLOCK;
+        if (n > size) n = size;
+        bool staged = (b->written >> (offset / BLOCK)) & 1u;
+        if (!staged && offset+n > b->length) return false;
+        unsigned start = staged ? b->destination : b->source;
+        if (esp_partition_read(databases, start + offset, bytes, n) != ESP_OK) return false;
+        bytes = (uint8_t *)bytes + n;
+        offset += n;
+        size -= n;
+    }
+    return true;
+}
+
+static bool bank_write(void *context, unsigned offset, const void *bytes, unsigned size)
+{
+    Banks *b = context;
+    if (offset % BLOCK || offset >= DB_LIMIT || size != BLOCK) return false;
+    unsigned bit = 1u << (offset / BLOCK);
+    if ((b->written & bit) || esp_partition_write(databases, b->destination + offset, bytes, size) != ESP_OK)
+        return false;
+    uint8_t check[128];
+    for (unsigned i = 0; i < size; i += sizeof check)
+        if (esp_partition_read(databases, b->destination + offset + i, check, sizeof check) != ESP_OK ||
+            memcmp(check, (const uint8_t *)bytes + i, sizeof check)) return false;
+    b->written |= bit;
+    return true;
+}
+
+// Hash in bounded chunks, both for cold verification and before publishing
+// the staged bank. Only changed blocks come from the SQLite pager.
+static bool digest_bank(unsigned start, unsigned length, uint8_t *digest)
+{
+    psa_hash_operation_t op = PSA_HASH_OPERATION_INIT;
+    if (psa_hash_setup(&op, PSA_ALG_SHA_256) != PSA_SUCCESS) return false;
+    uint8_t chunk[256];
+    bool ok = length && !(length % BLOCK) && length <= DB_LIMIT;
+    for (unsigned at = 0; ok && at < length; at += sizeof chunk)
+        ok = esp_partition_read(databases, start+at, chunk, sizeof chunk) == ESP_OK &&
+             psa_hash_update(&op, chunk, sizeof chunk) == PSA_SUCCESS;
+    size_t n;
+    ok = ok && psa_hash_finish(&op, digest, PACKAGE_DIGEST, &n) == PSA_SUCCESS && n == PACKAGE_DIGEST;
+    if (!ok) psa_hash_abort(&op);
+    return ok;
+}
+
+static bool load_page(unsigned slot, const DbRef *ref, unsigned page, uint8_t *rows)
+{
+    if (slot >= APP_COUNT || !ref->bank || ref->bank > 2 || !ref->length ||
+        ref->length > DB_LIMIT || ref->length % BLOCK) return false;
+    Banks b = {.source = address(slot, ref->bank), .length = ref->length};
+    DbFile file = {&b, b.length, bank_read, NULL};
+    return db_read_page(&file, &ref->schema, page, rows);
+}
+
 static bool load_database(unsigned slot, AppRecord *record)
 {
     DbRef *ref = &record->database;
     memcpy(ref, record->data, sizeof *ref);
     if (slot >= APP_COUNT || !ref->bank || ref->bank > 2 || !ref->length ||
         ref->length > DB_LIMIT || ref->reserved || !db_valid(&ref->schema)) return false;
+    if (db_pages(&ref->schema) > 1) {
+        uint8_t digest[PACKAGE_DIGEST];
+        return digest_bank(address(slot, ref->bank), ref->length, digest) &&
+               !memcmp(digest, ref->digest, sizeof digest) && load_page(slot, ref, 0, record->data);
+    }
     uint8_t *image = calloc(1, ref->length + DB_PADDING);
     if (!image) return false;
     bool ok = esp_partition_read(databases, address(slot, ref->bank), image, ref->length) == ESP_OK &&
@@ -79,6 +149,34 @@ static bool stage(unsigned slot, DbRef *ref, const uint8_t *rows)
     free(image);
     if (ok) { ref->bank = bank; ref->length = length; }
     return ok;
+}
+
+static bool stage_page(unsigned slot, const AppRecord *prior, DbRef *ref, unsigned page, const uint8_t *rows)
+{
+    const DbRef *old = prior->format == RECORD_SQLITE ? &prior->database : NULL;
+    if (slot >= APP_COUNT || (old && (!old->bank || old->bank > 2 || !old->length ||
+                                     old->length > DB_LIMIT || old->length % BLOCK))) return false;
+    unsigned bank = old && old->bank == 1 ? 2 : 1;
+    Banks b = {.destination = address(slot, bank)};
+    if (old) {
+        b.source = address(slot, old->bank);
+        b.length = old->length;
+        uint8_t digest[PACKAGE_DIGEST];
+        if (!digest_bank(b.source, b.length, digest) || memcmp(digest, old->digest, sizeof digest)) return false;
+    }
+    DbFile file = {&b, b.length, bank_read, bank_write};
+    if (!erase_used(b.destination, DB_LIMIT) ||
+        !db_write_page(&file, old ? &old->schema : NULL, &ref->schema, page, rows, prior->data) ||
+        !file.length || file.length % BLOCK) return false;
+    uint8_t block[BLOCK];
+    for (unsigned i = 0; i < file.length; i += BLOCK) {
+        if ((b.written >> (i / BLOCK)) & 1u) continue;
+        if (!bank_read(&b, i, block, BLOCK) || !bank_write(&b, i, block, BLOCK)) return false;
+    }
+    if (!digest_bank(b.destination, file.length, ref->digest)) return false;
+    ref->bank = bank;
+    ref->length = file.length;
+    return true;
 }
 
 static bool read_bytes(size_t offset, uint8_t *bytes, size_t size)
@@ -145,7 +243,7 @@ static bool write_bytes(size_t offset, const uint8_t *bytes, size_t size)
 
 const AppStore *app_store_init(void)
 {
-    static const AppStore store = {read_bytes, get, put, erase, write_bytes, stage};
+    static const AppStore store = {read_bytes, get, put, erase, write_bytes, stage, load_page, stage_page};
     partition = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, 0x40, "apps");
     databases = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, 0x41, "appdb");
     return partition && partition->size == 2 * APP_COUNT * BANK_SIZE && databases &&

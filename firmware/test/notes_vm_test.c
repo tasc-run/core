@@ -69,7 +69,7 @@ static bool stage_rows(unsigned slot, DbRef *ref, const uint8_t *rows)
            !memcmp(rows, loaded, sizeof loaded);
 }
 
-static const AppStore store = {read_chunk, get_record, put_record, erase_bank, write_chunk, stage_rows};
+static const AppStore store = {read_chunk, get_record, put_record, erase_bank, write_chunk, stage_rows, NULL, NULL};
 
 // Inject the digest verifier's result. The real PSA implementation runs in QEMU.
 bool package_matches(const uint8_t *data, size_t size, const uint8_t *pin)
@@ -211,7 +211,7 @@ static void check_events(const NotesStorage *drivers)
     assert(!event_action(0, 0));
     EventFrame frame;
     package.required &= ~FEATURE_TIMER;
-    Vm *restricted = event_vm_new(&package, 0, NULL, &frame);
+    Vm *restricted = event_vm_new(&package, 0, NULL, &frame, 0, NULL);
     assert(restricted && !event_vm_step(restricted, EVENT_TICK, 1, frame.state, &frame));
     assert(!event_vm_step(restricted, EVENT_TOGGLE, 0, frame.state, &frame));
     vm_free(restricted);

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-import { eventQueries } from './query.ts';
+import { eventQueries, widgetEvents } from './query.ts';
 import { createUI } from '../wasm/ui.ts';
 import { layoutFor } from '../caret.ts';
 
@@ -67,13 +67,14 @@ export async function openWidgets(bytes: ArrayBuffer, pin: string, enabled: () =
   const header = new DataView(body);
   const required = header.getUint32(48, true), optional = header.getUint32(52, true);
   if (header.getUint32(0) !== 0x54415343 || header.getUint8(4) !== 1 || header.getUint8(5) !== 2 ||
-      header.getUint32(8, true) !== body.byteLength - 56 || (required & 9) !== 9 || (required & optional))
+      ![1, 3].includes(header.getUint8(6)) || header.getUint32(8, true) !== body.byteLength - 56 ||
+      (required & 9) !== 9 || (required & optional))
     throw Error('Invalid UI package header');
   const check = () => { if (required & ~enabled()) throw Error('Required service unavailable'); };
   check();
   const queries = eventQueries((): Guest => wasm);
   const { instance } = await WebAssembly.instantiate(body.slice(56), {
-    tasc: { query: queries.query, feature(bit: number) { return +(!!bit && !(bit & (bit - 1)) && !!(bit & enabled() & (required | optional))); } },
+    tasc: { query: queries.query, page: queries.page, feature(bit: number) { return +(!!bit && !(bit & (bit - 1)) && !!(bit & enabled() & (required | optional))); } },
   });
   const wasm = instance.exports as unknown as Guest;
   wasm._initialize?.();
@@ -82,56 +83,31 @@ export async function openWidgets(bytes: ArrayBuffer, pin: string, enabled: () =
     if (offset < 0 || offset + size > memory().length) throw Error('Invalid app buffer');
     return memory().subarray(offset, offset + size);
   }
-  const data = wasm.tasc_data ? region(wasm.tasc_data(), 512) : undefined;
   const clip = wasm.tasc_clipboard ? region(wasm.tasc_clipboard(), 32) : undefined;
   const id = text(new Uint8Array(body), 16, 31);
   if (!/^[a-z][a-z0-9-]*$/.test(id)) throw Error('Invalid app ID');
   const key = 'tasc.app.' + id + '.data.v1';
-  let saved: string | null = null;
-  let persistent = !!storage && !!data && !!(header.getUint8(6) & 2);
-  if (persistent && data) {
-    try {
-      saved = storage!.getItem(key);
-      if (saved !== null) {
-        const bytes = Uint8Array.from(atob(saved), c => c.charCodeAt(0));
-        if (bytes.length !== data.length) throw Error('Invalid app data');
-        data.set(bytes);
-      }
-    } catch { persistent = false; }
-  }
-  queries.beginEvent();
-  let state = wasm.tasc_event(0, 0, 0);
+  queries.open(!!(header.getUint8(6) & 2), key, storage);
+  const step = widgetEvents(wasm, queries, (offset, limit) => text(memory(), offset, limit));
+  let current = step(0);
   function dispatch(event: number, value = 0) {
     check();
-    queries.beginEvent();
-    state = wasm.tasc_event(event, value, state);
-    if (!persistent || !data || !storage) return;
-    try {
-      const current = btoa(String.fromCharCode(...data));
-      if (current === saved || (!saved && !data.some(Boolean))) return;
-      if (storage.getItem(key) !== saved) throw Error('History changed in another tab');
-      storage.setItem(key, current);
-      saved = current;
-    } catch { persistent = false; }
+    current = step(event, value);
   }
   const pointer = wasm.tasc_ui() >>> 0;
   const descriptor = memory().slice(pointer, pointer + 144);
   const layout = readLayout(descriptor);
-  function field(index: number, limit: number) {
-    const offset = wasm.tasc_view(state, index) >>> 0;
-    return text(memory(), offset, limit);
-  }
-  const view = () => ({ value: field(3, 16), caption: field(4, 20) });
+  const view = () => ({ ...current });
   return {
     ...layout, descriptor, view,
-    get persistent() { return persistent; },
+    get persistent() { return queries.persistent; },
     press(action: string) {
       if (!layout.buttons.some(b => b.action === action)) throw Error('Unknown action');
       dispatch(7, action.charCodeAt(0));
       return view();
     },
     history(action: HistoryAction) {
-      if (!data || !Object.hasOwn(historyEvents, action)) throw Error('History unavailable');
+      if (!wasm.tasc_data || !Object.hasOwn(historyEvents, action)) throw Error('History unavailable');
       dispatch(historyEvents[action]);
       return view();
     },
@@ -158,10 +134,19 @@ export async function openWidgets(bytes: ArrayBuffer, pin: string, enabled: () =
   };
 }
 
-export async function loadCalculator(language: keyof typeof calculatorReleases, enabled = () => 15) {
-  const {url, pin} = calculatorReleases[language];
+export const ledgerReleases = {
+  rust: { url: '../ledger.tasc', pin: 'a5df72ef007bb7cd2ff76d569288722b4d55a1a93032f95f670a59aeeed8d845' },
+  go: { url: '../ledger-go.tasc', pin: 'db9d85c9a6819f030a76e29f71394b36248bb0637c38e26fde8c335555106165' },
+} as const;
+
+export function loadCalculator(language: keyof typeof calculatorReleases, enabled = () => 15) {
+  return loadWidget('calculator', language, enabled);
+}
+
+export async function loadWidget(name: 'calculator' | 'ledger', language: keyof typeof calculatorReleases, enabled: () => number) {
+  const {url, pin} = (name === 'ledger' ? ledgerReleases : calculatorReleases)[language];
   const response = await fetch(new URL(url, import.meta.url));
-  if (!response.ok) throw Error('Cannot load Calculator');
+  if (!response.ok) throw Error('Cannot load ' + name);
   let storage: Storage | undefined;
   try { storage = window.localStorage; } catch { /* Memory-only when storage is disabled. */ }
   return openWidgets(await response.arrayBuffer(), pin, enabled, storage);

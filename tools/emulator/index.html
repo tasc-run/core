@@ -53,6 +53,8 @@
       </output>
       <section id="guest-actions" hidden aria-label="App data">
         <button id="data-access">Enable saving</button>
+        <p id="ledger-help" class="core-hint" hidden>Choose page 1–8. Set (F) writes 32 samples. +1 (A) edits the first entry. Use Q and L to check the first and last balances.</p>
+        <div id="calculator-actions" hidden>
         <div class="shortcuts">
           <button data-key="older">Older</button>
           <button data-key="newer">Newer</button>
@@ -62,6 +64,7 @@
         <div class="shortcuts"><button data-key="copy">Copy</button><button id="paste-value">Paste</button>
           <button data-key="paste">Paste device</button></div>
         <p class="core-hint">Copy keeps a value in device memory until reboot. Paste reads a number from this computer.</p>
+        </div>
       </section>
       <div id="timer-controls" hidden>
         <p id="countdown" role="timer"></p>
@@ -109,6 +112,8 @@
     <div class="shortcuts">
       <button data-example="calculator.tasc">Calculator · Rust v5</button>
       <button data-example="calculator-go.tasc">Calculator · Go v6</button>
+      <button data-example="ledger.tasc">Ledger · Rust v1</button>
+      <button data-example="ledger-go.tasc">Ledger · Go v2</button>
       <button data-example="timer.tasc">Timer · Rust v1</button>
       <button data-example="timer-go.tasc">Timer · Go v2</button>
     </div>

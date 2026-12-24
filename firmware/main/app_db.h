@@ -32,4 +32,21 @@ int db_query(const DbSchema *schema, const uint8_t *rows, int table, int column,
 // Keep padding zero. A successful write returns the stored image size.
 size_t db_encode(const DbSchema *schema, const uint8_t *rows, uint8_t *image);
 bool db_decode(const DbSchema *schema, uint8_t *rows, uint8_t *image, size_t length);
+// A single short-lived, synchronous connection. Only the storage driver can
+// choose a bank. SQLite accesses logical file offsets, never partition handles.
+typedef struct {
+    void *context;
+    size_t length;
+    bool (*read)(void *context, unsigned offset, void *bytes, unsigned size);
+    bool (*write)(void *context, unsigned offset, const void *bytes, unsigned size);
+} DbFile;
+
+static inline unsigned db_pages(const DbSchema *s)
+{
+    return s && s->magic[3] == '3' ? s->reserved[0] : 1;
+}
+
+bool db_read_page(DbFile *file, const DbSchema *s, unsigned page, uint8_t *rows);
+bool db_write_page(DbFile *file, const DbSchema *old, const DbSchema *s, unsigned page,
+                   const uint8_t *rows, const uint8_t *seed);
 void db_report(void);

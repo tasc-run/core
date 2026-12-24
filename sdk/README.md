@@ -177,3 +177,31 @@ if !ok {
 ```
 
 The host function takes zero-based table and column indices, an operator code (0–5 in the order above), a signed 64-bit value and an offset. Column 255 selects `position`. Core returns position plus one, zero for no match or −1 on error. Firmware allows up to eight query calls per event, including view generation. Use the generated wrappers for the language-specific results shown above. The SDK preview emulates lookup in memory. Only the local firmware runs these queries through SQLite.
+
+## Paged tables
+
+Add a top-level `"pages": 8` to a versioned `sqlite.json` to opt into SQL3. Choose 2–8 pages or omit the field to keep SQL2. Each page repeats the same table layout and shares a single 512-byte window across its tables. For example, [Ledger](../examples/ledger/) stores 32 records of 16 bytes per page, giving 256 records across eight pages. An empty `queries` array works with paging too.
+
+The 512-byte limit applies to one logical page. The entire SQLite file has a separate 16 KiB limit, including table and index overhead. Sparse layouts can fit even when filling every position would exceed that limit. Test the densest data you expect to store. If a save exceeds 16 KiB, Core retains the previous checkpoint.
+
+Each fresh guest starts on page zero. Opening an already running app resumes its current page. Switching pages replaces the contents of `tasc_data`. Row positions, query offsets and prepends apply only to the selected page. To identify a row across pages, keep both its page and position. Never retain a Rust reference to the buffer across a page switch.
+
+Select the next page from an event handler before reading or editing rows.
+
+```rust
+let page = ui::db_current_page();
+if page < ui::DB_PAGES - 1 && ui::db_page(page + 1) {
+    // Borrow the data window here and read the selected page.
+}
+```
+
+```go
+page := DBCurrentPage()
+if page < DBPages - 1 && DBPage(page + 1) {
+    // Read the selected page here.
+}
+```
+
+Changing pages does not save edits. If the current page has changed, finish the event and let Core checkpoint it before switching. In read-only mode, restore the original bytes or choose **Enable saving** first. Check the boolean return value before accessing the destination. A failed switch leaves the current page selected. Core permits four page changes per event. Checking the current index and reselecting the same page do not count as changes.
+
+The generated helpers use `tasc.page(i32) -> i32`. Passing −1 asks for the current page. A valid index selects a page and returns its index. An error returns −1. The unsigned current-page helpers expose this as `0xffffffff`, outside the valid range.

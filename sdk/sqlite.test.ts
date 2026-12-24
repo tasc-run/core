@@ -136,3 +136,51 @@ test('SQL2 rejects ambiguous migrations, overflow, unknown predicates and SQL te
       .map(queries => ({ ...multi, queries })),
   ]) assert.throws(() => compile(invalid));
 });
+
+test('SQL3 keeps the SQL2 layout within each page and makes paging independent of queries', () => {
+  const legacy = compile(multi);
+  assert.doesNotMatch(sqliteBindings(legacy, 'rust'), /tasc_page/);
+  assert.doesNotMatch(sqliteBindings(legacy, 'go'), /tascPage/);
+  for (const pages of [2, 8]) {
+    for (const queries of [[], [filter]]) {
+      const schema = compile({ ...multi, pages, queries });
+      const expected = Buffer.from(legacy.bytes);
+      expected.write('SQL3');
+      expected[6] = pages;
+      assert.deepEqual(schema.bytes, expected);
+      assert.deepEqual(schema.tables, legacy.tables);
+      const rust = sqliteBindings(schema, 'rust');
+      assert.match(rust, /fn tasc_page\(page: i32\) -> i32/);
+      assert.ok(rust.includes('pub const DB_PAGES: u32 = ' + pages));
+      assert.match(rust, /pub fn db_page\(page: u32\) -> bool/);
+      assert.match(rust, /pub fn db_current_page\(\) -> u32/);
+      assert.equal(rust.includes('tasc_query'), queries.length > 0);
+      const go = sqliteBindings(schema, 'go');
+      assert.match(go, /go:wasmimport tasc page/);
+      assert.ok(go.includes('const DBPages uint32 = ' + pages));
+      assert.match(go, /func DBPage\(page uint32\) bool/);
+      assert.match(go, /func DBCurrentPage\(\) uint32/);
+      assert.equal(go.includes('tascQuery'), queries.length > 0);
+    }
+  }
+});
+
+test('SQL3 rejects invalid page counts and enforces the window size on each page', () => {
+  for (const pages of [-1, 0, 1, 2.5, 9, '4', null, false, {}, []])
+    assert.throws(() => compile({ ...multi, pages }), /SQLite pages/);
+  assert.throws(() => compile({ ...sample, pages: 2 }), /must specify exactly/);
+  assert.throws(() => compile({ ...multi, pages: 8, tables: [{ ...visits, rows: 40 }, stats] }), /512-byte/);
+  assert.throws(() => compile({ ...multi, pages: 2, page: 1 }), /must specify exactly/);
+});
+
+test('a paged guest must export its SQLite descriptor and data window', () => {
+  const { manifest, wasm } = parsePackage(readFileSync(new URL('../examples/ledger/dist/ledger.tasc', import.meta.url)));
+  assert.ok(WebAssembly.Module.imports(new WebAssembly.Module(wasm)).some(i => i.module === 'tasc' && i.name === 'page'));
+  for (const [name, replacement] of [['tasc_sqlite', '_initialize'], ['tasc_data', 'fmaximumf']]) {
+    const bad = Buffer.from(wasm);
+    const offset = bad.indexOf(name);
+    assert.ok(offset > 0);
+    bad.write(replacement, offset);
+    assert.throws(() => createPackage(manifest, bad), new RegExp('Missing WebAssembly export: ' + name));
+  }
+});

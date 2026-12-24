@@ -80,9 +80,10 @@
         <button data-engine="tinygo" aria-pressed="false">TinyGo<span>Experimental</span></button>
       </div>
       <h2 class="app-heading">Active app</h2>
-      <div class="engines" role="group" aria-label="Active app">
+      <div class="engines apps" role="group" aria-label="Active app">
         <button data-app="timer" aria-pressed="true">Timer</button>
         <button data-app="calculator" aria-pressed="false">Calculator</button>
+        <button data-app="ledger" aria-pressed="false">Ledger</button>
       </div>
       <div id="widget-releases" class="engines" role="group" aria-label="Calculator package" hidden>
         <button data-widget="rust">Rust · v5</button>
@@ -93,6 +94,7 @@
         <div><button id="copy-value">Copy</button><button id="paste-value">Paste</button><button data-history="erase-history">Clear log</button></div>
         <p>H / J browse · R recalls · Y copies · V pastes. Use Alt for the number keys.</p>
       </section>
+      <p id="ledger-help" hidden>Choose page 1–8. Set fills it with 32 sample entries. +1 edits the first entry. Use 1st and 32 to query the first and last balances.</p>
       <p id="storage" role="status">Loading the Core…</p>
       <button id="restart">Restart Core</button>
       <details class="display-scale">
