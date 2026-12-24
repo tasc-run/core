@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
-import { caretAt, homeRows, layoutFor, layouts, settingsRows } from '../caret.ts';
+import { caretAt, launcherRows, layoutFor, layouts, settingsRows } from '../caret.ts';
 import { optical } from '../../firmware/fonts/optical.ts';
 import { drawings } from '../../firmware/fonts/terminal.ts';
 import { trueType } from '../../firmware/fonts/truetype.ts';
@@ -62,8 +62,8 @@ test('confusable letters and numbers retain distinct bitmaps at every size', () 
 test('Home focus, hit regions and system bars follow the same scale on every page', () => {
   const state = { identity: 1, selection: 0, storage: true, note: '' } as const;
   for (const { size, header } of layouts) {
-    const { top, height, step } = homeRows(size);
-    for (const selection of [0, 1, 2, 3] as const) {
+    const { top, height, step } = launcherRows(size);
+    for (const selection of [0, 1, 2, 3, 4] as const) {
       const home = render.system({ ...state, page: 'Home', selection }, size);
       for (let y = 0; y < 320; y++) {
         const start = top + selection * step;
@@ -143,5 +143,19 @@ test('touch lands on the native caret through word wrapping, newlines and scroll
       }
     }
     assert.ok(found, 'caret at ' + i);
+  }
+});
+
+test('Timer renders distinct native states at every system text size', () => {
+  for (const { size } of layouts) {
+    const paused = { remaining: 5, duration: 60, running: false, writable: false, error: false };
+    const frames = new Set<string>();
+    for (const view of [undefined, paused, { ...paused, running: true }, { ...paused, writable: true },
+      { ...paused, error: true }, { ...paused, remaining: 0 }]) {
+      const frame = Buffer.from(render.timer(view, size));
+      assert.equal(frame.length, 9600);
+      frames.add(frame.toString('hex'));
+    }
+    assert.equal(frames.size, 6);
   }
 });

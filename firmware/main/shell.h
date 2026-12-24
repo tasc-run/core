@@ -10,6 +10,16 @@ typedef struct {
 _Static_assert(sizeof(DisplayPrefs) == 3, "Display record format mismatch");
 
 typedef struct {
+    bool (*selected)(void);
+    bool (*open)(void);
+    bool (*action)(unsigned event, unsigned value);
+    bool (*info)(uint32_t *, uint32_t *, bool *, bool *);
+    bool (*access)(bool writable);
+    void (*report)(void);
+    uint32_t (*millis)(void);
+} EventDriver;
+
+typedef struct {
     const char *target;
     const char *version;
     uint32_t (*free_heap)(void);
@@ -25,6 +35,7 @@ typedef struct {
     // Missing record leaves the caller's defaults intact.
     bool (*load_display)(DisplayPrefs *prefs);
     bool (*save_display)(const DisplayPrefs *prefs);
+    const EventDriver *events;
 } Platform;
 
 typedef struct {
@@ -34,6 +45,8 @@ typedef struct {
     uint8_t preferred_size;
     uint8_t theme;
     bool display_error;
+    bool event_error;
+    uint32_t tick;
     bool invalid;
     uint8_t draft[NOTE_BYTES + 1];
     char input[sizeof "ui 15 512 512 " + 2 * NOTE_BYTES];
@@ -41,5 +54,6 @@ typedef struct {
 } Shell;
 
 void shell_boot(Shell *shell, const Platform *platform);
+void shell_poll(Shell *shell);
 // Returns true only for a complete, valid reboot command.
 bool shell_receive(Shell *shell, unsigned char byte);

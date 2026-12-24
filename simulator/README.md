@@ -1,6 +1,6 @@
 # Tasc simulator
 
-Open [Cartridges](https://sim.tasc.run/) for Notes, Clock and Timer or [System Core](https://sim.tasc.run/core/) to run the [Rust and TinyGo WebAssembly builds](wasm/) directly in your browser. System Core draws Home, Status, About, Notes and Settings with the [firmware renderer](../firmware/main/ui.c) compiled to WebAssembly. The browser presents the pixels and handles input and local storage. Core handles navigation, validation and confirmation of writes. The two cores share one 512-byte note. Cartridge mode has independent storage. Clearing site data removes both notes.
+Open [Cartridges](https://sim.tasc.run/) for Notes, Clock and Timer or [System Core](https://sim.tasc.run/core/) to run the [Rust and TinyGo WebAssembly builds](wasm/) directly in your browser. System Core draws Home, Status, About, Notes, Settings and Timer with the [firmware renderer](../firmware/main/ui.c) compiled to WebAssembly. The browser presents the pixels and handles input and local storage. Core handles navigation, validation and confirmation of writes. The two cores share one 512-byte note. Cartridge mode has independent storage. Clearing site data removes both notes.
 
 The header names the simulated **LILYGO T-Deck Pro**. In System Core, **Home → About** shows the same model. Expand **Device & display** for the [driver profile](../firmware/drivers/) and the features available in your session. Cartridges supplies Clock and Timer from the browser. With storage blocked, Cartridges keeps a temporary note in memory and Core leaves Notes closed.
 
@@ -15,6 +15,14 @@ From Home, open Status or About, then use Back to return to the selected row. Th
 Save some text in Notes with Rust, switch to TinyGo, then open Notes again. Try the reverse direction and reload the tab. The [local firmware lab](https://lab.tasc.run/) separately tests the ESP32-S3 image, UART, App Manager and flash in QEMU.
 
 Explore the interface in a browser before a board is available. The TypeScript simulator uses Core's theme and control tokens. The [firmware](../firmware/) boots separately in QEMU. The screen has a portrait 3:4 aspect ratio and scales to the viewport. It does not measure e-paper refresh, battery life or memory use.
+
+## Timer and Hardware lab
+
+In System Core, open **Home → Timer**. Use the arrows to select a duration, Enter to start or pause and Reset to return to the preset. The browser loads the [same Timer packages](../experiments/timer-wasm/) as the local monitor. It accepts only the pinned Rust and Go builds. Choosing a Core and choosing a guest are independent. Switch the guest in **Hardware lab → Timer package**.
+
+Auto-save starts off. Enable it to save private progress in `tasc.app.timer.v1` on transitions and completion, without a write per second. A saved timer restores paused. Write permission is bound to the selected release. The two releases share progress and cannot read Notes through the event interface. Clearing site data removes progress.
+
+Expand **Device & display** for the target panel and active output. Try the [Hardware lab](../firmware/drivers/#hardware-lab) to simulate unavailable storage, a stopped timer service, low battery, connectivity, a lost GNSS fix or a slow display. In Cartridges you can also eject and reinsert the virtual cartridge.
 
 ## Run
 

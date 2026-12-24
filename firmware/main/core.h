@@ -4,7 +4,7 @@
 
 // Shared, allocation-free ABI. A single firmware image links exactly one core.
 enum { NOTE_BYTES = 512, CORE_RUST = 1, CORE_TINYGO = 2 };
-typedef enum { SPLASH, HOME, STATUS, ABOUT, NOTES, SETTINGS } Page;
+typedef enum { SPLASH, HOME, STATUS, ABOUT, NOTES, SETTINGS, TIMER } Page;
 typedef enum { BOOT, COMMAND, WRITE_RESULT } Event;
 typedef enum { SHOW = 1, HELP, FRAME, REBOOT, UNKNOWN, WRITE, SAVED, ERROR_NOTE,
                TEXT_PREV, TEXT_NEXT, THEME_PREV, THEME_NEXT } Action;

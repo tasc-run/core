@@ -67,10 +67,10 @@ export async function parity(layout, path) {
     await system('home', 15);
     for (const size of [12, 14, 17, 15]) {
       for (const key of ['preview', 'status', 'back', 'down', 'open', 'back', 'down', 'open', 'home',
-                         'down', 'open', 'down', 'back', 'down'])
+                         'down', 'open', 'down', 'back', 'down', 'down'])
         await system(key, size);
     }
-    for (const key of ['up', 'open', 'open', 'down', 'open', 'theme-next', 'home', 'reboot',
+    for (const key of ['up', 'up', 'open', 'open', 'down', 'open', 'theme-next', 'home', 'reboot',
                        'settings', 'theme-next', 'text-prev', 'back']) await system(key);
     assert.deepEqual(display, { size: 15, theme: 'system', saved: true });
     const open = async () => {

@@ -4,9 +4,21 @@
 #define BOARD_VERSION 1
 #define BOARD_ID "lilygo-t-deck-pro"
 #define BOARD_MODEL "LILYGO T-Deck Pro"
+#define BOARD_CPU "ESP32-S3"
+#define BOARD_CPU_CORES 2
+#define BOARD_CPU_MAX_MHZ 240
+#define BOARD_FLASH_MIB 16
+#define BOARD_PSRAM_MIB 8
+#define BOARD_PANEL "GDEQ031T10"
+#define BOARD_TECHNOLOGY "e-paper"
+#define BOARD_TOUCH "CST328"
+#define BOARD_GRAY_LEVELS 4
+#define BOARD_PARTIAL_REFRESH 1
 #define BOARD_WIDTH 240
 #define BOARD_HEIGHT 320
 #define BOARD_BITS 1
+#define BOARD_COLOR 0
+#define BOARD_PITCH_UM 196
 #define FEATURE_DISPLAY 0x1u
 #define FEATURE_KEYBOARD 0x2u
 #define FEATURE_TOUCH 0x4u
@@ -19,7 +31,12 @@
 #define FEATURE_LORA 0x200u
 #define FEATURE_IMU 0x400u
 #define FEATURE_BATTERY 0x800u
-#define FEATURE_ALL 0xfffu
-#define BOARD_SUPPORTED 0xfffu
-#define QEMU_READY 0xfu
-#define FEATURE_NAMES {"display", "keyboard", "touch", "storage", "clock", "timer", "wifi", "bluetooth", "gnss", "lora", "imu", "battery"}
+#define FEATURE_EPAPER 0x1000u
+#define FEATURE_MONOCHROME 0x2000u
+#define FEATURE_GRAYSCALE 0x4000u
+#define FEATURE_COLOR 0x8000u
+#define FEATURE_PARTIAL_REFRESH 0x10000u
+#define FEATURE_ALL 0x1ffffu
+#define BOARD_SUPPORTED 0x17fffu
+#define QEMU_READY 0x302fu
+#define FEATURE_NAMES {"display", "keyboard", "touch", "storage", "clock", "timer", "wifi", "bluetooth", "gnss", "lora", "imu", "battery", "epaper", "monochrome", "grayscale", "color", "partial-refresh"}

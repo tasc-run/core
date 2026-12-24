@@ -1,0 +1,9 @@
+{
+  "format": "tasc.app.v1",
+  "id": "timer",
+  "revision": 2,
+  "abi": "tasc.events.v1",
+  "permissions": ["data.read", "data.write"],
+  "requires": ["display", "storage", "timer"],
+  "optional": ["keyboard", "touch"]
+}

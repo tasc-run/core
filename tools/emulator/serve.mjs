@@ -4,13 +4,16 @@ import { copyFileSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { stripTypeScriptTypes } from 'node:module';
 import { once } from 'node:events';
-import { commands, displayWrites, inspect, limit, maxPackageBytes, startDevice } from './console.mjs';
+import { commands, displayWrites, inspect, limit, maxPackageBytes, panel, startDevice } from './console.mjs';
 import { buildImage, cores, selectCore } from './flash.mjs';
 
 const port = Number(process.env.PORT ?? 4178);
 const read = file => readFileSync(new URL(file, import.meta.url), 'utf8');
 const assets = new Map([
-  ['/', ['text/html', read('index.html')]],
+  ['/timer.tasc', ['application/octet-stream', readFileSync('/project/apps/timer.tasc')]],
+  ['/timer-go.tasc', ['application/octet-stream', readFileSync('/project/apps/timer-go.tasc')]],
+  ['/', ['text/html', read('index.html').replace('{{panel}}', panel.panel).replace('{{touch}}', panel.touch)
+    .replace('{{palette}}', panel.palette).replace('{{refresh}}', panel.refresh).replace('{{output}}', panel.output)]],
   ['/screen.css', ['text/css', read('screen.css')]],
   ['/screen.js', ['text/javascript', stripTypeScriptTypes(read('screen.ts'))]],
   ['/symbol.svg', ['image/svg+xml', read('../../simulator/symbol.svg')]],
@@ -112,6 +115,7 @@ async function serve() {
     const upload = ['install', 'update', 'inspect'].includes(command);
     const manager = upload || command === 'remove' || command === 'launch';
     const write = (manager && command !== 'inspect') || command === 'save' || command === 'clear' || Boolean(target)
+      || ['event-write', 'event-read', 'reset', 'up', 'down'].includes(command)
       || command === 'access-read' || command === 'access-write'
       || command === 'app-rust' || command === 'app-go' || command === 'reboot' || displayWrites.has(command);
     const preview = command === 'preview';

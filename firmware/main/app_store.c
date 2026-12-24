@@ -6,6 +6,12 @@
 
 static const esp_partition_t *partition;
 
+// Preserve the original 72-byte Notes records, even on subsequent writes.
+static size_t record_size(const AppRecord *record)
+{
+    return record->format == 2 ? sizeof *record : offsetof(AppRecord, state);
+}
+
 static bool read_bytes(size_t offset, uint8_t *bytes, size_t size)
 {
     return esp_partition_read(partition, offset, bytes, size) == ESP_OK;
@@ -15,13 +21,14 @@ static bool get(unsigned slot, AppRecord *record, bool *found)
 {
     char key[] = {'s', (char)('0' + slot), 0};
     nvs_handle_t handle;
+    *record = (AppRecord){0};
     size_t size = sizeof *record;
     esp_err_t err = nvs_open("app_store", NVS_READONLY, &handle);
     if (err == ESP_OK) {
         err = nvs_get_blob(handle, key, record, &size);
         nvs_close(handle);
     }
-    *found = err == ESP_OK && size == sizeof *record;
+    *found = err == ESP_OK && size == record_size(record);
     return *found || err == ESP_ERR_NVS_NOT_FOUND;
 }
 
@@ -30,7 +37,7 @@ static bool put(unsigned slot, const AppRecord *record)
     char key[] = {'s', (char)('0' + slot), 0};
     nvs_handle_t handle;
     if (nvs_open("app_store", NVS_READWRITE, &handle) != ESP_OK) return false;
-    bool ok = nvs_set_blob(handle, key, record, sizeof *record) == ESP_OK &&
+    bool ok = nvs_set_blob(handle, key, record, record_size(record)) == ESP_OK &&
               nvs_commit(handle) == ESP_OK;
     nvs_close(handle);
     AppRecord saved;

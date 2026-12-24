@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { inspect, runDevice } from './console.mjs';
 import { featureProbe } from './feature-probe.mjs';
+import { createUI } from '../../simulator/wasm/ui.ts';
 import { createPackage, maxModuleBytes } from '/project/apps/package.ts';
 
 const rust = readFileSync('apps/rust.wasm');
@@ -43,7 +44,58 @@ function largestModule() {
     Buffer.alloc(length)]);
 }
 
+async function eventTest(layout, path) {
+  const timer = readFileSync('apps/timer.tasc');
+  const upgrade = readFileSync('apps/timer-go.tasc');
+  const render = await createUI(Uint8Array.from(readFileSync('/simulator/wasm/ui.wasm')).buffer);
+  const checkFrame = frame => {
+    assert.ok(frame.event && !frame.event.error);
+    const expected = render.timer({ ...frame.event, writable: frame.event.access === 'write' }, frame.display.size);
+    assert.ok(Buffer.from(frame.pixels, 'hex').equals(expected), 'Timer framebuffer mismatch');
+  };
+  await runDevice(layout, path, async device => {
+    await device.snapshot('save', note);
+    const initial = await deploy(device, 'install', timer);
+    checkFrame(initial);
+    assert.equal(initial.event.remaining, 1500);
+    assert.equal(initial.event.access, 'read');
+    assert.equal((await device.snapshot('up')).event.remaining, 900);
+    await device.snapshot('reboot');
+    assert.equal((await device.snapshot('timer')).event.remaining, 1500);
+    assert.equal((await device.snapshot('event-write')).event.access, 'write');
+    for (const size of [12, 14, 17, 15]) checkFrame(await device.snapshot('preview', { size }));
+    await device.snapshot('up');
+    assert.ok((await device.snapshot('open')).event.running);
+    await new Promise(resolve => setTimeout(resolve, 1250));
+    const paused = await device.snapshot('open');
+    assert.ok(!paused.event.running && paused.event.remaining < 900);
+    checkFrame(paused);
+    const saved = paused.event.remaining;
+    await device.snapshot('reboot');
+    assert.equal((await device.snapshot('timer')).event.remaining, saved);
+    const updated = await deploy(device, 'update', upgrade);
+    checkFrame(updated);
+    assert.equal(updated.event.remaining, saved);
+    assert.equal(updated.event.access, 'read');
+    assert.equal((await device.snapshot('reset')).event.remaining, 900);
+    assert.equal((await device.snapshot('notes')).note, note);
+  });
+  await runDevice(layout, path, async device => {
+    const restored = await device.manage('launch', 'timer');
+    assert.equal(restored.event.access, 'read');
+    assert.equal(restored.event.running, false);
+    assert.ok(restored.event.remaining < 900);
+    checkFrame(restored);
+    await device.manage('remove', 'timer');
+    assert.equal((await device.snapshot('timer')).event, undefined);
+    assert.equal((await deploy(device, 'install', timer)).event.remaining, 1500);
+    assert.equal((await device.snapshot('notes')).note, note);
+  });
+  console.log('PASS', layout.core, 'Timer Rust and Go packages, clock, frames, private state, grant reset, reboot and removal');
+}
+
 export async function managerTest(layout, path) {
+  await eventTest(layout, path + '.events');
   const { core, build } = layout;
   const firmware = readFileSync(join(build, 'tasc.elf'));
   const boot = fn => runDevice(layout, path, fn);
@@ -51,17 +103,20 @@ export async function managerTest(layout, path) {
   await boot(async device => {
     const start = await device.snapshot('notes');
     assert.equal(start.device.model, 'LILYGO T-Deck Pro');
-    assert.deepEqual(start.device.enabled, ['display', 'keyboard', 'touch', 'storage']);
+    assert.deepEqual(start.device.enabled, ['display', 'keyboard', 'touch', 'storage', 'timer', 'epaper', 'monochrome']);
     assert.ok(start.device.supported.includes('gnss'));
-    for (const [name, result] of [['display', 'enabled'], ['gnss', 'unavailable'], ['unknown', 'unsupported']]) {
+    for (const [name, result] of [['display', 'enabled'], ['epaper', 'enabled'], ['monochrome', 'enabled'],
+      ['grayscale', 'unavailable'], ['partial-refresh', 'unavailable'], ['color', 'unsupported'], ['gnss', 'unavailable'], ['unknown', 'unsupported']]) {
       device.send('feature ' + name);
       await device.until('FEATURE ' + name + ' ' + result);
     }
     const unavailable = createPackage({ ...manifest, id, revision: 3, requires: [...manifest.requires, 'gnss'] }, rust);
     await assert.rejects(deploy(device, 'install', unavailable), /Required feature unavailable: gnss/);
-    const probe = createPackage({ ...manifest, id: 'probe', optional: ['keyboard', 'gnss'] }, featureProbe(rust));
+    const color = createPackage({ ...manifest, id, revision: 3, requires: [...manifest.requires, 'color'] }, rust);
+    await assert.rejects(deploy(device, 'install', color), /Required feature unavailable: color/);
+    const probe = createPackage({ ...manifest, id: 'probe', optional: ['keyboard', 'gnss', 'epaper', 'monochrome', 'color'] }, featureProbe(rust));
     const checked = await deploy(device, 'install', probe);
-    assert.deepEqual(checked.apps.find(app => app.id === 'probe').optional, ['keyboard', 'gnss']);
+    assert.deepEqual(checked.apps.find(app => app.id === 'probe').optional, ['keyboard', 'gnss', 'epaper', 'monochrome', 'color']);
     assert.equal(checked.access, 'read');
     await device.manage('remove', Buffer.from('probe'));
     const legacy = createPackage({ format: 'tasc.app.v0', id: 'legacy', revision: 1,

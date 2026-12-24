@@ -2,6 +2,7 @@
 #include "core.h"
 #include "capabilities.h"
 #include "app_manager.h"
+#include "event_vm.h"
 #include "trusted.h"
 
 #include <assert.h>
@@ -10,7 +11,7 @@
 
 static bool fail_read, fail_write;
 static char stored[NOTE_BYTES + 1] = "Caffè";
-static unsigned commits;
+static unsigned commits, record_writes;
 static bool fail_hash, fail_policy;
 static uint8_t grants[] = {NOTES_ALL, NOTES_ALL};
 static uint8_t flash[APP_COUNT * 2 * BANK_SIZE];
@@ -30,6 +31,7 @@ static bool put_record(unsigned i, const AppRecord *record)
 {
     assert(i < APP_COUNT);
     if (fail_record) return false;
+    ++record_writes;
     records[i] = *record;
     return true;
 }
@@ -96,6 +98,7 @@ static void check_package(void)
     Package pkg;
     assert(package_open(&pkg, bytes, size, "notes-rust", pin));
     assert(pkg.requested == NOTES_ALL && pkg.revision == 1);
+    assert(pkg.abi == ABI_NOTES);
     assert(!package_open(&pkg, bytes, size, "notes-go", pin));
     assert(!package_open(&pkg, bytes, size - 1, "notes-rust", pin));
     assert(!package_open(&pkg, bytes, 0, "notes-rust", pin));
@@ -139,16 +142,10 @@ static bool write_note(const char *text)
     return true;
 }
 
-static void stage(unsigned revision)
+static void upload(const uint8_t *bytes, size_t size, const char *id, bool update)
 {
-    size_t size = _binary_rust_tasc_end - _binary_rust_tasc_start;
-    uint8_t bytes[size];
-    memcpy(bytes, _binary_rust_tasc_start, size);
-    // The test verifier checks the supplied pin. Keep it distinct per revision.
-    bytes[12] = revision;
-    bytes[size - 1] = revision;
     char command[5 + 2 * 384 + 1], restored[NOTE_BYTES + 1];
-    int n = sprintf(command, "%s notes-rust %zu ", revision == 1 ? "install" : "update", size);
+    int n = sprintf(command, "%s %s %zu ", update ? "update" : "install", id, size);
     for (size_t i = size - PACKAGE_DIGEST; i < size; ++i)
         n += sprintf(command + n, "%02x", bytes[i]);
     assert(!manager_command(command, stored, restored));
@@ -159,6 +156,140 @@ static void stage(unsigned revision)
         assert(!manager_command(command, stored, restored));
         if (fail_chunk) break;
     }
+}
+
+static void stage(unsigned revision)
+{
+    size_t size = _binary_rust_tasc_end - _binary_rust_tasc_start;
+    uint8_t bytes[size];
+    memcpy(bytes, _binary_rust_tasc_start, size);
+    // The test verifier checks the supplied pin. Keep it distinct per revision.
+    bytes[12] = revision;
+    bytes[size - 1] = revision;
+    upload(bytes, size, "notes-rust", revision > 1);
+}
+
+static void timer_frame(uint32_t seconds, uint32_t preset, bool running, bool writable)
+{
+    uint32_t left, duration;
+    bool active, writes;
+    assert(event_info(&left, &duration, &active, &writes));
+    assert(left == seconds && duration == preset && active == running && writes == writable);
+}
+
+static size_t read_timer(const char *file, uint8_t *bytes)
+{
+    FILE *f = fopen(file, "rb");
+    assert(f);
+    size_t size = fread(bytes, 1, APP_BYTES, f);
+    assert(size >= PACKAGE_V1_HEADER + 8 + PACKAGE_DIGEST && feof(f));
+    fclose(f);
+    return size;
+}
+
+static void check_events(const NotesStorage *drivers)
+{
+    static uint8_t bytes[APP_BYTES];
+    char text[NOTE_BYTES + 1] = {0};
+    assert(manager_start(drivers, &store, text) && manager_available());
+    assert(!event_open() && !event_access(true) && !event_action(EVENT_TOGGLE, 0));
+    size_t size = read_timer("apps/timer.tasc", bytes);
+    Package package;
+    assert(package_open(&package, bytes, size, "timer", bytes + size - PACKAGE_DIGEST));
+    assert(package.abi == ABI_EVENTS);
+    assert(!vm_prepare(&package, NOTES_ALL, stored, text));
+    assert(!event_action(0, 0));
+    EventFrame frame;
+    package.required &= ~FEATURE_TIMER;
+    Vm *restricted = event_vm_new(&package, 0, &frame);
+    assert(restricted && !event_vm_step(restricted, EVENT_TICK, 1, frame.state, &frame));
+    assert(!event_vm_step(restricted, EVENT_TOGGLE, 0, frame.state, &frame));
+    vm_free(restricted);
+    device_configure(QEMU_READY, FEATURE_ALL & ~FEATURE_TIMER);
+    upload(bytes, size, "timer", false);
+    assert(!manager_command("commit", stored, text) && !event_selected() && !event_open());
+    device_configure(QEMU_READY, FEATURE_ALL);
+    upload(bytes, size, "timer", false);
+    assert(manager_command("commit", stored, text) && event_selected() && !strcmp(text, stored));
+    timer_frame(1500, 1500, false, false);
+    assert(event_action(EVENT_PREV, 0) && event_open());
+    timer_frame(900, 900, false, false);
+    assert(notes_can_write() && !records[2].state);
+    assert(manager_start(drivers, &store, text) && !event_selected() && event_open());
+    timer_frame(1500, 1500, false, false);
+    assert(event_access(true) && event_action(EVENT_PREV, 0) && event_action(EVENT_TOGGLE, 0));
+    unsigned before = record_writes;
+    assert(event_access(true) && !event_action(7, 0));
+    assert(event_action(EVENT_TICK, 11) && event_action(EVENT_TICK, 7));
+    assert(record_writes == before && event_action(EVENT_SUSPEND, 0));
+    timer_frame(882, 900, false, true);
+    assert(record_writes == before + 1 && manager_start(drivers, &store, text));
+    assert(!event_action(EVENT_TOGGLE, 0) && manager_command("launch timer", stored, text));
+    assert(event_selected() && !strcmp(text, stored));
+    timer_frame(882, 900, false, true);
+
+    // Same module, different ID and policy. Its grant and data must not leak.
+    memcpy(bytes + 16, "other", 5);
+    bytes[6] = DATA_READ;
+    upload(bytes, size, "other", false);
+    assert(manager_command("commit", stored, text) && !event_access(true));
+    timer_frame(1500, 1500, false, false);
+    assert(event_action(EVENT_NEXT, 0) && !records[3].state);
+    assert(manager_command("launch timer", stored, text));
+    timer_frame(882, 900, false, true);
+    assert(manager_command("remove other", stored, text));
+    assert(!event_selected() && event_open());
+    timer_frame(882, 900, false, true);
+
+    // An ABI switch cannot expose the note to a guest or vice versa.
+    size = read_timer("apps/timer-go.tasc", bytes);
+    bytes[5] = ABI_NOTES;
+    upload(bytes, size, "timer", true);
+    assert(!manager_command("commit", stored, text));
+    timer_frame(882, 900, false, true);
+    bytes[5] = ABI_EVENTS;
+    upload(bytes, size, "timer", true);
+    assert(manager_command("commit", stored, text) && event_selected());
+    timer_frame(882, 900, false, false);
+    assert(event_access(true) && event_action(EVENT_TOGGLE, 0) && event_action(EVENT_TICK, 1000));
+    timer_frame(0, 900, false, true);
+    assert(manager_start(drivers, &store, text) && event_open());
+    timer_frame(0, 900, false, true);
+    fail_record = true;
+    assert(!event_action(EVENT_RESET, 0) && !event_access(true));
+    timer_frame(0, 900, false, false);
+    fail_record = false;
+    assert(manager_start(drivers, &store, text) && event_open());
+    timer_frame(0, 900, false, true);
+    assert(manager_command("remove timer", stored, text) && !event_open() && !records[2].state);
+    assert(!strcmp(stored, "Caffè") && !commits && notes_can_write());
+    puts("PASS event packages, timers, grant reset, private checkpoints and Notes isolation");
+}
+
+static void check_without_notes(const NotesStorage *drivers)
+{
+    uint8_t bytes[APP_BYTES];
+    char text[NOTE_BYTES + 1] = "stale";
+    assert(!manager_available());
+    size_t size = read_timer("apps/timer.tasc", bytes);
+    upload(bytes, size, "timer", false);
+    assert(manager_command("commit", NULL, text) && event_selected() && !*text);
+    assert(!manager_available() && event_access(true) && event_action(EVENT_NEXT, 0));
+    assert(manager_start(drivers, &store, text) && !manager_available() && event_open());
+    timer_frame(2700, 2700, false, true);
+    assert(!notes_can_write() && !notes_save("forbidden") && !strcmp(stored, "preserved"));
+    // Neither damaged grant bits nor a different record schema may expose state.
+    records[0].grants = 0xff;
+    assert(manager_start(drivers, &store, text) && !event_open());
+    records[0].grants = DATA_ALL;
+    records[0].format = 1;
+    assert(manager_start(drivers, &store, text) && !event_open());
+    assert(manager_command("remove timer", NULL, text) && !*text);
+    upload(bytes, size, "timer", false);
+    assert(manager_command("commit", NULL, text) && !*text);
+    timer_frame(1500, 1500, false, false);
+    assert(manager_command("remove timer", NULL, text) && !event_open());
+    puts("PASS standalone event lifecycle, invalid records, reinstall and no Notes access");
 }
 
 static void check_manager(const NotesStorage *drivers)
@@ -218,6 +349,7 @@ int main(void)
     assert(!manager_command("launch notes-rust", stored, text));
     assert(!notes_app("go", stored));
     device_configure(QEMU_READY, FEATURE_ALL);
+    check_events(&drivers);
     fail_hash = true;
     assert(manager_start(&drivers, &store, text) && !manager_available());
     fail_hash = false;
@@ -265,4 +397,5 @@ int main(void)
     assert(!*stored);
     puts("PASS embedded Wasm adapter: failed switches, malformed bytes, commit failures and recovery");
     check_manager(&drivers);
+    check_without_notes(&drivers);
 }

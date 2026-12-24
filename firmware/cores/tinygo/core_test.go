@@ -46,7 +46,8 @@ func TestABIAndNavigation(t *testing.T) {
 		page, selection byte
 	}{
 		{"open", show, status, 0}, {"down", unknown, status, 0},
-		{"back", show, home, 0}, {"up", show, home, 3}, {"up", show, home, 2},
+		{"back", show, home, 0}, {"up", show, home, 4}, {"open", show, timer, 4},
+		{"back", show, home, 4}, {"up", show, home, 3}, {"up", show, home, 2},
 		{"open", show, notes, 2}, {"home", show, home, 2}, {"down", show, home, 3},
 		{"open", show, settings, 0}, {"left", textPrev, settings, 0},
 		{"right", textNext, settings, 0}, {"open", textNext, settings, 0},
@@ -57,7 +58,7 @@ func TestABIAndNavigation(t *testing.T) {
 		{"text-prev", textPrev, settings, 0}, {"back", show, home, 3},
 		{"text-next", unknown, home, 3}, {"settings", show, settings, 0},
 		{"down", show, settings, 1}, {"home", show, home, 3},
-		{"down", show, home, 0}, {"down", show, home, 1},
+		{"down", show, home, 4}, {"down", show, home, 0}, {"down", show, home, 1},
 		{"open", show, about, 1}, {"help", help, about, 1}, {"frame", frame, about, 1},
 		{"splash", show, splash, 1}, {"open", unknown, splash, 1}, {"status", show, status, 1},
 		{"notes", show, notes, 1}, {"reboot", reboot, notes, 1}, {"reboot!", unknown, notes, 1},

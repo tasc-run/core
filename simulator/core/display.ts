@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
-import { caretAt, homeRows, layoutFor, loadTextSize, saveTextSize, settingsRows } from '../caret.ts';
+import { caretAt, homeRows, launcherRows, layoutFor, loadTextSize, saveTextSize, settingsRows } from '../caret.ts';
 import type { CoreState, DisplayAction } from '../wasm/driver.ts';
-import { createUI, themes, type Theme } from '../wasm/ui.ts';
+import { createUI, themes, type Theme, type TimerView } from '../wasm/ui.ts';
+import type { LabState } from '../lab.ts';
 
 const surface = document.getElementById('running')!;
 const values = document.getElementById('display-values')!;
@@ -9,13 +10,14 @@ const themeKey = 'tasc.core.theme';
 
 function applySize(size: number) {
   const layout = layoutFor(size);
-  const rows = homeRows(layout.size);
+  const rows = launcherRows(layout.size);
   const settings = settingsRows(layout.size);
   surface.style.setProperty('--toolbar', Math.max(44, layout.header) / 3.2 + '%');
   surface.style.setProperty('--footer', layout.footer / 3.2 + '%');
   surface.style.setProperty('--button-top', Math.min(266, layout.button) / 3.2 + '%');
   surface.style.setProperty('--menu-top', rows.top / 3.2 + '%');
-  surface.style.setProperty('--menu-height', rows.height / 2.4 + 'cqw');
+  surface.style.setProperty('--menu-height', homeRows(layout.size).height / 2.4 + 'cqw');
+  surface.style.setProperty('--launcher-height', rows.height / 2.4 + 'cqw');
   surface.style.setProperty('--settings-top', settings.top / 3.2 + '%');
   surface.style.setProperty('--settings-step', settings.step / 2.4 + 'cqw');
   surface.style.setProperty('--body-size', layout.size / 2.4 + 'cqw');
@@ -23,7 +25,7 @@ function applySize(size: number) {
   surface.style.setProperty('--caption-size', layout.caption / 2.4 + 'cqw');
 }
 
-export async function connectDisplay(canvas: HTMLCanvasElement, editor: HTMLTextAreaElement, storage?: Storage) {
+export async function connectDisplay(canvas: HTMLCanvasElement, editor: HTMLTextAreaElement, lab: LabState, storage?: Storage) {
   // Restore the display before waiting for the renderer download.
   let { size, saved: sizeSaved } = loadTextSize(storage);
   let theme: Theme = 'system', themeSaved = !!storage;
@@ -44,16 +46,27 @@ export async function connectDisplay(canvas: HTMLCanvasElement, editor: HTMLText
   const response = await fetch(new URL('../wasm/ui.wasm', import.meta.url));
   if (!response.ok) throw Error('Could not load the native display.');
   const render = await createUI(await response.arrayBuffer());
+  let timer: TimerView | undefined;
+  let pending: number | undefined;
   paint();
   surface.hidden = false;
   function paint() {
+    if (lab.latency) {
+      pending ??= window.setTimeout(draw, lab.latency);
+    } else {
+      clearTimeout(pending);
+      draw();
+    }
+  }
+  function draw() {
+    pending = undefined;
     const display = { theme, saved: sizeSaved && themeSaved };
     if (state.page === 'Settings') {
       const current = 'Text size ' + size + ' px. Theme ' + display.theme + '. ' +
         (display.saved ? 'Auto-save.' : 'Not saved.') + (state.selection ? ' Theme selected.' : ' Text size selected.');
       if (values.textContent !== current) values.textContent = current;
     }
-    const pixels = state.page === 'Notes' ? render({
+    const pixels = state.page === 'Timer' ? render.timer(timer, size) : state.page === 'Notes' ? render({
       text: editor.value, saved: state.note, available: state.storage, size,
       start: editor.selectionStart, end: editor.selectionEnd,
     }) : render.system(state, size, undefined, display);
@@ -103,17 +116,19 @@ export async function connectDisplay(canvas: HTMLCanvasElement, editor: HTMLText
       if (next.size !== size) {
         size = next.size;
         applySize(size);
-        sizeSaved = saveTextSize(storage, size);
+        sizeSaved = lab.storage === 'ready' && saveTextSize(storage, size);
       } else if (next.theme !== theme) {
         theme = next.theme;
         document.documentElement.dataset.theme = theme;
         try {
+          if (lab.storage !== 'ready') throw Error('Storage disabled');
           storage?.setItem(themeKey, theme);
           themeSaved = storage?.getItem(themeKey) === theme;
         } catch { themeSaved = false; }
       }
     },
-    update(next: CoreState | undefined) {
+    update(next: CoreState | undefined, view?: TimerView) {
+      timer = view;
       state = next ?? { ...state, page: 'Splash', note: '' };
       paint();
     },

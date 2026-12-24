@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
 // Browser implementation of the caller side of firmware/main/core.h.
 export type CoreKind = 'rust' | 'tinygo';
-const pages = ['Splash', 'Home', 'Status', 'About', 'Notes', 'Settings'] as const;
+const pages = ['Splash', 'Home', 'Status', 'About', 'Notes', 'Settings', 'Timer'] as const;
 export type DisplayAction = 9 | 10 | 11 | 12;
 export type CoreState = {
   identity: number;
   page: typeof pages[number];
-  selection: 0 | 1 | 2 | 3;
+  selection: 0 | 1 | 2 | 3 | 4;
   storage: boolean;
   note: string;
 };
@@ -68,7 +68,7 @@ export async function startCore(kind: CoreKind, storage?: DeviceStorage, binary?
   function snapshot(): CoreState {
     const page = pages[bytes[state]];
     const selection = bytes[state + 1] as CoreState['selection'];
-    if (!page || selection > (page === 'Settings' ? 1 : 3)) throw Error('Invalid Core state.');
+    if (!page || selection > (page === 'Settings' ? 1 : 4)) throw Error('Invalid Core state.');
     return { identity, page, selection, storage: bytes[state + 2] === 1, note: textAt(state + 3) };
   }
 

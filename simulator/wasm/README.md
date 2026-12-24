@@ -2,7 +2,7 @@
 
 The [browser Core mode](https://sim.tasc.run/core/) runs the [Rust](../../firmware/cores/rust/lib.rs) and [TinyGo](../../firmware/cores/tinygo/core.go) implementations of the [firmware Core interface](../../firmware/main/core.h). Both export `tasc_identity`, `tasc_step`, `tasc_enabled` and `tasc_missing`. The two modules are compiled directly from the same sources used by the ESP32-S3 builds.
 
-[The TypeScript driver](driver.ts) supplies one extra 64 KiB memory page for the state, input and draft buffers. The Core handles Home, Status, About, Notes, Settings, menu selection, input validation and write confirmation. Both builds start with one 64 KiB page. The Rust binary is 3,796 bytes and TinyGo is 5,199 bytes before transport compression. The Rust panic handler imports `env.abort`. TinyGo has no imports and needs initialization once per instance.
+[The TypeScript driver](driver.ts) supplies one extra 64 KiB memory page for the state, input and draft buffers. The Core handles Home, Status, About, Notes, Settings, Timer, menu selection, input validation and write confirmation. Both builds start with one 64 KiB page. The Rust binary is 3,870 bytes and TinyGo is 5,251 bytes before transport compression. The Rust panic handler imports `env.abort`. TinyGo has no imports and needs initialization once per instance.
 
 The driver assigns capability bits. Each Core uses unsigned 32-bit masks without storing device details. `tasc_enabled(supported, ready, allowed)` includes only bits set in all three masks. `tasc_missing(enabled, required)` returns the required bits that are absent from the enabled mask. In JavaScript, use `>>> 0` on each WebAssembly result to preserve the unsigned value when bit 31 is set.
 
@@ -10,7 +10,7 @@ Open **Settings** from Home. Use Up or Down to select **Text size** or **Theme**
 
 The two engines share one note under `tasc.core.note.v1` in this origin's browser storage. The note can contain up to 512 UTF-8 bytes including line breaks. The driver writes only when asked by the active Core and returns the stored bytes for verification. An unsuccessful readback disables further writes until restart. A browser without storage access still supports navigation. Clearing a note is a logical edit. Use sample data on shared devices.
 
-The cartridge UI has separate storage. For the ESP32-S3 shell, package installation, guest execution and flash persistence, run the [firmware under QEMU](../../firmware/). Browser Core mode does not emulate ESP-IDF, a physical board, UART or NVS.
+The [event host](../core/events.ts) runs a separate, pinned Timer guest with its own progress and per-release permission. The cartridge UI has separate storage. For the ESP32-S3 shell, package installation, guest execution and flash persistence, run the [firmware under QEMU](../../firmware/). Browser Core mode does not emulate ESP-IDF, a physical board, UART or NVS.
 
 ## Reproduce the binaries
 

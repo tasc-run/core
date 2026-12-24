@@ -1,4 +1,8 @@
-# Notes packages
+# App packages
+
+The two bundled apps use the shared Notes interface. [Timer](../../experiments/timer-wasm/) uses `tasc.events.v1` and ships as installable [Rust v1](timer.tasc) and [Go v2](timer-go.tasc) packages with one ID. Inspect them with `node firmware/apps/pack.mjs inspect firmware/apps/timer.tasc` from Core. They require a timer, display and storage and request `data.read` and `data.write`. They have one private 32-bit state value per installed app. Installation or update starts read-only. Removing the app erases that value. The event prototype currently renders a countdown.
+
+## Notes
 
 The [Rust](../../experiments/notes-wasm/notes.rs) and [Go](../../experiments/notes-wasm/notes.go) implementations of Notes are MPL-2.0 firmware inputs. Each WebAssembly module has a JSON manifest with an app ID, positive revision, ABI and requested permissions. Both request `notes.read` and `notes.write`. To package a read-only variant, declare only `notes.read`. The firmware controls the effective grant.
 
@@ -31,7 +35,7 @@ The 56-byte v1 header extends the 48-byte v0 layout with two little-endian 32-bi
 
 The examples command verifies the bundled inputs before packaging their modules as `field-notes-v1.tasc` (Rust) and `field-notes-v2.tasc` (Go). Use the [App Manager](../#app-manager) to install v1 and update it to v2. Both files implement the same shared Notes interface. The number in the manifest determines the revision regardless of the filename.
 
-For your own build, give the app a distinct ID in a copy of the JSON manifest, pack the compatible module and inspect the output. For updates, keep the same ID and increase the revision. Local installations require the owner's approval in the monitor and leave the build inputs and allowlist untouched. Only install code you trust. Each installed app can read the entire note.
+For your own build, give the app a distinct ID in a copy of the JSON manifest, pack the compatible module and inspect the output. For updates, keep the same ID and increase the revision. Local installations require the owner's approval in the monitor and leave the build inputs and allowlist untouched. Only install code you trust. Each installed Notes app can read the entire note.
 
 ## Approving bundled changes
 

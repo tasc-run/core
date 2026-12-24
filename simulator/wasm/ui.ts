@@ -10,6 +10,7 @@ type Ui = {
   ui_input(): number;
   ui_frame(): number;
   ui_adjust(action: number, value: number): number;
+  ui_timer(remaining: number, duration: number, flags: number, size: number): void;
   ui_settings(selection: number, size: number, theme: number, error: number): void;
   ui_system(page: number, selection: number, size: number, identity: number,
     storage: number, detail: number, target: number): void;
@@ -71,5 +72,14 @@ export async function createUI(binary: ArrayBuffer) {
     return action <= 10 ? { size: ui.ui_adjust(action, size), theme }
       : { size, theme: themes[ui.ui_adjust(action, themes.indexOf(theme))] };
   }
-  return Object.assign(notes, { system, adjust });
+  function timer(view: TimerView | undefined, size = 15) {
+    const flags = view ? +view.running | (+view.writable << 1) | (+!!view.error << 2) : 0;
+    ui.ui_timer(view?.remaining ?? 0, view?.duration ?? 0, flags, size);
+    return pixels;
+  }
+  return Object.assign(notes, { system, adjust, timer });
 }
+
+export type TimerView = {
+  remaining: number; duration: number; running: boolean; writable: boolean; error?: boolean;
+};

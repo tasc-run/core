@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "notes_vm.h"
+#include "event_vm.h"
 #include "core.h"
 #include "capabilities.h"
 #include "wasm3.h"
+#include "m3_env.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -14,7 +16,7 @@ struct Vm {
     IM3Environment env;
     IM3Runtime runtime;
     IM3Module module;
-    IM3Function load, save;
+    IM3Function load, save, event, view;
     uint32_t offset;
     unsigned reads, writes, checks;
     // Accessible only during the matching, synchronous guest call.
@@ -25,7 +27,7 @@ struct Vm {
 static Vm *active;
 static const NotesStorage *storage;
 
-enum { PAGE_BYTES = 65536, GAS = 2000000000 };
+enum { PAGE_BYTES = 65536, GAS = 2000000000, EVENT_GAS = 1000000 };
 
 static uint8_t *buffer(Vm *vm)
 {
@@ -117,9 +119,30 @@ static bool transfer(Vm *vm, char *out, const char *text)
     return true;
 }
 
+// The pinned interpreter does not expose a public import iterator. Unlinked
+// functions can remain dormant until called, so check the parsed import table
+// even if no guest call has tried to access a forbidden service.
+static bool event_imports(IM3Module module)
+{
+    if (module->numMemories != 1 || module->memories[0]->imported || module->numFuncImports > 1)
+        return false;
+    for (unsigned i = 0; i < module->numGlobals; ++i)
+        if (module->globals[i].imported) return false;
+    for (unsigned i = 0; i < module->numTables; ++i)
+        if (module->tables[i]->imported) return false;
+#if d_m3HasExceptionHandling || d_m3HasStackSwitching
+    for (unsigned i = 0; i < module->numTags; ++i)
+        if (module->tags[i].imported) return false;
+#endif
+    if (!module->numFuncImports) return true;
+    const M3ImportInfo *import = &module->functions[0].import;
+    return !strcmp(import->moduleUtf8, "tasc") && !strcmp(import->fieldUtf8, "feature");
+}
+
 static bool link_app(Vm *vm)
 {
-    if (!(vm->grants & NOTES_READ)) return false;
+    const bool events = vm->package.abi == ABI_EVENTS;
+    if (!events && !(vm->grants & NOTES_READ)) return false;
     vm->env = m3_NewEnvironment();
     if (!vm->env) return false;
     vm->runtime = m3_NewRuntime(vm->env, 8192, vm);
@@ -127,14 +150,19 @@ static bool link_app(Vm *vm)
 #define CHECK(expression) do { M3Result e = (expression); if (e) { \
     printf("WASM %s: %s\n", #expression, e); return false; } } while (0)
     CHECK(m3_SetResourceLimit(vm->runtime, c_m3Limit_MemoryBytes, PAGE_BYTES));
-    CHECK(m3_SetResourceLimit(vm->runtime, c_m3Limit_GasUnits, GAS));
+    CHECK(m3_SetResourceLimit(vm->runtime, c_m3Limit_GasUnits, events ? EVENT_GAS : GAS));
+    if (events) CHECK(m3_SetResourceLimit(vm->runtime, c_m3Limit_TableElements, 256));
     CHECK(m3_ParseModule(vm->env, &vm->module, vm->package.module, vm->package.size));
     CHECK(m3_LoadModule(vm->runtime, vm->module));
     uint32_t memory;
     CHECK(m3_FindExportedMemory(vm->module, "memory", &memory));
     if (memory != 0) return false;
-    CHECK(m3_LinkRawFunction(vm->module, "tasc", "note_read", "i(ii)", note_read));
-    CHECK(m3_LinkRawFunction(vm->module, "tasc", "note_write", "i(ii)", note_write));
+    if (events) {
+        if (!event_imports(vm->module)) return false;
+    } else {
+        CHECK(m3_LinkRawFunction(vm->module, "tasc", "note_read", "i(ii)", note_read));
+        CHECK(m3_LinkRawFunction(vm->module, "tasc", "note_write", "i(ii)", note_write));
+    }
     if (vm->package.format == 1) {
         M3Result result = m3_LinkRawFunction(vm->module, "tasc", "feature", "i(i)", feature);
         if (result && result != m3Err_functionLookupFailed) return false;
@@ -146,6 +174,19 @@ static bool link_app(Vm *vm)
     if (!lookup) {
         if (m3_GetArgCount(init) || m3_GetRetCount(init)) return false;
         CHECK(m3_Call(init, 0, NULL));
+    }
+    if (events) {
+        CHECK(m3_FindFunctionIn(&vm->event, vm->module, "tasc_event"));
+        CHECK(m3_FindFunctionIn(&vm->view, vm->module, "tasc_view"));
+        IM3Function functions[] = {vm->event, vm->view};
+        for (unsigned i = 0; i < 2; ++i) {
+            IM3Function fn = functions[i];
+            if (m3_GetRetCount(fn) != 1 || m3_GetRetType(fn, 0) != c_m3Type_i32 ||
+                m3_GetArgCount(fn) != 3 - i) return false;
+            for (unsigned j = 0; j < 3 - i; ++j)
+                if (m3_GetArgType(fn, j) != c_m3Type_i32) return false;
+        }
+        return true;
     }
     IM3Function location;
     CHECK(m3_FindFunction(&location, vm->runtime, "buffer"));
@@ -198,7 +239,7 @@ void vm_storage(const NotesStorage *drivers)
 
 Vm *vm_prepare(const Package *package, uint8_t grants, const char *current, char *restored)
 {
-    if (device_missing(package->required)) return NULL;
+    if (package->abi != ABI_NOTES || device_missing(package->required)) return NULL;
     Vm *next = calloc(1, sizeof *next);
     if (!next) return NULL;
     next->package = *package;
@@ -208,6 +249,42 @@ Vm *vm_prepare(const Package *package, uint8_t grants, const char *current, char
         return NULL;
     }
     return next;
+}
+
+bool event_vm_step(Vm *vm, uint32_t event, uint32_t value, uint32_t state, EventFrame *out)
+{
+    if (!vm || !vm->event || event > EVENT_SUSPEND || device_missing(vm->package.required)) return false;
+    const uint32_t declared = vm->package.required | vm->package.optional;
+    if (event == EVENT_TICK && !(declared & device_enabled() & FEATURE_TIMER)) return false;
+    // One execution budget covers the event and all three view queries.
+    uint32_t next, fields[3];
+    const void *args[] = {&event, &value, &state};
+    const void *result[] = {&next};
+    if (m3_SetResourceLimit(vm->runtime, c_m3Limit_GasUnits, EVENT_GAS) ||
+        m3_Call(vm->event, 3, args) || m3_GetResults(vm->event, 1, result)) return false;
+    for (uint32_t i = 0; i < 3; ++i) {
+        const void *query[] = {&next, &i};
+        const void *field[] = {&fields[i]};
+        if (m3_Call(vm->view, 2, query) || m3_GetResults(vm->view, 1, field)) return false;
+    }
+    if (!fields[1] || fields[1] > 3600 || fields[0] > fields[1] || fields[2] > 1 ||
+        (fields[2] && (!fields[0] || event == EVENT_RESTORE || event == EVENT_SUSPEND ||
+                       !(declared & device_enabled() & FEATURE_TIMER)))) return false;
+    *out = (EventFrame){next, fields[0], fields[1], fields[2] != 0};
+    return true;
+}
+
+Vm *event_vm_new(const Package *package, uint32_t saved, EventFrame *out)
+{
+    if (package->abi != ABI_EVENTS || device_missing(package->required)) return NULL;
+    Vm *vm = calloc(1, sizeof *vm);
+    if (!vm) return NULL;
+    vm->package = *package;
+    if (!link_app(vm) || !event_vm_step(vm, EVENT_RESTORE, 0, saved, out)) {
+        vm_free(vm);
+        return NULL;
+    }
+    return vm;
 }
 
 void vm_select(Vm *next)

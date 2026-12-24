@@ -3,6 +3,8 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { adapters, board, featureMask, features } from './device.ts';
 
 if (new Set(features).size !== features.length || features.length > 32) throw Error('Invalid feature IDs');
+if (Object.values(adapters).some(ready => featureMask(ready) & ~featureMask(board.supported)))
+  throw Error('An adapter declares a feature outside the selected profile');
 const mask = (value: number) => '0x' + value.toString(16) + 'u';
 const header = [
   '// SPDX-License-Identifier: MPL-2.0',
@@ -11,10 +13,22 @@ const header = [
   '#define BOARD_VERSION ' + board.version,
   '#define BOARD_ID ' + JSON.stringify(board.id),
   '#define BOARD_MODEL ' + JSON.stringify(board.model),
+  '#define BOARD_CPU ' + JSON.stringify(board.cpu.model),
+  '#define BOARD_CPU_CORES ' + board.cpu.cores,
+  '#define BOARD_CPU_MAX_MHZ ' + board.cpu.maxMHz,
+  '#define BOARD_FLASH_MIB ' + board.memory.flashMiB,
+  '#define BOARD_PSRAM_MIB ' + board.memory.psramMiB,
+  '#define BOARD_PANEL ' + JSON.stringify(board.display.model),
+  '#define BOARD_TECHNOLOGY ' + JSON.stringify(board.display.technology),
+  '#define BOARD_TOUCH ' + JSON.stringify(board.input.touch ?? ''),
+  '#define BOARD_GRAY_LEVELS ' + board.display.grayLevels,
+  '#define BOARD_PARTIAL_REFRESH ' + Number(board.display.partialRefresh),
   '#define BOARD_WIDTH ' + board.display.width,
   '#define BOARD_HEIGHT ' + board.display.height,
   '#define BOARD_BITS ' + board.display.bits,
-  ...features.map((name, i) => '#define FEATURE_' + name.toUpperCase() + ' ' + mask(2 ** i)),
+  '#define BOARD_COLOR ' + Number(board.display.color),
+  '#define BOARD_PITCH_UM ' + Math.round(board.display.pitch * 1000),
+  ...features.map((name, i) => '#define FEATURE_' + name.toUpperCase().replaceAll('-', '_') + ' ' + mask(2 ** i)),
   '#define FEATURE_ALL ' + mask(featureMask(features)),
   '#define BOARD_SUPPORTED ' + mask(featureMask(board.supported)),
   '#define QEMU_READY ' + mask(featureMask(adapters.qemu)),

@@ -13,6 +13,9 @@ const checks = [
   ...check([2], 1), // keyboard, optional and available
   ...check([4], 0), // touch, available but undeclared
   ...check([0x80, 2], 0), // GNSS, optional but unavailable
+  ...check([0x80, 0x20], 1), // e-paper target
+  ...check([0x80, 0xc0, 0], 1), // monochrome output
+  ...check([0x80, 0x80, 2], 0), // color unsupported
   ...check([0], 0),
   ...check([3], 0), // multiple bits
   ...check([0x80, 0x80, 0x80, 0x80, 0x78], 0), // unknown bit 31
@@ -49,8 +52,8 @@ export function featureProbe(wasm) {
       const [count, bodySize, locals] = section;
       assert.equal(count, 3);
       assert.equal(locals, 0);
-      assert.ok(bodySize + checks.length < 128);
-      bytes = [count, bodySize + checks.length, locals, ...checks, ...section.subarray(3)];
+      const length = bodySize + checks.length;
+      bytes = [count, ...(length < 128 ? [length] : [(length & 127) | 128, length >> 7]), locals, ...checks, ...section.subarray(3)];
     }
     assert.ok(bytes.length < 16384);
     output.push(id);

@@ -2,6 +2,7 @@
 #include "app_manager.h"
 #include "core.h"
 #include "capabilities.h"
+#include "event_vm.h"
 #include "trusted.h"
 
 #include <stdio.h>
@@ -15,7 +16,7 @@ typedef struct {
     AppRecord record;
     uint32_t revision;
     uint32_t required, optional;
-    uint8_t requested;
+    uint8_t requested, abi;
 } App;
 
 static App apps[APP_COUNT];
@@ -24,6 +25,15 @@ static const AppStore *store;
 static int running = -1;
 static uint8_t *running_bytes;
 static bool uncertain;
+static bool selected_event;
+
+// Keep the event guest separate from the Notes VM and its shared text.
+static struct {
+    int slot;
+    Vm *vm;
+    uint8_t *bytes;
+    EventFrame frame;
+} guest = {.slot = -1};
 
 static struct {
     int slot;
@@ -79,6 +89,7 @@ static bool open_package(int slot, App *app, Package *package, uint8_t **owned)
     app->required = package->required;
     app->optional = package->optional;
     app->requested = package->requested;
+    app->abi = package->abi;
     return true;
 invalid:
     free(*owned);
@@ -88,6 +99,7 @@ invalid:
 
 static Vm *prepare(int slot, const char *current, char *restored, uint8_t **owned)
 {
+    if (apps[slot].abi != ABI_NOTES) return NULL;
     const AppRecord *r = &apps[slot].record;
     Package package;
     if (!open_package(slot, &apps[slot], &package, owned)) return NULL;
@@ -106,6 +118,48 @@ static void activate(int slot, Vm *vm, uint8_t *owned)
     free(running_bytes);
     running_bytes = owned;
     running = slot;
+}
+
+static void activate_event(int slot, Vm *vm, uint8_t *bytes, EventFrame frame)
+{
+    vm_free(guest.vm);
+    free(guest.bytes);
+    guest.slot = slot;
+    guest.vm = vm;
+    guest.bytes = bytes;
+    guest.frame = frame;
+}
+
+static bool launch_event(int slot)
+{
+    App *app = &apps[slot];
+    if (uncertain || app->abi != ABI_EVENTS || device_missing(app->required) ||
+        !(app->record.grants & DATA_READ)) return false;
+    if (guest.slot == slot) return true;
+    Package package;
+    uint8_t *owned;
+    if (!open_package(slot, app, &package, &owned)) return false;
+    EventFrame frame;
+    Vm *vm = event_vm_new(&package, app->record.state, &frame);
+    if (!vm) {
+        free(owned);
+        return false;
+    }
+    activate_event(slot, vm, owned, frame);
+    return true;
+}
+
+bool event_selected(void)
+{
+    return selected_event;
+}
+
+bool event_open(void)
+{
+    if (guest.slot >= 0) return launch_event(guest.slot);
+    for (int i = 0; i < APP_COUNT; ++i)
+        if (launch_event(i)) return true;
+    return false;
 }
 
 static bool launch(int slot, const char *current, char *restored)
@@ -128,6 +182,8 @@ bool manager_start(const NotesStorage *drivers, const AppStore *backend, char *r
     store = backend;
     vm_storage(drivers);
     activate(-1, NULL, NULL);
+    activate_event(-1, NULL, NULL, (EventFrame){0});
+    selected_event = false;
     upload.slot = -1;
     uncertain = false;
     memset(apps, 0, sizeof apps);
@@ -136,7 +192,7 @@ bool manager_start(const NotesStorage *drivers, const AppStore *backend, char *r
         bool found = false;
         if (!store->get(i, &app.record, &found)) return false;
         if (found) {
-            if (app.record.format != 1 || app.record.bank > 2) return false;
+            if ((app.record.format != 1 && app.record.format != 2) || app.record.bank > 2) return false;
             if (!app.record.bank) continue;
             if (app.record.id[32] || !identifier(app.record.id)) return false;
         } else if (i > 1) continue;
@@ -147,6 +203,10 @@ bool manager_start(const NotesStorage *drivers, const AppStore *backend, char *r
             // A read failure must never turn a committed bank into free space.
             // Keep the ID visible for explicit removal, without allowing launch.
             if (!found) continue;
+        } else if (found && (app.record.format != package.abi ||
+                            !package_grants(&package, app.record.grants))) {
+            // A mismatched storage schema cannot authorize a different ABI.
+            app.revision = app.abi = 0;
         }
         free(owned);
         if (find(app.record.id) >= 0) return false;
@@ -177,6 +237,63 @@ static bool commit(int slot, const AppRecord *record)
         return false;
     }
     return true;
+}
+
+static bool event_writable(void)
+{
+    return !uncertain && guest.slot >= 0 && (apps[guest.slot].record.grants & DATA_WRITE) &&
+           (apps[guest.slot].requested & DATA_WRITE);
+}
+
+bool event_access(bool write)
+{
+    if (guest.slot < 0 || uncertain) return false;
+    App *app = &apps[guest.slot];
+    if (device_missing(app->required) || (write && !(app->requested & DATA_WRITE))) return false;
+    if (write == event_writable()) return true;
+    AppRecord changed = app->record;
+    changed.grants = write ? DATA_ALL : DATA_READ;
+    if (write) changed.state = guest.frame.state;
+    if (!commit(guest.slot, &changed)) return false;
+    app->record = changed;
+    return true;
+}
+
+bool event_action(unsigned event, unsigned value)
+{
+    if (!guest.vm || !event || uncertain) return false;
+    EventFrame next;
+    if (!event_vm_step(guest.vm, event, value, guest.frame.state, &next)) return false;
+    App *app = &apps[guest.slot];
+    // Tick in memory. Persist on user actions, suspension and completion only.
+    if (event_writable() && (event != EVENT_TICK || !next.running) && app->record.state != next.state) {
+        AppRecord changed = app->record;
+        changed.state = next.state;
+        if (!commit(guest.slot, &changed)) return false;
+        app->record = changed;
+    }
+    guest.frame = next;
+    return true;
+}
+
+bool event_info(uint32_t *remaining, uint32_t *duration, bool *running_now, bool *writable)
+{
+    if (guest.slot < 0 || device_missing(apps[guest.slot].required)) return false;
+    *remaining = guest.frame.remaining;
+    *duration = guest.frame.duration;
+    *running_now = guest.frame.running;
+    *writable = event_writable();
+    return true;
+}
+
+void event_report(void)
+{
+    uint32_t remaining, duration;
+    bool running_now, writable;
+    if (!event_info(&remaining, &duration, &running_now, &writable)) puts("NO EVENT");
+    else printf("EVENT %s %lu %lu %u %s\n", apps[guest.slot].record.id,
+                (unsigned long)remaining, (unsigned long)duration, (unsigned)running_now,
+                writable ? "write" : "read");
 }
 
 bool notes_set_access(bool writable)
@@ -211,8 +328,9 @@ bool notes_app(const char *name, const char *current)
     else vm_report(apps[running].record.id);
     for (int i = 0; i < APP_COUNT; ++i) {
         const App *app = &apps[i];
-        if (app->revision) printf("INSTALLED %s %lu %s %s %08lx %08lx\n", app->record.id,
-            (unsigned long)app->revision, app->requested & NOTES_WRITE ? "read,write" : "read",
+        if (app->revision) printf("INSTALLED %s %lu %s%s %s %08lx %08lx\n", app->record.id,
+            (unsigned long)app->revision, app->abi == ABI_EVENTS ? "data-" : "",
+            app->requested & NOTES_WRITE ? "read,write" : "read",
             app->record.bank ? "local" : "bundled",
             (unsigned long)app->required, (unsigned long)app->optional);
         else if (app->record.id[0]) printf("INSTALLED %s 0 invalid local 00000000 00000000\n", app->record.id);
@@ -293,6 +411,10 @@ static const char *finish(const char *current, char *restored)
     Package package;
     uint8_t *owned;
     if (!open_package(slot, &app, &package, &owned)) return "Package verification failed";
+    if (apps[slot].revision && app.abi != apps[slot].abi) {
+        free(owned);
+        return "Cannot change app ABI on update";
+    }
     if (app.revision <= apps[slot].revision) {
         free(owned);
         return "Update requires a higher revision";
@@ -302,10 +424,14 @@ static const char *finish(const char *current, char *restored)
         free(owned);
         return missing;
     }
-    Vm *candidate = vm_prepare(&package, NOTES_READ, current, restored);
+    EventFrame frame;
+    app.record.format = app.abi;
+    app.record.state = apps[slot].record.state;
+    Vm *candidate = app.abi == ABI_EVENTS ? event_vm_new(&package, app.record.state, &frame)
+                                         : vm_prepare(&package, NOTES_READ, current, restored);
     if (!candidate) {
         free(owned);
-        return "Incompatible Notes app";
+        return app.abi == ABI_EVENTS ? "Incompatible event app" : "Incompatible Notes app";
     }
     if (!commit(slot, &app.record)) {
         vm_free(candidate);
@@ -313,7 +439,10 @@ static const char *finish(const char *current, char *restored)
         return "Storage unconfirmed. Restart firmware";
     }
     apps[slot] = app;
-    activate(slot, candidate, owned);
+    if (app.abi == ABI_EVENTS) {
+        activate_event(slot, candidate, owned, frame);
+        selected_event = true;
+    } else activate(slot, candidate, owned);
     return NULL;
 }
 
@@ -331,7 +460,7 @@ static const char *remove_app(int slot, const char *current, char *restored)
             if (fallback) { next = i; break; }
         }
         if (!fallback) restored[0] = 0;
-    } else if (current) strcpy(restored, current);
+    } else strcpy(restored, current ? current : "");
     const AppRecord removed = {.format = 1};
     if (!commit(slot, &removed)) {
         vm_free(fallback);
@@ -341,6 +470,7 @@ static const char *remove_app(int slot, const char *current, char *restored)
     if (slot == running) {
         activate(next, fallback, owned);
     }
+    if (slot == guest.slot) activate_event(-1, NULL, NULL, (EventFrame){0});
     apps[slot] = (App){0};
     return NULL;
 }
@@ -351,6 +481,7 @@ bool manager_command(char *args, const char *current, char *restored)
 {
     const char *error = NULL;
     bool refresh = false;
+    selected_event = false;
     if (running < 0) current = NULL;
     if (uncertain) error = "Storage unconfirmed. Restart firmware";
     else if (!strncmp(args, "install ", 8)) error = begin(args + 8, false);
@@ -366,12 +497,16 @@ bool manager_command(char *args, const char *current, char *restored)
         } else if (!strncmp(args, "launch ", 7)) {
             int slot = find(args + 7);
             if (slot >= 0) error = requirements(&apps[slot]);
-            if (!error && !launch(slot, current, restored)) error = "Cannot launch app";
+            if (!error && slot >= 0 && apps[slot].abi == ABI_EVENTS) {
+                selected_event = launch_event(slot);
+                if (!selected_event) error = "Cannot launch app";
+            } else if (!error && !launch(slot, current, restored)) error = "Cannot launch app";
             refresh = !error;
         } else if (!*args) error = "Invalid input";
         else if (strcmp(args, "cancel")) error = "Unknown manager command";
         upload.slot = -1;
     }
+    if (selected_event) strcpy(restored, current ? current : "");
     if (error) {
         upload.slot = -1;
         printf("PM ERROR %s\n", error);

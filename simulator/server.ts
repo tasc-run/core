@@ -4,11 +4,11 @@ import { stripTypeScriptTypes } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { resolveTheme, type Mode } from '../src/theme.ts';
 import metrics from '../src/ui/components.json' with { type: 'json' };
-import { board } from '../firmware/drivers/device.ts';
+import { board, describeDisplay } from '../firmware/drivers/device.ts';
 
 // Serve only the prototype and its public assets, even when Core is mounted in full.
-const files = ['index.html', 'style.css', 'cartridge.css', 'app.ts', 'model.ts', 'keyboard.ts', 'wordmark.svg', 'symbol.svg', 'profile.ts',
-  'core/index.html', 'core/screen.ts', 'core/display.ts', 'core/scale.ts', 'caret.ts', 'wasm/ui.ts', 'wasm/ui.wasm', 'wasm/driver.ts', 'wasm/rust.wasm', 'wasm/tinygo.wasm'];
+const files = ['index.html', 'style.css', 'cartridge.css', 'app.ts', 'lab.ts', 'core/events.ts', 'model.ts', 'keyboard.ts', 'wordmark.svg', 'symbol.svg', 'profile.ts',
+  'core/index.html', 'core/timer.css', 'core/screen.ts', 'core/display.ts', 'core/scale.ts', 'caret.ts', 'wasm/ui.ts', 'wasm/ui.wasm', 'wasm/driver.ts', 'wasm/rust.wasm', 'wasm/tinygo.wasm'];
 
 function palette(mode: Mode) {
   const { canvas, foreground, accent } = resolveTheme(mode);
@@ -35,6 +35,9 @@ export function simulatorAssets() {
   const assets = new Map<string, [string, string | Buffer]>([['/tokens.css', ['text/css', tokens()]]]);
   // Serve only the selected driver description, never the firmware tree.
   const driver = readFileSync(new URL('../firmware/drivers/device.ts', import.meta.url), 'utf8');
+  for (const file of ['timer.tasc', 'timer-go.tasc']) {
+    assets.set('/' + file, ['application/octet-stream', readFileSync(new URL('../firmware/apps/' + file, import.meta.url))]);
+  }
   assets.set('/device.ts', ['text/javascript', stripTypeScriptTypes(driver)]);
   assets.set('/TascTerminal-Regular.ttf', ['font/ttf', readFileSync(new URL('./TascTerminal-Regular.ttf', import.meta.url))]);
   for (const file of files) {
@@ -42,11 +45,14 @@ export function simulatorAssets() {
     const source = readFileSync(new URL(file, import.meta.url));
     if (file.endsWith('.wasm')) assets.set(route, ['application/wasm', source]);
     else if (file.endsWith('.ts')) assets.set(route, ['text/javascript',
-      stripTypeScriptTypes(source.toString()).replace("'../firmware/drivers/device.ts'", "'./device.ts'")]);
+      stripTypeScriptTypes(source.toString()).replace(/'(?:\.\.\/)+firmware\/drivers\/device\.ts'/g,
+        file.startsWith('core/') ? "'../device.ts'" : "'./device.ts'")]);
     else if (file.endsWith('.html')) {
-      const { diagonal, width, height, pitch } = board.display;
-      const panel = diagonal + '″ e-paper · ' + width + ' × ' + height + ' pixels';
+      const { width, height, pitch, model } = board.display;
+      const { panel, touch, palette, output, refresh } = describeDisplay(board);
       assets.set(route, ['text/html', source.toString().replaceAll('{{model}}', board.model)
+        .replace('{{panelModel}}', model).replace('{{touch}}', touch)
+        .replace('{{palette}}', palette).replace('{{output}}', output).replace('{{refresh}}', refresh)
         .replace('{{panel}}', panel).replace('{{pitch}}', String(pitch))
         .replace('{{width}}', (width * pitch).toFixed(2)).replace('{{height}}', (height * pitch).toFixed(2))
         .replace('{{ppi}}', String(Math.round(25.4 / pitch)))]);

@@ -62,6 +62,10 @@ static void show(Shell *shell)
         p->line(shell->core.selection == 1 ? "> About" : "  About");
         p->line(shell->core.selection == 2 ? "> Notes" : "  Notes");
         p->line(shell->core.selection == 3 ? "> Settings" : "  Settings");
+        p->line(shell->core.selection == 4 ? "> Timer" : "  Timer");
+        break;
+    case TIMER:
+        p->line("Timer");
         break;
     case SETTINGS:
         p->line("Settings");
@@ -181,9 +185,59 @@ static void adjust_display(Shell *shell, unsigned action)
     show(shell);
 }
 
+// Unsigned subtraction tolerates the millisecond counter wrapping. Preserve
+// fractional seconds when a slow display or a background tab skips a frame.
+void shell_poll(Shell *shell)
+{
+    const EventDriver *e = shell->platform->events;
+    if (!e || shell->core.page != TIMER) return;
+    uint32_t seconds = (e->millis() - shell->tick) / 1000;
+    if (!seconds) return;
+    shell->tick += seconds * 1000;
+    uint32_t remaining, duration;
+    bool running, writable;
+    if (e->info(&remaining, &duration, &running, &writable) && running) {
+        if (!e->action(5, seconds)) shell->event_error = true;
+        screen_draw(shell);
+    }
+}
+
 static bool execute(Shell *shell)
 {
     const Platform *p = shell->platform;
+    const EventDriver *e = p->events;
+    const bool timer = shell->core.page == TIMER;
+    if (timer && strcmp(shell->input, "frame")) shell_poll(shell);
+    if (!strcmp(shell->input, "event-status")) {
+        if (timer && e) {
+            e->report();
+            if (shell->event_error) p->line("EVENT ERROR");
+        } else p->line("NO EVENT");
+        return false;
+    }
+    if (timer && e) {
+        const char *line = shell->input;
+        unsigned action = !strcmp(line, "open") ? 1 : !strcmp(line, "reset") ? 2 :
+            (!strcmp(line, "up") || !strcmp(line, "left")) ? 3 :
+            (!strcmp(line, "down") || !strcmp(line, "right")) ? 4 : 0;
+        bool write = !strcmp(line, "event-write");
+        if (action || write || !strcmp(line, "event-read")) {
+            shell->event_error = !(action ? e->action(action, 0) : e->access(write));
+            if (action == 1 || action == 2) shell->tick = e->millis();
+            show(shell);
+            return false;
+        }
+        if (!strcmp(line, "reboot") || !strcmp(line, "home") || !strcmp(line, "back") ||
+            !strcmp(line, "splash") || !strcmp(line, "status") || !strcmp(line, "settings") ||
+            !strcmp(line, "notes") || !strncmp(line, "pm ", 3)) {
+            uint32_t remaining, duration;
+            bool running, writable;
+            if (e->info(&remaining, &duration, &running, &writable) && running && !e->action(6, 0)) {
+                shell->event_error = true;
+                p->line("Timer state could not be saved.");
+            }
+        }
+    }
     const bool list_features = !strcmp(shell->input, "features");
     if (list_features || !strncmp(shell->input, "feature ", 8)) {
         device_report(p->line, list_features ? NULL : shell->input + 8);
@@ -206,7 +260,11 @@ static bool execute(Shell *shell)
         if (refresh) {
             tasc_step(BOOT, &shell->core, (const uint8_t *)restored, strlen(restored), shell->draft);
             if (!shell->core.storage) device_disable(FEATURE_STORAGE);
-            if (p->available() && shell->core.storage)
+            if (e && e->selected() && shell->core.storage) {
+                tasc_step(COMMAND, &shell->core, (const uint8_t *)"timer", 5, shell->draft);
+                shell->tick = e->millis();
+                shell->event_error = false;
+            } else if (p->available() && shell->core.storage)
                 tasc_step(COMMAND, &shell->core, (const uint8_t *)"notes", 5, shell->draft);
             show(shell);
         }
@@ -259,10 +317,16 @@ static bool execute(Shell *shell)
         show(shell);
         break;
     case SHOW:
+        if (shell->core.page == TIMER && e) {
+            shell->tick = e->millis();
+            shell->event_error = false;
+            if (!e->open()) p->line("Install Timer in App Manager.");
+        }
         show(shell);
         break;
     case HELP:
         p->line("Device: features | feature <name>");
+        p->line("Timer: timer | up/down | open | reset | event-read | event-write | event-status");
         p->line("Commands: help status home up down open back splash frame reboot notes");
         p->line("Notes: write <text> | note set <UTF-8 hex> | note clear");
         p->line("Settings: settings | up/down | left/right/open | text-prev | text-next | theme-prev | theme-next");

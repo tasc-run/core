@@ -1,7 +1,7 @@
 idf_component_register(SRCS "main.c" "shell.c" "screen.c" "ui.c" "notes_vm.c" "package.c"
                             "app_manager.c" "app_store.c" "capabilities.c"
                        INCLUDE_DIRS "."
-                       PRIV_REQUIRES esp_driver_uart nvs_flash esp_app_format esp_system mbedtls esp_partition)
+                       PRIV_REQUIRES esp_driver_uart esp_timer nvs_flash esp_app_format esp_system mbedtls esp_partition)
 
 if(CONFIG_ESP_MAIN_TASK_STACK_SIZE LESS 32768)
     message(FATAL_ERROR "WebAssembly needs the new stack defaults. Regenerate this build directory's sdkconfig.")

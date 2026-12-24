@@ -10,11 +10,11 @@ export const maxPackageBytes = v1Header + maxModuleBytes + digestBytes;
 const minimum = featureMask(['display', 'storage']);
 const known = featureMask(features);
 
-type Permission = 'notes.read' | 'notes.write';
+type Permission = 'notes.read' | 'notes.write' | 'data.read' | 'data.write';
 interface AppFields {
   id: string;
   revision: number;
-  abi: 'tasc.notes.v0';
+  abi: 'tasc.notes.v0' | 'tasc.events.v1';
   permissions: Permission[];
 }
 export type AppManifest = AppFields & (
@@ -29,7 +29,7 @@ function checkFeatures(required: unknown, optional: unknown) {
   if (new Set(all).size !== all.length || !all.every(name => features.includes(name))) {
     throw new Error('Unknown or duplicate feature');
   }
-  if ((featureMask(required) & minimum) !== minimum) throw new Error('Notes requires display and storage');
+  if ((featureMask(required) & minimum) !== minimum) throw new Error('Apps require display and storage');
 }
 
 function checkManifest(value: unknown): asserts value is AppManifest {
@@ -41,7 +41,8 @@ function checkManifest(value: unknown): asserts value is AppManifest {
   if (Object.keys(value).length !== keys.length || !keys.every(key => Object.hasOwn(value, key))) {
     throw new Error('Invalid app manifest fields');
   }
-  if ((format !== 'tasc.app.v0' && format !== 'tasc.app.v1') || abi !== 'tasc.notes.v0') {
+  const events = abi === 'tasc.events.v1' && format === 'tasc.app.v1';
+  if ((format !== 'tasc.app.v0' && format !== 'tasc.app.v1') || (!events && abi !== 'tasc.notes.v0')) {
     throw new Error('Unsupported app format or ABI');
   }
   if (format === 'tasc.app.v1') checkFeatures(manifest.requires, manifest.optional);
@@ -49,16 +50,18 @@ function checkManifest(value: unknown): asserts value is AppManifest {
     throw new Error('Invalid application ID');
   }
   if (!Number.isInteger(revision) || revision < 1 || revision > 0xffffffff) throw new Error('Invalid revision');
-  if (!Array.isArray(permissions) || !permissions.includes('notes.read') ||
-      permissions.length !== (permissions.includes('notes.write') ? 2 : 1)) {
-    throw new Error('Expected notes.read and optionally notes.write, each once');
+  const read = events ? 'data.read' : 'notes.read';
+  const write = events ? 'data.write' : 'notes.write';
+  if (!Array.isArray(permissions) || !permissions.includes(read) ||
+      permissions.length !== (permissions.includes(write) ? 2 : 1)) {
+    throw new Error('Expected ' + read + ' and optionally ' + write + ', each once');
   }
 }
 
-function checkModule(wasm: Buffer<ArrayBuffer>, version: number) {
+function checkModule(wasm: Buffer<ArrayBuffer>, version: number, abi: number) {
   // Compilation validates bytecode. Never instantiate modules while inspecting packages.
   const module = new WebAssembly.Module(wasm);
-  const imports = new Set(['note_read', 'note_write']);
+  const imports = new Set<string>(abi === 2 ? [] : ['note_read', 'note_write']);
   if (version === 1) imports.add('feature');
   for (const item of WebAssembly.Module.imports(module)) {
     if (item.kind !== 'function' || item.module !== 'tasc' || !imports.delete(item.name)) {
@@ -67,7 +70,7 @@ function checkModule(wasm: Buffer<ArrayBuffer>, version: number) {
   }
   imports.delete('feature');
   if (imports.size) throw new Error('Missing Notes import');
-  const required = new Set(['memory', 'buffer', 'load', 'save']);
+  const required = new Set(abi === 2 ? ['memory', 'tasc_event', 'tasc_view'] : ['memory', 'buffer', 'load', 'save']);
   // TinyGo also emits floating-point helpers. Firmware never calls these exports.
   const optional = new Set(['_initialize', 'fminimum', 'fminimumf', 'fmaximum', 'fmaximumf']);
   for (const { name, kind } of WebAssembly.Module.exports(module)) {
@@ -75,7 +78,7 @@ function checkModule(wasm: Buffer<ArrayBuffer>, version: number) {
       throw new Error('Unexpected WebAssembly export');
     }
   }
-  if (required.size) throw new Error('Missing Notes export');
+  if (required.size) throw new Error('Missing WebAssembly export');
 }
 
 function digest(bytes: Uint8Array) {
@@ -93,14 +96,14 @@ export function createPackage(manifest: unknown, wasm: Uint8Array): Buffer {
     body.writeUInt32LE(featureMask(manifest.requires), 48);
     body.writeUInt32LE(featureMask(manifest.optional), 52);
   }
-  body[5] = 1;
-  body[6] = manifest.permissions.includes('notes.write') ? 3 : 1;
+  body[5] = manifest.abi === 'tasc.events.v1' ? 2 : 1;
+  body[6] = manifest.permissions.length === 2 ? 3 : 1;
   body[7] = manifest.id.length;
   body.writeUInt32LE(wasm.length, 8);
   body.writeUInt32LE(manifest.revision, 12);
   body.write(manifest.id, 16, 'ascii');
   body.set(wasm, headerBytes);
-  checkModule(body.subarray(headerBytes), body[4]);
+  checkModule(body.subarray(headerBytes), body[4], body[5]);
   return Buffer.concat([body, digest(body)]);
 }
 
@@ -110,7 +113,8 @@ export function parsePackage(input: Uint8Array) {
   }
   const bytes = Buffer.from(input);
   const body = bytes.subarray(0, -digestBytes);
-  if (!body.subarray(0, 4).equals(Buffer.from('TASC')) || body[4] > 1 || body[5] !== 1) {
+  const events = body[5] === 2 && body[4] === 1;
+  if (!body.subarray(0, 4).equals(Buffer.from('TASC')) || body[4] > 1 || (body[5] !== 1 && !events)) {
     throw new Error('Unsupported package header');
   }
   const headerBytes = body[4] === 1 ? v1Header : v0Header;
@@ -128,8 +132,10 @@ export function parsePackage(input: Uint8Array) {
   const fields: AppFields = {
     id: body.toString('latin1', 16, 16 + length),
     revision: body.readUInt32LE(12),
-    abi: 'tasc.notes.v0',
-    permissions: mask === 3 ? ['notes.read', 'notes.write'] : ['notes.read'],
+    abi: events ? 'tasc.events.v1' : 'tasc.notes.v0',
+    permissions: events
+      ? mask === 3 ? ['data.read', 'data.write'] : ['data.read']
+      : mask === 3 ? ['notes.read', 'notes.write'] : ['notes.read'],
   };
   const manifest: AppManifest = body[4] === 1
     ? { ...fields, format: 'tasc.app.v1', requires: namesFor(required), optional: namesFor(optional) }
@@ -138,6 +144,6 @@ export function parsePackage(input: Uint8Array) {
   const hash = digest(body);
   if (!hash.equals(bytes.subarray(-digestBytes))) throw new Error('Package digest mismatch');
   const wasm = body.subarray(headerBytes);
-  checkModule(wasm, body[4]);
+  checkModule(wasm, body[4], body[5]);
   return { manifest, required, optional, wasm, digest: hash.toString('hex') };
 }

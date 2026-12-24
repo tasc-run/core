@@ -17,6 +17,8 @@
         <div class="screen-spec">240 × 320 <span>1 bit per pixel · Tasc Terminal</span></div>
         <div id="device-profile" hidden>
           <strong id="device-model"></strong> · QEMU simulation
+          <p>{{panel}}<br>{{palette}}<br>{{touch}}<br>{{refresh}}</p>
+          <p><b>QEMU output</b> {{output}} · full frames · virtual input</p>
           <p><b>Available</b> <span id="device-enabled"></span></p>
           <p><b>Unavailable</b> <span id="device-unavailable"></span></p>
           <p>QEMU has no access to physical sensors or radios.</p>
@@ -44,6 +46,13 @@
         <button data-key="access-write" aria-pressed="false" disabled>Read &amp; write</button>
       </div>
       <p class="core-hint" id="app-hint">Each app has its own access to the shared note.</p>
+      <div id="timer-controls" hidden>
+        <p id="countdown" role="timer"></p>
+        <div class="shortcuts">
+          <button data-key="reset">Reset</button>
+          <button id="timer-access">Enable auto-save</button>
+        </div>
+      </div>
       <div id="navigation">
         <h1>Device console</h1>
         <p>Tap a row or use Up, Down and Enter. In Settings, use Left and Right to change text size or theme. Press N on Home for Notes and Escape to go back.</p>
@@ -54,6 +63,7 @@
         <div class="shortcuts">
           <button data-key="notes">Open Notes</button>
           <button data-key="settings">Settings</button>
+          <button data-key="timer">Timer</button>
         </div>
       </div>
       <div id="editor" hidden>
@@ -79,6 +89,10 @@
     <p>Choose a trusted local .tasc file to install an app or update it to a newer revision.</p>
     <input id="package-file" type="file" accept=".tasc" hidden>
     <button id="choose-package">Choose .tasc file</button>
+    <div class="shortcuts">
+      <button data-example="timer.tasc">Timer · Rust v1</button>
+      <button data-example="timer-go.tasc">Timer · Go v2</button>
+    </div>
     <p id="manager-status" role="status"></p>
     <div id="package-preview" hidden>
       <h3 id="package-name"></h3>
@@ -89,7 +103,7 @@
         <summary>SHA-256</summary>
         <code id="digest"></code>
       </details>
-      <p><b>Notes permission</b> <span id="package-permission"></span> Apps start with read-only access to the shared note. Write access needs a separate grant.</p>
+      <p><b>Permission</b> <span id="package-permission"></span> Write access needs a separate grant.</p>
       <button id="apply-package">Install</button>
     </div>
     <div class="manager-bar">

@@ -1,0 +1,13 @@
+/* Native controls follow the 240 × 320 frame. Labels remain available to assistive technology. */
+#running.raster #menu button { height:var(--launcher-height); flex:none }
+#running.raster #menu { justify-content:flex-start }
+#countdown { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
+#timer-app button { overflow:hidden }
+#timer-app button:focus-visible { outline:2px solid var(--accent); outline-offset:-3px }
+#timer-previous, #timer-next { top:50%; height:15%; width:25% }
+#timer-previous { left:5% }
+#timer-next { right:5% }
+#timer-access { left:5%; width:90%; top:66%; height:14% }
+#timer-toggle, #timer-reset { top:var(--button-top); height:calc(96.875% - var(--button-top)) }
+#timer-toggle { left:5%; width:54.1667% }
+#timer-reset { right:5%; width:32.5% }

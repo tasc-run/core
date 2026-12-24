@@ -10,8 +10,10 @@ import { prepareFlash, qemuArgs } from './flash.mjs';
 const { parsePackage, maxPackageBytes } = await import(new URL(
   import.meta.dirname === '/emulator' ? '/project/apps/package.ts' : '../../firmware/apps/package.ts', import.meta.url));
 export { maxPackageBytes };
-const { board, featureMask, features, namesFor } = await import(new URL(
+const { board, describeDisplay, featureMask, features, namesFor } = await import(new URL(
   import.meta.dirname === '/emulator' ? '/project/drivers/device.ts' : '../../firmware/drivers/device.ts', import.meta.url));
+
+export const panel = describeDisplay(board);
 
 export function deviceReport(lines) {
   const found = lines.filter(line => line.startsWith('DEVICE '));
@@ -29,18 +31,18 @@ function rejected(reason) {
 
 export function inspect(bytes) {
   try {
-    const { manifest: { id, revision, permissions }, required, optional, digest } = parsePackage(bytes);
-    return { id, revision, requested: permissions.map(p => p.slice(6)), digest, bytes: bytes.length,
+    const { manifest: { id, revision, permissions, abi }, required, optional, digest } = parsePackage(bytes);
+    return { id, revision, requested: permissions.map(p => p.split('.')[1]), ...(abi === 'tasc.events.v1' ? { events: true } : {}), digest, bytes: bytes.length,
       requires: namesFor(required), optional: namesFor(optional) };
   } catch {
-    throw rejected('Invalid .tasc package. Check the file, digest and Notes ABI.');
+    throw rejected('Invalid .tasc package. Check the file, digest and app ABI.');
   }
 }
 
 // Open also advances the selected preference when Settings is on screen.
 export const displayWrites = new Set(['open', 'text-prev', 'text-next', 'theme-prev', 'theme-next']);
 export const commands = new Set([
-  'home', 'up', 'down', 'back', 'splash', 'status', 'reboot', 'frame', 'notes', 'settings', ...displayWrites,
+  'home', 'up', 'down', 'back', 'splash', 'status', 'reboot', 'frame', 'notes', 'settings', ...displayWrites, 'timer', 'reset', 'event-write', 'event-read',
 ]);
 export const limit = 512;
 
@@ -87,13 +89,14 @@ function inventory(lines, pkg) {
   // refreshed page. Validate the inventory belonging to the final report.
   const header = lines.findLastIndex(line => line.startsWith('PACKAGE ') || line === 'NO APP');
   for (const line of lines.slice(header + 1).filter(line => line.startsWith('INSTALLED '))) {
-    const fields = /^INSTALLED ([a-z][a-z0-9-]{0,31}) (0|[1-9]\d*) (read(?:,write)?|invalid) (bundled|local) ([a-f0-9]{8}) ([a-f0-9]{8})$/.exec(line);
+    const fields = /^INSTALLED ([a-z][a-z0-9-]{0,31}) (0|[1-9]\d*) ((?:data-)?read(?:,write)?|invalid) (bundled|local) ([a-f0-9]{8}) ([a-f0-9]{8})$/.exec(line);
     if (!fields || apps.some(app => app.id === fields[1]) || apps.length >= 8) throw new Error('Invalid inventory');
     const [, id, revision, requested, source] = fields;
     const required = parseInt(fields[5], 16), optional = parseInt(fields[6], 16);
     if ((required & optional) || ((required | optional) & ~featureMask(features))) throw Error('Invalid package features');
     if ((revision === '0') !== (requested === 'invalid')) throw new Error('Invalid slot');
-    apps.push({ id, revision: Number(revision), requested: requested === 'invalid' ? [] : requested.split(','),
+    apps.push({ id, revision: Number(revision), requested: requested === 'invalid' ? [] : requested.replace(/^data-/, '').split(','),
+      ...(requested.startsWith('data-') ? { events: true } : {}),
       requires: namesFor(required), optional: namesFor(optional),
       active: id === pkg?.id, bundled: source === 'bundled' });
   }
@@ -193,8 +196,10 @@ class Console {
       await this.pm(action + ' ' + id);
     }
     const state = await this.snapshot('frame');
-    if (action === 'remove' ? state.apps.some(app => app.id === id) :
-      state.package?.id !== id || (revision && (state.package.revision !== revision || state.access !== 'read'))) {
+    const installed = state.apps.find(app => app.id === id);
+    const active = installed?.events ? state.event : state.package;
+    if (action === 'remove' ? installed : !installed || active?.id !== id ||
+      (revision && (installed.revision !== revision || active.access !== 'read'))) {
       throw new Error('Unconfirmed app change');
     }
     return state;
@@ -225,6 +230,7 @@ class Console {
     if (!select && command !== 'status') this.send('app');
     this.send('prefs');
     this.send('features');
+    this.send('event-status');
     this.send('frame');
     const log = await this.until('FRAME 240 320');
     const rows = await this.until('END FRAME');
@@ -249,8 +255,17 @@ class Console {
     const state = { core: this.core, app: wasm?.app ?? 'none', wasm, package: pkg,
       apps: inventory(log, pkg), access: pkg?.access ?? 'read', display: displayReport(log), device: deviceReport(log),
       boot: this.banner, pixels: rows.join(''), output: [] };
+    const event = log.find(line => line.startsWith('EVENT ') && line !== 'EVENT ERROR');
+    if (event) {
+      const match = /^EVENT ([a-z][a-z0-9-]{0,31}) (\d+) (\d+) ([01]) (read|write)$/.exec(event);
+      if (!match || !state.apps.some(app => app.events && app.id === match[1]) ||
+          Number(match[2]) > Number(match[3]) || !Number(match[3]) || Number(match[3]) > 3600)
+        throw Error('Invalid event state');
+      state.event = { id: match[1], remaining: Number(match[2]), duration: Number(match[3]),
+        running: match[4] === '1', access: match[5], error: log.includes('EVENT ERROR') };
+    }
     for (const line of log) {
-      if (line.startsWith('DISPLAY ') || line.startsWith('DEVICE ')) continue;
+      if (line === 'NO EVENT' || line.startsWith('DISPLAY ') || line.startsWith('DEVICE ')) continue;
       if (line.startsWith('NOTE ')) {
         if (!/^NOTE (?:[0-9a-f]{2}){0,512}$/.test(line)) throw new Error('Notes unavailable');
         state.note = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(Buffer.from(line.slice(5), 'hex'));

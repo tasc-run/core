@@ -7,7 +7,7 @@ import { featureProbe } from './feature-probe.mjs';
 const rust = readFileSync(new URL('../../firmware/apps/rust.wasm', import.meta.url));
 const original = Buffer.from(rust);
 const probe = new WebAssembly.Module(featureProbe(rust));
-const expected = new Map([[1, 1], [8, 1], [2, 1], [4, 0], [256, 0], [0, 0], [3, 0], [0x80000000, 0]]);
+const expected = new Map([[1, 1], [8, 1], [2, 1], [4, 0], [256, 0], [4096, 1], [8192, 1], [32768, 0], [0, 0], [3, 0], [0x80000000, 0]]);
 
 test('the Notes probe traps for every incorrect capability response', () => {
   for (const wrong of expected.keys()) {

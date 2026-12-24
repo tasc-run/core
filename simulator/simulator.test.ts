@@ -124,7 +124,7 @@ test('loopback server exposes the prototype and Core palettes only', async t => 
   const html = await page.text();
   assert.match(html, /<title>Tasc/);
   const paths = Array.from(html.matchAll(/(?:href|src)="(.*?)"/g), match => match[1]);
-  for (const path of [...paths, '/model.ts', '/keyboard.ts', '/wordmark.svg', '/device.ts', '/profile.ts']) {
+  for (const path of [...paths, '/model.ts', '/keyboard.ts', '/wordmark.svg', '/device.ts', '/profile.ts', '/lab.ts']) {
     assert.ok(path.startsWith('/'));
     const response = await get(path);
     assert.equal(response.status, 200);
@@ -138,6 +138,7 @@ test('loopback server exposes the prototype and Core palettes only', async t => 
   const coreHtml = await core.text();
   assert.match(coreHtml, /System Core/);
   for (const screen of [html, coreHtml]) {
+    assert.match(screen, /id="hardware-lab"><summary>Hardware lab<\/summary>/);
     assert.match(screen, /class="device-model">LILYGO T-Deck Pro</);
     assert.match(screen, /Device &amp; display/);
     assert.match(screen, /id="enabled-features"/);
@@ -158,6 +159,7 @@ test('loopback server exposes the prototype and Core palettes only', async t => 
   assert.equal((await get('/wasm/build.mjs')).status, 404);
   assert.equal((await get('/server.ts')).status, 404);
   assert.equal((await get('/firmware/drivers/device.ts')).status, 404);
+  assert.equal((await get('/lab.test.ts')).status, 404);
   assert.equal((await get('/src/theme.ts')).status, 404);
   assert.equal((await get('/%2e%2e%2f.git/config')).status, 404);
   assert.equal((await get('/', 'POST')).status, 405);

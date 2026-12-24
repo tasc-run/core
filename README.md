@@ -12,13 +12,13 @@ Tasc operating system experiments. Boot the [ESP32-S3 firmware](firmware/) in QE
 
 The [ESP32-S3 firmware](firmware/) boots a reference Rust Core or an experimental TinyGo Core. Both run the bundled [Rust and Go Notes apps](experiments/notes-wasm/) as WebAssembly inside QEMU. They use the same C drivers and preserve one note across app changes, restarts and Core changes. The separate TypeScript browser simulator offers Notes, Clock and Timer across two cartridges.
 
-The [App Manager](firmware/#app-manager) installs, launches, updates and removes trusted local [`.tasc` packages](firmware/apps/) in QEMU without rebuilding either firmware. This experiment supports the Notes ABI and a single shared note. New installations and updates start read-only. The TSX compiler, compiled UI framework and SDK are planned. No physical T-Deck Pro has been validated.
+The [App Manager](firmware/#app-manager) installs, launches, updates and removes trusted local [`.tasc` packages](firmware/apps/) in QEMU without rebuilding either firmware. Notes apps share one note. [Timer](experiments/timer-wasm/) exercises a second interface for events, private state and a native countdown. Its Rust and Go releases run unchanged in the browser and in local QEMU. New installations and updates start read-only. The event SDK is experimental. The TSX compiler and general UI framework are planned. No physical T-Deck Pro has been validated.
 
 Try the [cartridge simulator](https://sim.tasc.run/) or run the [Rust and TinyGo system cores in WebAssembly](https://sim.tasc.run/core/) in your browser. See the [firmware lab](https://lab.tasc.run/) for local ESP32-S3 emulation.
 
-The [device profile](firmware/drivers/) identifies the LILYGO T-Deck Pro. Open **Device & display** to see which features the current session provides. Both cores check app requirements before activation. Sensor and radio drivers still need hardware work.
+The [device profile](firmware/drivers/) identifies the LILYGO T-Deck Pro. Open **Device & display** to see which features the current session provides. Both cores check app requirements before activation. The browser’s **Hardware lab** can simulate service failures and sensor states. Physical sensor and radio drivers still need hardware work.
 
-[Tasc UI](firmware/fonts/) draws Home, Status, About, Notes and Settings with one 240 × 320 monochrome renderer in the Core simulator and local QEMU. Open **Home → Settings** to choose 12, 14, 15 or 17 px for Tasc Terminal and a System, Light or Dark theme. Both settings survive restarts and Core switches. The wider UI framework and physical e-paper tests remain open.
+[Tasc UI](firmware/fonts/) draws Home, Status, About, Notes, Settings and Timer with one 240 × 320 monochrome renderer in the Core simulator and local QEMU. Open **Home → Settings** to choose 12, 14, 15 or 17 px for Tasc Terminal and a System, Light or Dark theme. Both settings survive restarts and Core switches. The wider UI framework and physical e-paper tests remain open.
 
 ## Development
 

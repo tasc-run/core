@@ -40,7 +40,8 @@ test('the browser binaries track both firmware sources and the compiler recipe',
 
 test('the browser and bundled Notes guests agree on the device contract', () => {
   assert.deepEqual(features, ['display', 'keyboard', 'touch', 'storage', 'clock', 'timer',
-    'wifi', 'bluetooth', 'gnss', 'lora', 'imu', 'battery']);
+    'wifi', 'bluetooth', 'gnss', 'lora', 'imu', 'battery',
+    'epaper', 'monochrome', 'grayscale', 'color', 'partial-refresh']);
   for (const app of ['rust', 'go']) {
     const { requires, optional } = JSON.parse(read('../../firmware/apps/' + app + '.json').toString());
     assert.deepEqual(coreNotes, { requires, optional });
@@ -82,6 +83,10 @@ for (const kind of ['rust', 'tinygo'] as const) {
       assert.deepEqual(limited.app('Notes').missing, ['storage']);
       assert.equal(limited.app('Settings').compatible, true);
     }
+    const reader = profile.check({ requires: ['display', 'monochrome'], optional: ['epaper', 'touch', 'color', 'grayscale'] });
+    assert.ok(reader.compatible && reader.has('touch') && reader.has('epaper'));
+    assert.equal(reader.has('color') || reader.has('grayscale'), false);
+    assert.deepEqual(profile.check({ requires: ['color', 'partial-refresh'], optional: [] }).missing, ['color', 'partial-refresh']);
     const gnss = featureMask(['gnss']);
     assert.equal(core.enabled(featureMask(board.supported), gnss, gnss), gnss);
     assert.equal(core.enabled(featureMask(['display']), gnss, gnss), 0);
@@ -100,6 +105,9 @@ for (const kind of ['rust', 'tinygo'] as const) {
     assert.equal(core.command('open').page, 'About');
     core.command('home');
     assert.equal(core.command('up').selection, 0);
+    assert.equal(core.command('up').selection, 4);
+    assert.equal(core.command('open').page, 'Timer');
+    assert.equal(core.command('back').selection, 4);
     assert.equal(core.command('up').selection, 3);
     assert.equal(core.command('open').page, 'Settings');
     const actions: number[] = [];

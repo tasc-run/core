@@ -20,7 +20,8 @@ bool package_open(Package *out, const uint8_t *data, size_t size,
     const size_t header = format == 1 ? PACKAGE_V1_HEADER : PACKAGE_HEADER;
     const uint8_t permissions = data[6], id_size = data[7];
     const uint32_t length = little32(data + 8), revision = little32(data + 12);
-    if (memcmp(data, "TASC", 4) || format > 1 || data[5] != 1 ||
+    if (memcmp(data, "TASC", 4) || format > 1 ||
+        (data[5] != ABI_NOTES && !(format == 1 && data[5] == ABI_EVENTS)) ||
         (permissions != NOTES_READ && permissions != NOTES_ALL) ||
         length < 8 || length > 65536 || size != header + length + PACKAGE_DIGEST || !revision ||
         !id_size || id_size > 32 || id_size != strlen(trusted_id) ||
@@ -38,7 +39,8 @@ bool package_open(Package *out, const uint8_t *data, size_t size,
         memcmp(module + length, pin, PACKAGE_DIGEST) ||
         !package_matches(data, size - PACKAGE_DIGEST, pin)) return false;
     *out = (Package){.module = module, .size = length, .revision = revision,
-                     .required = required, .optional = optional, .requested = permissions, .format = format};
+                     .required = required, .optional = optional, .requested = permissions,
+                     .format = format, .abi = data[5]};
     return true;
 }
 

@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: MPL-2.0
-import { caretAt, homeRows, layoutFor, settingsRows } from '../../simulator/caret.ts';
+import { caretAt, launcherRows, layoutFor, settingsRows } from '../../simulator/caret.ts';
 
 type Core = 'rust' | 'tinygo';
-type App = { id: string; revision: number; requested: string[] };
+type App = { id: string; revision: number; requested: string[]; events?: boolean };
 type Features = { requires: string[]; optional: string[] };
 type Inspection = App & Features & { digest: string; bytes: number };
 type Device = {
   core: Core;
   device: { model: string; id: string; supported: string[]; enabled: string[] };
   package: App | null;
+  event?: { id: string; remaining: number; duration: number; running: boolean; access: 'write' | 'read'; error: boolean };
   apps: (App & Features & { active: boolean; bundled: boolean })[];
   access: 'read' | 'write';
 };
@@ -37,7 +38,8 @@ const installed = document.querySelector<HTMLUListElement>('#installed')!;
 const shortcuts = document.querySelector<HTMLElement>('#shortcuts')!;
 const access = document.querySelector<HTMLElement>('#access')!;
 const notes = document.querySelector<HTMLButtonElement>('[data-key=notes]')!;
-const homeItems = ['Status', 'About', 'Notes', 'Settings'];
+const homeItems = ['Status', 'About', 'Notes', 'Settings', 'Timer'];
+const timerAccess = document.querySelector<HTMLButtonElement>('#timer-access')!;
 const keys: Record<string, string> = { ArrowUp: 'up', ArrowDown: 'down', Enter: 'open', Escape: 'back' };
 const buttons = [...document.querySelectorAll<HTMLButtonElement>('main [data-key]')];
 const selectors = buttons.filter(button => button.hasAttribute('aria-pressed'));
@@ -177,14 +179,26 @@ function renderProfile({ model, id, supported, enabled }: Device['device']) {
   document.querySelector<HTMLElement>('#device-profile')!.hidden = false;
 }
 
-function renderApps({ package: pkg, apps, device }: Device) {
+function renderApps({ package: pkg, apps, device, event }: Device) {
+  const timer = apps.find(app => app.events && app.id === event?.id);
   document.querySelector('#current-app')!.textContent = pkg
     ? pkg.id + ' · rev ' + pkg.revision : apps.length ? 'No active app' : 'No apps installed';
+  document.querySelector<HTMLElement>('#timer-controls')!.hidden = !event;
+  if (timer && event) {
+    document.querySelector('#current-app')!.textContent = timer.id + ' · rev ' + timer.revision;
+    document.querySelector('#countdown')!.textContent = Math.floor(event.remaining / 60) + ':' +
+      String(event.remaining % 60).padStart(2, '0') + (event.running ? ' · Running' : ' · Paused') +
+      (event.error ? ' · Not saved' : '');
+    timerAccess.textContent = event.access === 'write' ? 'Disable auto-save' : 'Enable auto-save';
+    timerAccess.disabled = !timer.requested.includes('write');
+  }
   document.querySelector('#app-hint')!.textContent = !pkg
     ? 'Open App Manager and choose a trusted .tasc file to install Notes.'
     : pkg.requested.includes('write') ? 'Each app has its own access to the shared note.'
     : 'This package only requests read access to the shared note.';
-  access.hidden = !pkg;
+  if (event) document.querySelector('#app-hint')!.textContent =
+    'Up and Down change the preset. Enter starts or pauses. Auto-save stores private progress on this device.';
+  access.hidden = !pkg || !!event;
   const bundled = apps.filter(app => app.bundled);
   accessLabel.textContent = (pkg && bundled.some(app => app.active) && shortcutNames.get(pkg.id) || 'Note') + ' access';
   for (const button of shortcuts.querySelectorAll('button')) {
@@ -192,21 +206,22 @@ function renderApps({ package: pkg, apps, device }: Device) {
     button.hidden = !app;
     button.toggleAttribute('data-incompatible', Boolean(app && missingFeatures(app.requires, device.enabled).length));
   }
-  shortcuts.hidden = !shortcuts.querySelector('button:not([hidden])');
+  shortcuts.hidden = !!event || !shortcuts.querySelector('button:not([hidden])');
   document.querySelector('#app-count')!.textContent = apps.length + ' / 8 slots';
   installed.replaceChildren();
   for (const app of apps) {
     const missing = missingFeatures(app.requires, device.enabled);
     const row = document.createElement('li');
-    row.dataset.active = String(app.active);
+    const current = event ? event.id === app.id : app.active;
+    row.dataset.active = String(current);
     const label = document.createElement('span');
     label.textContent = app.id;
     const meta = document.createElement('small');
-    meta.textContent = app.revision ? 'Rev ' + app.revision + (app.active ? ' · Active' : '') : 'Unreadable';
+    meta.textContent = app.revision ? 'Rev ' + app.revision + (current ? ' · Active' : '') : 'Unreadable';
     if (missing.length) meta.textContent += ' · Requires unavailable features: ' + missing.join(', ');
     label.append(meta);
     row.append(label);
-    for (const action of app.active || !app.revision ? ['remove'] : ['launch', 'remove']) {
+    for (const action of current || !app.revision ? ['remove'] : ['launch', 'remove']) {
       const button = document.createElement('button');
       button.dataset[action] = app.id;
       if (action === 'launch' && missing.length) button.dataset.incompatible = 'true';
@@ -251,8 +266,9 @@ function review(info: Inspection, bytes: ArrayBuffer) {
   document.querySelector('#package-info')!.textContent = 'Revision ' + revision + ' · ' + info.bytes + ' bytes';
   document.querySelector('#package-required')!.textContent = availability(info.requires);
   document.querySelector('#package-optional')!.textContent = availability(info.optional);
-  document.querySelector('#package-permission')!.textContent = info.requested.includes('write')
-    ? 'Requests read and write.' : 'Requests read only.';
+  document.querySelector('#package-permission')!.textContent =
+    (info.requested.includes('write') ? 'Requests read and write. ' : 'Requests read only. ') +
+    (info.events ? 'Private app state only.' : 'Shared note access.');
   document.querySelector('#digest')!.textContent = info.digest;
   apply.textContent = previous ? 'Update' : 'Install';
   preview.hidden = false;
@@ -281,6 +297,18 @@ document.querySelector('#close-manager')!.addEventListener('click', () => manage
 manager.addEventListener('cancel', event => { if (busy) event.preventDefault(); });
 manager.addEventListener('close', clearPreview);
 choose.addEventListener('click', () => file.click());
+for (const example of manager.querySelectorAll<HTMLButtonElement>('[data-example]')) {
+  example.onclick = async () => {
+    if (busy) return;
+    clearPreview();
+    try {
+      const response = await fetch('/' + example.dataset.example);
+      if (!response.ok) throw Error();
+      const bytes = await response.arrayBuffer();
+      if (manager.open) await send('inspect', bytes);
+    } catch { managerStatus.textContent = 'Could not load the local example.'; }
+  };
+}
 file.addEventListener('change', () => {
   const selected = file.files?.[0];
   clearPreview();
@@ -295,7 +323,8 @@ apply.addEventListener('click', () => {
   if (!candidate) return;
   const { action, info, bytes } = candidate;
   if (confirm(apply.textContent + ' ' + info.id + ' revision ' + info.revision +
-    '? Only continue if you trust this file. It will start now and can read your shared note.')) {
+    '? Only continue if you trust this file. ' + (info.events ? 'It can read its own saved state.' :
+      'It will start now and can read your shared note.'))) {
     send(action, bytes, info.digest);
   }
 });
@@ -304,13 +333,15 @@ async function send(key: string, payload?: string | File | ArrayBuffer, digest?:
   if (busy) return;
   const switching = key.startsWith('boot-');
   const managing = manager.open;
+  if (key === 'event-write' && !confirm('Allow this app to save its private progress on this device?')) return;
   if (key === 'access-write') {
     if (!active?.package?.requested.includes('write')) return;
     const { id } = active.package;
     const name = active.apps.some(app => app.active && app.bundled) ? 'Notes (' + shortcutNames.get(id) + ')' : id;
     if (!confirm('Allow ' + name + ' to edit and delete the shared note? This device will remember your choice.')) return;
   }
-  if (key === 'remove' && !confirm('Remove ' + payload + ' from this device? Your saved note will stay.')) return;
+  if (key === 'remove' && !confirm('Remove ' + payload + ' from this device? ' +
+      (active?.apps.some(app => app.id === payload && app.events) ? 'Its private progress will be deleted.' : 'Your saved note will stay.'))) return;
   if (key === 'save' && save.disabled) return;
   if (key === 'clear') {
     if (clear.disabled || !confirm('Delete the saved note and discard any edits?')) return;
@@ -355,7 +386,7 @@ async function send(key: string, payload?: string | File | ArrayBuffer, digest?:
     const { pixels, boot, output: lines, note: text } = frame;
     display = frame.display;
     draw(pixels);
-    active = { core: frame.core, device: frame.device, package: frame.package, apps: frame.apps, access: frame.access };
+    active = { core: frame.core, device: frame.device, package: frame.package, apps: frame.apps, access: frame.access, event: frame.event };
     revision = frame.revision;
     renderProfile(frame.device);
     renderApps(active);
@@ -382,12 +413,13 @@ async function send(key: string, payload?: string | File | ArrayBuffer, digest?:
     }
     state.textContent = 'QEMU connected · ' + (active.core === 'rust' ? 'Rust' : 'TinyGo') + ' Core'
       + (display.saved ? '' : ' · Display settings not saved');
+    if (!active.event && lines.includes('Timer')) state.textContent = 'Install Timer from App Manager to use it on this device.';
     if (managing) {
       clearPreview();
       if (key === 'launch') manager.close();
       else managerStatus.textContent = key === 'remove'
         ? 'Removed ' + payload + '. Your saved note is unchanged.'
-        : (key === 'install' ? 'Installed ' : 'Updated ') + active.package!.id + ' · Read only';
+        : (key === 'install' ? 'Installed ' : 'Updated ') + (active.event?.id ?? active.package!.id) + ' · Read only';
     }
   } catch {
     if (key === 'inspect') {
@@ -406,6 +438,10 @@ async function send(key: string, payload?: string | File | ArrayBuffer, digest?:
   }
 }
 
+timerAccess.onclick = () => send(active?.event?.access === 'write' ? 'event-read' : 'event-write');
+window.setInterval(() => {
+  if (active?.event?.running && !manager.open && !busy && !document.hidden) void send('frame');
+}, 1000);
 for (const button of buttons) button.addEventListener('click', () => send(button.dataset.key!));
 canvas.addEventListener('click', async event => {
   if (busy || manager.open || !active) return;
@@ -413,7 +449,7 @@ canvas.addEventListener('click', async event => {
   const x = Math.floor((event.clientX - bounds.left) * canvas.width / bounds.width);
   const y = Math.floor((event.clientY - bounds.top) * canvas.height / bounds.height);
   if (home) {
-    const { top, height, step } = homeRows(display.size);
+    const { top, height, step } = launcherRows(display.size);
     const row = Math.floor((y - top) / step);
     if (x < 12 || x >= 228 || row < 0 || row >= homeItems.length || (y - top) % step >= height) return;
     if (row === 2 && notes.disabled) return;
@@ -429,6 +465,10 @@ canvas.addEventListener('click', async event => {
   if (y < Math.max(44, layout.header)) {
     if (x < 48) send('back');
     else if (x >= 192) send('home');
+  } else if (active.event) {
+    if (y >= 160 && y < 208 && !active.event.running && (x < 72 || x >= 168)) send(x < 72 ? 'up' : 'down');
+    else if (y >= 211 && y < 256) timerAccess.click();
+    else if (y >= Math.min(266, layout.button) && y < 310) send(x < 146 ? 'open' : 'reset');
   } else if (settings) {
     const { top, height, step } = settingsRows(display.size);
     const row = Math.floor((y - top) / step);
@@ -450,8 +490,8 @@ document.addEventListener('keydown', event => {
   if (event.altKey && !event.ctrlKey && !event.metaKey) {
     const altKey = event.code || event.key;
     const action = altKey === 'Enter' ? 'home' : altKey === 'Backspace' ? 'back'
-      : (home || settings) && (altKey === 'KeyE' || altKey === 'Digit2') ? 'up'
-      : (home || settings) && (altKey === 'KeyX' || altKey === 'Digit8') ? 'down' : undefined;
+      : (home || settings || active?.event) && (altKey === 'KeyE' || altKey === 'Digit2') ? 'up'
+      : (home || settings || active?.event) && (altKey === 'KeyX' || altKey === 'Digit8') ? 'down' : undefined;
     if (action) {
       event.preventDefault();
       send(action);

@@ -8,11 +8,13 @@
 #include "driver/uart.h"
 #include "esp_app_desc.h"
 #include "esp_system.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "nvs.h"
 #include "nvs_flash.h"
 #include "psa/crypto.h"
 
+static uint32_t millis(void) { return (uint32_t)(esp_timer_get_time() / 1000); }
 static bool load_note(char *text);
 static bool save_note(const char *text);
 
@@ -139,6 +141,9 @@ void app_main(void)
     const uint32_t core = tasc_identity();
     ESP_ERROR_CHECK(core == TASC_EXPECTED_CORE ? ESP_OK : ESP_ERR_INVALID_STATE);
     printf("Core: %s\n", core == CORE_RUST ? "rust" : "tinygo");
+    const EventDriver events = {
+        event_selected, event_open, event_action, event_info, event_access, event_report, millis
+    };
     const Platform platform = {
         .target = CONFIG_IDF_TARGET,
         .version = app->version,
@@ -154,14 +159,17 @@ void app_main(void)
         .available = manager_available,
         .load_display = load_display,
         .save_display = save_display,
+        .events = &events,
     };
     ESP_ERROR_CHECK(uart_driver_install(UART_NUM_0, 2048, 0, 0, NULL, 0));
     static Shell shell;
     shell_boot(&shell, &platform);
     for (;;) {
         unsigned char byte;
-        if (uart_read_bytes(UART_NUM_0, &byte, 1, portMAX_DELAY) == 1 &&
-            shell_receive(&shell, byte)) {
+        TickType_t wait = shell.core.page == TIMER ? pdMS_TO_TICKS(200) : portMAX_DELAY;
+        if (uart_read_bytes(UART_NUM_0, &byte, 1, wait) != 1) {
+            shell_poll(&shell);
+        } else if (shell_receive(&shell, byte)) {
             esp_restart();
         }
     }

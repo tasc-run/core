@@ -67,7 +67,7 @@ static bool save_display(const DisplayPrefs *prefs)
 
 static const Platform platform = {
     "esp32s3", "0.1.0-dev", free_heap, init_storage, record, load_note, save_note,
-    NULL, NULL, NULL, NULL, NULL, load_display, save_display
+    NULL, NULL, NULL, NULL, NULL, load_display, save_display, NULL
 };
 
 static void reset_output(void)
@@ -184,8 +184,8 @@ static void previews(void)
 
 static void notes(void)
 {
-    send("home\nup\nup\nopen\n");
-    assert(shell.core.page == NOTES && strstr(output, "> Notes\n  Settings\nNotes\nNOTE \n"));
+    send("home\nup\nup\nup\nopen\n");
+    assert(shell.core.page == NOTES && strstr(output, "> Notes\n  Settings\n  Timer\nNotes\nNOTE \n"));
     frame();
     char empty[sizeof output];
     strcpy(empty, output);
@@ -298,8 +298,10 @@ static void settings(void)
     shell_boot(&shell, &device);
     send("prefs\n");
     assert(!strcmp(output, "DISPLAY 15 system OK\n") && display_writes == 0);
+    send("up\n");
+    assert(strstr(output, "> Timer\n"));
     send("up\nopen\n");
-    assert(!strcmp(output, "Home\n  Status\n  About\n  Notes\n> Settings\n"
+    assert(!strcmp(output, "Home\n  Status\n  About\n  Notes\n> Settings\n  Timer\n"
                            "Settings\n> Text size\n  Theme\n"));
     send("left\ndown\n");
     assert(strstr(output, "Settings\n  Text size\n> Theme\n"));
@@ -370,7 +372,7 @@ int main(void)
     shell_boot(&shell, &platform);
     assert(strcmp(output, "tasc.\nTasc firmware 0.1.0-dev\nTarget: esp32s3\n"
                           "Heap free: 98765 bytes\nStorage: ready\nHome\n"
-                          "> Status\n  About\n  Notes\n  Settings\nSystem ready.\n") == 0);
+                          "> Status\n  About\n  Notes\n  Settings\n  Timer\nSystem ready.\n") == 0);
 
     frame();
     char home[sizeof output];
@@ -392,7 +394,7 @@ int main(void)
     frame();
     assert(!strcmp(home, output));
     send("down\r\n");
-    assert(strcmp(output, "Home\n  Status\n> About\n  Notes\n  Settings\n") == 0);
+    assert(strcmp(output, "Home\n  Status\n> About\n  Notes\n  Settings\n  Timer\n") == 0);
     frame();
     assert(strcmp(home, output) != 0);
     send("open\r");

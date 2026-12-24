@@ -21,9 +21,10 @@ const (
 	about
 	notes
 	settings
+	timer
 )
 
-const menuSize = settings - status + 1
+const menuSize = timer - status + 1
 
 const (
 	boot uint32 = iota
@@ -159,13 +160,15 @@ func dispatch(state *coreState, line []byte, draft *byte) uint32 {
 		return reboot
 	case is(line, "notes"):
 		state.page = notes
+	case is(line, "timer"):
+		state.page = timer
 	case is(line, "settings"):
 		state.page, state.selection = settings, 0
 	case is(line, "status"):
 		state.page = status
 	case is(line, "back"), is(line, "home"):
-		if state.page == settings {
-			state.selection = settings - status
+		if state.page == settings || state.page == timer {
+			state.selection = state.page - status
 		}
 		state.page = home
 	case is(line, "splash"):

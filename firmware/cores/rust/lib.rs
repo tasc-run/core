@@ -21,7 +21,8 @@ const STATUS: u8 = 2;
 const ABOUT: u8 = 3;
 const NOTES: u8 = 4;
 const SETTINGS: u8 = 5;
-const MENU: [u8; 4] = [STATUS, ABOUT, NOTES, SETTINGS];
+const TIMER: u8 = 6;
+const MENU: [u8; 5] = [STATUS, ABOUT, NOTES, SETTINGS, TIMER];
 
 const BOOT: u32 = 0;
 const COMMAND: u32 = 1;
@@ -95,8 +96,8 @@ fn command(state: &mut CoreState, line: &[u8]) -> u32 {
         b"frame" => return FRAME,
         b"reboot" => return REBOOT,
         b"home" | b"back" => {
-            if state.page == SETTINGS {
-                state.selection = (MENU.len() - 1) as u8;
+            if state.page == SETTINGS || state.page == TIMER {
+                state.selection = state.page - STATUS;
             }
             HOME
         }
@@ -104,6 +105,7 @@ fn command(state: &mut CoreState, line: &[u8]) -> u32 {
         b"status" => STATUS,
         b"notes" => NOTES,
         b"settings" => SETTINGS,
+        b"timer" => TIMER,
         b"up" | b"down" if state.page == HOME => {
             let delta = if line == b"up" { MENU.len() - 1 } else { 1 };
             state.selection = ((state.selection as usize + delta) % MENU.len()) as u8;

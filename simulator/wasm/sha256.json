@@ -1,7 +1,7 @@
 {
-  "../../firmware/cores/rust/lib.rs": "69c1a9d9d29e0783855c6fa03c68f2c627d063214cabe940f99a4ca78fde03da",
-  "../../firmware/cores/tinygo/core.go": "51e810dcf6d09e76c23c6bda8b4a2ffe3df9d0aa0e2f7fff30a6d141476f2b9f",
+  "../../firmware/cores/rust/lib.rs": "4a81b091201e5a3f02e86cc67836a1c91b2194f7034ab3b82f4ab58389f11ef1",
+  "../../firmware/cores/tinygo/core.go": "46ab4a0bed2d29d06526be3c6ac09d86a13e05422fe07047c4ba6f0c0b745c88",
   "build.mjs": "1040d926e59f593d4def12c85be32fb25860f9c64c10f31dfdfdbfe724f80c28",
-  "rust.wasm": "066185c375904378f6f9f0282be3b3f7487e7b99a8f3acff70b79dfeaaeb01eb",
-  "tinygo.wasm": "708e8bf91f12c88a2c0e46bf6972d95a08b7fab5a532f83a1390da27d825a462"
+  "rust.wasm": "d2eb6a2d8827fe5109d87a742fa02175c92ae66783e031d47421529c11c2e551",
+  "tinygo.wasm": "0b825a9370295e693f01aa3aef68f96cdfae209a5ad6ee52113d1c0b9b57070e"
 }

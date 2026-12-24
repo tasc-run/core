@@ -11,8 +11,10 @@ typedef struct {
     char id[33];
     uint8_t pin[PACKAGE_DIGEST];
     uint32_t length;
+    // Only format 2 event records include this private, app-owned word.
+    uint32_t state;
 } AppRecord;
-_Static_assert(sizeof(AppRecord) == 72, "app record layout");
+_Static_assert(offsetof(AppRecord, state) == 72 && sizeof(AppRecord) == 76, "app record layout");
 
 typedef struct {
     bool (*read)(size_t offset, uint8_t *bytes, size_t size);
@@ -26,3 +28,11 @@ const AppStore *app_store_init(void);
 bool manager_start(const NotesStorage *storage, const AppStore *store, char *restored);
 bool manager_command(char *args, const char *current, char *restored);
 bool manager_available(void);
+
+// Event packages have their own VM, lifecycle and grant, independent of Notes.
+bool event_selected(void);
+bool event_open(void);
+bool event_action(unsigned event, unsigned value);
+bool event_info(uint32_t *remaining, uint32_t *duration, bool *running, bool *writable);
+bool event_access(bool write);
+void event_report(void);

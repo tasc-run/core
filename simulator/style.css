@@ -224,7 +224,7 @@ h1 { margin:7cqw 0 6cqw; font-size:12cqw; outline:0 }
 
 /* The ruler measures the active area. All face dimensions track it. */
 .display-scale { margin-top:20px; padding-block:10px; border-block:1px solid var(--line); font-size:14px }
-.display-scale summary { cursor:pointer; padding-block:4px; font-size:16px; font-weight:500 }
+.display-scale summary, .hardware-lab summary { cursor:pointer; padding-block:4px; font-size:16px; font-weight:500 }
 .display-scale p { margin:8px 0 }
 .scale-options [role=group]:has([data-scale]) { display:grid; grid-template-columns:1fr 1fr 1.4fr; gap:6px; margin:14px 0 8px }
 .scale-options [data-scale] { padding:0 6px }
@@ -233,5 +233,16 @@ h1 { margin:7cqw 0 6cqw; font-size:12cqw; outline:0 }
 .ruler-line { width:var(--panel-width); height:12px; margin:12px auto 4px; border-inline:1px solid; background:linear-gradient(currentColor,currentColor) center / 100% 1px no-repeat }
 #panel-width { display:block; width:100%; margin:0; height:36px; accent-color:var(--ink) }
 #scale-readout { display:block; text-align:center; font-variant-numeric:tabular-nums }
+
+/* Session-only virtual driver controls sit outside the device. */
+.hardware-lab { padding-block:10px; border-bottom:1px solid var(--line); font-size:14px }
+.hardware-lab p { margin:8px 0 }
+.hardware-lab .lab-readout { color:var(--ink); margin-block:14px; padding-left:12px; border-left:3px solid var(--accent) }
+.hardware-lab fieldset { border:0; margin:14px 0 0; padding:0; min-width:0 }
+.hardware-lab legend { font-weight:600; padding:0; margin-bottom:5px }
+.hardware-lab fieldset div { display:flex; gap:5px }
+.hardware-lab fieldset button { flex:1 1 auto; padding:4px 7px; border-color:var(--line) }
+.hardware-lab button[aria-pressed=true] { background:var(--ink); color:var(--paper) }
+.hardware-lab > button { margin:8px 0 }
 
 #running.raster a, aside a { color:inherit; text-underline-offset:3px }

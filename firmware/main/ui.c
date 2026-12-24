@@ -202,16 +202,18 @@ static void system_footer(const Layout *layout, const char *left, const char *ri
 
 static void launcher(const Layout *layout, unsigned selection)
 {
-    static const char *names[] = {"Status", "About", "Notes", "Settings"};
-    static const char *positions[] = {"1 / 4", "2 / 4", "3 / 4", "4 / 4"};
-    if (selection >= 4) selection = 0;
+    static const char *names[] = {"Status", "About", "Notes", "Settings", "Timer"};
+    static const char *positions[] = {"1 / 5", "2 / 5", "3 / 5", "4 / 5", "5 / 5"};
+    if (selection >= 5) selection = 0;
+    int height = (HEIGHT - 2 * layout->header) / 5;
+    if (height > layout->menu_height) height = layout->menu_height;
     toolbar(layout, "Home", false);
-    for (unsigned i = 0; i < 4; i++) {
-        int y = layout->menu_top + i * layout->menu_step;
-        int center = y + layout->menu_height / 2;
+    for (unsigned i = 0; i < 5; i++) {
+        int y = (HEIGHT - 5 * height) / 2 + i * height;
+        int center = y + height / 2;
         bool ink = i != selection;
-        if (!ink) rectangle(12, y, TEXT_WIDTH, layout->menu_height, true);
-        label(24, y + (layout->menu_height - cap_height(layout->body)) / 2, names[i], layout->body, ink);
+        if (!ink) rectangle(12, y, TEXT_WIDTH, height, true);
+        label(24, y + (height - cap_height(layout->body)) / 2, names[i], layout->body, ink);
         for (int j = 0; j < layout->radius - 1; j++) {
             rectangle(214 - j, center - 1 - j, 2, 2, ink);
             rectangle(214 - j, center - 1 + j, 2, 2, ink);
@@ -295,7 +297,52 @@ void ui_system(Page page, unsigned selection, unsigned size, unsigned identity,
     default:
         return;
     }
-    system_footer(layout, "Display", "240 x 320");
+    system_footer(layout, page == ABOUT ? BOARD_TECHNOLOGY : "Display", page == ABOUT ? "B/W touch" : "240 x 320");
+}
+
+// The guest owns the countdown. Only bounded view values cross into this renderer.
+void ui_timer(unsigned remaining, unsigned duration, unsigned flags, unsigned size)
+{
+    const Layout *layout = begin_frame(size);
+    toolbar(layout, "Timer", true);
+    if (!duration || duration > 3600 || remaining > duration) {
+        field(layout, 1, "Not installed", "Open App Manager");
+        system_footer(layout, "Timer", "Unavailable");
+        return;
+    }
+    bool running = flags & 1;
+    const char *status = !remaining ? "Complete" : running ? "Running" :
+                         remaining == duration ? "Ready" : "Paused";
+    Face face = layout->body;
+    label((WIDTH - measure(status, face)) / 2, 64, status, face, true);
+    const char digits[] = {'0' + remaining / 600, '0' + (remaining / 60) % 10, ':',
+                           '0' + (remaining % 60) / 10, '0' + remaining % 10, 0};
+    // Scale the device's own bitmap by a whole number of pixels.
+    int x = (WIDTH - 2 * measure(digits, layout->title)) / 2;
+    for (unsigned i = 0; digits[i]; ++i) {
+        const Glyph *g = font_glyph(digits[i], layout->title);
+        for (int j = 0; j < g->height * g->advance; ++j) {
+            if (bitmap[g->offset + j / 8] & (0x80u >> (j % 8)))
+                rectangle(x + 2 * (j % g->advance), 130 + 2 * (j / g->advance - g->top), 2, 2, true);
+        }
+        x += 2 * g->advance;
+    }
+    rectangle(12, 150, TEXT_WIDTH, 1, true);
+    rectangle(12, 148, TEXT_WIDTH * (duration - remaining) / duration, 5, true);
+    unsigned minutes = duration / 60;
+    char preset[] = {'0' + minutes / 10, '0' + minutes % 10, ' ', 'm', 'i', 'n', 0};
+    const char *value = preset + (minutes < 10);
+    label((WIDTH - measure(value, face)) / 2, 184 - cap_height(face) / 2, value, face, true);
+    if (!running) {
+        label(27, 184 - cap_height(face) / 2, "<", face, true);
+        label(201, 184 - cap_height(face) / 2, ">", face, true);
+    }
+    const char *access = flags & 4 ? "Not saved" : flags & 2 ? "Auto-save on" : "Auto-save off";
+    rectangle(12, 211, TEXT_WIDTH, 1, true);
+    label((WIDTH - measure(access, layout->caption)) / 2, 235 - cap_height(layout->caption) / 2,
+          access, layout->caption, true);
+    button(layout, 12, 130, running ? "Pause" : !remaining ? "Again" : "Start", true, true);
+    button(layout, 150, 78, "Reset", false, true);
 }
 
 void ui_notes(const char *text, unsigned start, unsigned end, unsigned flags, unsigned size)

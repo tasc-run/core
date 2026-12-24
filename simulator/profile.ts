@@ -1,12 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
-import { adapters, board, featureMask, namesFor, type Feature } from '../firmware/drivers/device.ts';
+import { adapters, board, featureMask, namesFor, resolveDevice, type Feature, type Resolver } from '../firmware/drivers/device.ts';
 import type { App } from './model.ts';
+import type { LabState } from './lab.ts';
 
 type Needs = { requires: readonly Feature[]; optional: readonly Feature[] };
-type Resolver = {
-  enabled(supported: number, ready: number, allowed: number): number;
-  missing(enabled: number, required: number): number;
-};
 
 // Browsers can expose localStorage while blocking reads or writes. Test a
 // separate key so probing never changes a note or an existing preference.
@@ -31,6 +28,7 @@ const apps: Record<App, Needs> = {
   Cartridges: { requires: ['display'], optional: ['storage'] },
 };
 export const coreNotes: Needs = { requires: ['display', 'storage'], optional: ['keyboard', 'touch'] };
+export const coreTimer: Needs = { requires: ['display', 'storage', 'timer'], optional: ['keyboard', 'touch'] };
 
 // Only the HTML prototype runs without a compiled Core.
 const prototype: Resolver = {
@@ -38,11 +36,19 @@ const prototype: Resolver = {
   missing: (enabled, required) => (required & ~enabled) >>> 0,
 };
 
-export function capabilities(storage: boolean, core?: Resolver, allowed: readonly Feature[] = board.supported) {
+export function capabilities(storage: boolean, core?: Resolver, allowed: readonly Feature[] = board.supported, lab?: LabState) {
   const runtime = core ?? prototype;
   const adapter = core ? adapters.core : adapters.cartridges;
-  const ready = featureMask(adapter.filter(name => storage || name !== 'storage'));
-  const enabled = runtime.enabled(featureMask(board.supported), ready, featureMask(allowed));
+  const writable = storage && (!lab || lab.storage === 'ready');
+  const ready: Feature[] = adapter.filter(name => writable || name !== 'storage');
+  if (lab) {
+    if (lab.battery !== null) ready.push('battery');
+    if (lab.online) ready.push('wifi');
+    if (lab.gnss !== 'off') ready.push('gnss');
+    allowed = allowed.filter(name => (lab.timer || name !== 'timer') &&
+      (lab.sensors || (name !== 'gnss' && name !== 'imu')));
+  }
+  const { enabled, unavailable, notReady, denied } = resolveDevice(board, ready, allowed, runtime);
   function check(app: Needs) {
     const required = featureMask(app.requires);
     const missing = namesFor(runtime.missing(enabled, required));
@@ -55,19 +61,25 @@ export function capabilities(storage: boolean, core?: Resolver, allowed: readonl
   }
   return {
     enabled: namesFor(enabled),
-    unavailable: namesFor(runtime.missing(enabled, featureMask(board.supported))),
+    unavailable, notReady, denied,
     check,
-    app: (name: App) => check(core && name === 'Notes' ? coreNotes : apps[name]),
+    app: (name: App) => check(core && name === 'Notes' ? coreNotes :
+      core && name === 'Timer' ? coreTimer : apps[name]),
   };
 }
 
 export function showFeatures(profile: ReturnType<typeof capabilities>) {
   const labels: Partial<Record<Feature, string>> = {
-    wifi: 'Wi-Fi', bluetooth: 'Bluetooth', gnss: 'GNSS', lora: 'LoRa', imu: 'IMU', battery: 'battery gauge',
+    epaper: 'e-paper', 'partial-refresh': 'partial refresh', wifi: 'Wi-Fi', bluetooth: 'Bluetooth', gnss: 'GNSS', lora: 'LoRa', imu: 'IMU', battery: 'battery gauge',
   };
   for (const key of ['enabled', 'unavailable'] as const) {
     const target = document.getElementById(key + '-features')!;
-    const text = profile[key].map(name => labels[name] ?? name).join(', ') || 'None';
+    const text = profile[key].map(name => {
+      const label = labels[name] ?? name;
+      if (profile.denied.includes(name)) return label + ' (blocked)';
+      if (key === 'enabled' && ['gnss', 'wifi', 'battery'].includes(name)) return label + ' (simulated)';
+      return label;
+    }).join(', ') || 'None';
     if (target.textContent !== text) target.textContent = text;
   }
 }

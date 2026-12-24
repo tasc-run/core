@@ -21,6 +21,15 @@ void screen_draw(const Shell *shell)
 {
     const CoreState *state = &shell->core;
     dark = shell->theme == UI_DARK;
+    if (state->page == TIMER) {
+        uint32_t remaining, duration;
+        bool running, writable;
+        const EventDriver *events = shell->platform->events;
+        if (events && events->info(&remaining, &duration, &running, &writable))
+            ui_timer(remaining, duration, running | (writable << 1) | (shell->event_error << 2), shell->text_size);
+        else ui_timer(0, 0, 0, shell->text_size);
+        return;
+    }
     if (state->page == SETTINGS) {
         ui_settings(state->selection, shell->text_size, shell->theme, shell->display_error);
         return;

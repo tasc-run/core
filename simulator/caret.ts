@@ -15,6 +15,12 @@ export function homeRows(size: number) {
   return { top: Math.floor((320 - 3 * step - height) / 2), height, step };
 }
 
+export function launcherRows(size: number) {
+  const { header } = layoutFor(size);
+  const height = Math.min(homeRows(size).height, Math.floor((320 - 2 * header) / 5));
+  return { top: Math.floor((320 - 5 * height) / 2), height, step: height };
+}
+
 export function settingsRows(size: number) {
   const { height } = homeRows(size);
   const step = height + 32;
