@@ -1,10 +1,10 @@
 # Tasc Terminal
 
-Tasc Terminal is the monospace face for [Tasc UI](https://sim.tasc.run/core/). Home, Status, About and Notes share a single type scale. The firmware draws it directly into a 9,600-byte, one-bit framebuffer. The Core simulator runs the same drawing code compiled to WebAssembly. Both use the same [layout metrics](../../simulator/caret.ts). The [TrueType file](../../simulator/TascTerminal-Regular.ttf) exposes the master drawings for design work. Desktop rasterizers can produce different pixels.
+Tasc Terminal is the monospace face for [Tasc UI](https://sim.tasc.run/core/). Home, Status, About, Notes and Settings share a single type scale. The firmware draws it directly into a 9,600-byte, one-bit framebuffer. The Core simulator runs the same drawing code compiled to WebAssembly. Both use the same [layout metrics](../../simulator/caret.ts). The [TrueType file](../../simulator/TascTerminal-Regular.ttf) exposes the master drawings for design work. Desktop rasterizers can produce different pixels.
 
 ## Reading sizes
 
-Change **System text** from Home or any app. It affects the screen immediately and applies across Core switches. The browser remembers the setting locally, independently of note storage. The [cartridge prototype](https://sim.tasc.run/) uses the same setting, the TrueType face and HTML controls. Its Settings screen also has a Text selector.
+Open **Home → Settings → Text size**. The selected size takes effect immediately on every page. **Theme** changes the palette without changing the layout. Firmware saves both choices in NVS and the browser saves them locally. Each keeps the choices across Core switches. The [cartridge prototype](https://sim.tasc.run/) uses the same setting, the TrueType face and HTML controls. Its Settings screen also has a Text selector.
 
 On Home the selectable rows are 44, 46, 48 or 50 panel pixels tall. Menus and detail values use the body size, with a larger centered title, smaller field names and a status line. The foreground and background swap on the selected row. Back restores that selection.
 

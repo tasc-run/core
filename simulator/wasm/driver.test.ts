@@ -50,6 +50,16 @@ for (const kind of ['rust', 'tinygo'] as const) {
     assert.equal(core.command('open').page, 'About');
     core.command('home');
     assert.equal(core.command('up').selection, 0);
+    assert.equal(core.command('up').selection, 3);
+    assert.equal(core.command('open').page, 'Settings');
+    const actions: number[] = [];
+    for (const command of ['left', 'open', 'down', 'right', 'left', 'theme-next', 'text-prev'])
+      core.command(command, action => actions.push(action));
+    assert.deepEqual(actions, [9, 10, 12, 11, 12, 9]);
+    assert.equal(core.state.selection, 0);
+    assert.equal(core.command('back').selection, 3);
+    assert.equal(data.values.size, 0);
+    assert.throws(() => core.command('theme-next'));
     assert.equal(core.command('up').selection, 2);
     assert.equal(core.command('open').page, 'Notes');
     assert.equal(core.command('splash').page, 'Splash');

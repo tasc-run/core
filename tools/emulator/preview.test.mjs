@@ -1,7 +1,21 @@
 // SPDX-License-Identifier: MPL-2.0
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { previewCommand } from './console.mjs';
+import { displayReport, previewCommand } from './console.mjs';
+
+test('display preferences come from one confirmed firmware report', () => {
+  for (const size of [12, 14, 15, 17]) {
+    for (const theme of ['system', 'light', 'dark']) {
+      assert.deepEqual(displayReport(['Settings', '> Theme', 'DISPLAY ' + size + ' ' + theme + ' OK']),
+        { size, theme, saved: true });
+    }
+  }
+  assert.deepEqual(displayReport(['DISPLAY 14 dark ERROR']), { size: 14, theme: 'dark', saved: false });
+  for (const lines of [[], ['DISPLAY 15 dark OK', 'DISPLAY 15 light OK'], ['DISPLAY 16 system OK'],
+    ['DISPLAY 12 auto OK'], ['DISPLAY 15 light'], ['DISPLAY 17 dark OK extra']]) {
+    assert.throws(() => displayReport(lines), /Invalid display report/);
+  }
+});
 
 test('system previews send only a supported size, without accepting partial drafts', () => {
   for (const size of [12, 14, 15, 17]) assert.equal(previewCommand({ size }), 'ui ' + size);

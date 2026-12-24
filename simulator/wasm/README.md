@@ -2,7 +2,9 @@
 
 The [browser Core mode](https://sim.tasc.run/core/) runs the [Rust](../../firmware/cores/rust/lib.rs) and [TinyGo](../../firmware/cores/tinygo/core.go) implementations of the [firmware Core interface](../../firmware/main/core.h). Both export `tasc_identity` and `tasc_step`. The two modules are compiled directly from the same sources used by the ESP32-S3 builds.
 
-[The TypeScript driver](driver.ts) supplies one extra 64 KiB memory page for the state, input and draft buffers. The Core handles Home, Status, About, Notes, menu selection, input validation and write confirmation. Both builds start with one 64 KiB page. The Rust binary is 2,899 bytes and TinyGo is 4,745 bytes before transport compression. The Rust panic handler imports `env.abort`. TinyGo has no imports and needs initialization once per instance.
+[The TypeScript driver](driver.ts) supplies one extra 64 KiB memory page for the state, input and draft buffers. The Core handles Home, Status, About, Notes, Settings, menu selection, input validation and write confirmation. Both builds start with one 64 KiB page. The Rust binary is 3,742 bytes and TinyGo is 5,116 bytes before transport compression. The Rust panic handler imports `env.abort`. TinyGo has no imports and needs initialization once per instance.
+
+Open **Settings** from Home. Use Up or Down to select **Text size** or **Theme**, then Left or Right to cycle through values. Open also advances the selected value. Back or Home returns to the Settings entry in Home. Both Cores send the same change requests to the driver, which applies the display preferences separately from the note.
 
 The two engines share one note under `tasc.core.note.v1` in this origin's browser storage. The note can contain up to 512 UTF-8 bytes including line breaks. The driver writes only when asked by the active Core and returns the stored bytes for verification. An unsuccessful readback disables further writes until restart. A browser without storage access still supports navigation. Clearing a note is a logical edit. Use sample data on shared devices.
 

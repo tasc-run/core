@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
 // Browser implementation of the caller side of firmware/main/core.h.
 export type CoreKind = 'rust' | 'tinygo';
-const pages = ['Splash', 'Home', 'Status', 'About', 'Notes'] as const;
+const pages = ['Splash', 'Home', 'Status', 'About', 'Notes', 'Settings'] as const;
+export type DisplayAction = 9 | 10 | 11 | 12;
 export type CoreState = {
   identity: number;
   page: typeof pages[number];
-  selection: 0 | 1 | 2;
+  selection: 0 | 1 | 2 | 3;
   storage: boolean;
   note: string;
 };
@@ -65,7 +66,7 @@ export async function startCore(kind: CoreKind, storage?: DeviceStorage, binary?
   function snapshot(): CoreState {
     const page = pages[bytes[state]];
     const selection = bytes[state + 1] as CoreState['selection'];
-    if (!page || selection > 2) throw Error('Invalid Core state.');
+    if (!page || selection > (page === 'Settings' ? 1 : 3)) throw Error('Invalid Core state.');
     return { identity, page, selection, storage: bytes[state + 2] === 1, note: textAt(state + 3) };
   }
 
@@ -86,12 +87,13 @@ export async function startCore(kind: CoreKind, storage?: DeviceStorage, binary?
   reboot();
   return {
     get state() { return snapshot(); },
-    command(line: string) {
+    command(line: string, adjust?: (action: DisplayAction) => void) {
       // Only save() can begin a write transaction.
       if (line.startsWith('write ') || line.startsWith('note ')) throw Error('Use the note editor.');
       const action = step(command, encode(line));
       if (action === restart) return reboot();
-      if (action !== show) throw Error('Command unavailable on this page.');
+      if (adjust && action >= 9 && action <= 12) adjust(action as DisplayAction);
+      else if (action !== show) throw Error('Command unavailable on this page.');
       return snapshot();
     },
     save(text: string) {

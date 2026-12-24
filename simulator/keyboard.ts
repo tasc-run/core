@@ -44,7 +44,8 @@ export function attachKeyboard(editor: HTMLTextAreaElement, navigate: (action: M
   const panel = document.getElementById('keyboard')!;
   const native = document.getElementById('native') as HTMLInputElement;
   const menu = document.getElementById('menu')!;
-  const inMenu = () => menu.getClientRects().length > 0;
+  const settings = document.getElementById('display-settings');
+  const inMenu = () => menu.getClientRects().length > 0 || !!settings?.getClientRects().length;
   const keys: HTMLButtonElement[] = [];
   let layer: Layer = null;
 
@@ -85,7 +86,7 @@ export function attachKeyboard(editor: HTMLTextAreaElement, navigate: (action: M
     if (!editor.getClientRects().length) {
       if (key === 'Backspace') {
         document.getElementById('back')!.click();
-      } else if (inMenu()) {
+      } else if (menu.getClientRects().length) {
         const items = [...menu.querySelectorAll('button')];
         const match = items.find(item => item.lastChild?.textContent?.toLowerCase().startsWith(text.toLowerCase()));
         match?.click();

@@ -4,7 +4,7 @@ import { copyFileSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { stripTypeScriptTypes } from 'node:module';
 import { once } from 'node:events';
-import { commands, inspect, limit, maxPackageBytes, startDevice } from './console.mjs';
+import { commands, displayWrites, inspect, limit, maxPackageBytes, startDevice } from './console.mjs';
 import { buildImage, cores, selectCore } from './flash.mjs';
 
 const port = Number(process.env.PORT ?? 4178);
@@ -113,7 +113,7 @@ async function serve() {
     const manager = upload || command === 'remove' || command === 'launch';
     const write = (manager && command !== 'inspect') || command === 'save' || command === 'clear' || Boolean(target)
       || command === 'access-read' || command === 'access-write'
-      || command === 'app-rust' || command === 'app-go' || command === 'reboot';
+      || command === 'app-rust' || command === 'app-go' || command === 'reboot' || displayWrites.has(command);
     const preview = command === 'preview';
     if (!url.startsWith('/input/') || !(commands.has(command) || write || manager || preview)) return reply(400);
     let payload;

@@ -1,11 +1,16 @@
 // SPDX-License-Identifier: MPL-2.0
 // This module adapts text input and the display buffer. All rasterization is in main/ui.c.
-import type { CoreState } from './driver.ts';
+import type { CoreState, DisplayAction } from './driver.ts';
+
+export const themes = ['system', 'light', 'dark'] as const;
+export type Theme = typeof themes[number];
 
 type Ui = {
   memory: WebAssembly.Memory;
   ui_input(): number;
   ui_frame(): number;
+  ui_adjust(action: number, value: number): number;
+  ui_settings(selection: number, size: number, theme: number, error: number): void;
   ui_system(page: number, selection: number, size: number, identity: number,
     storage: number, detail: number, target: number): void;
   ui_notes(text: number, start: number, end: number, flags: number, size: number): void;
@@ -42,7 +47,12 @@ export async function createUI(binary: ArrayBuffer) {
     return pixels;
   };
   // The firmware adapter supplies real readings. The browser only reports its own runtime.
-  function system(state: CoreState, size = 15, firmware?: { detail: string; target: string }) {
+  function system(state: CoreState, size = 15, firmware?: { detail: string; target: string },
+                  display?: {theme: Theme; saved: boolean}) {
+    if (state.page === 'Settings') {
+      ui.ui_settings(state.selection, size, themes.indexOf(display?.theme ?? 'system'), +(display?.saved === false));
+      return pixels;
+    }
     const page = ['Splash', 'Home', 'Status', 'About'].indexOf(state.page);
     if (page < 0) throw Error('Expected a system page');
     let detail = 0, target = 0;
@@ -57,5 +67,9 @@ export async function createUI(binary: ArrayBuffer) {
     ui.ui_system(page, state.selection, size, state.identity, +state.storage, detail, target);
     return pixels;
   }
-  return Object.assign(notes, { system });
+  function adjust(action: DisplayAction, size: number, theme: Theme) {
+    return action <= 10 ? { size: ui.ui_adjust(action, size), theme }
+      : { size, theme: themes[ui.ui_adjust(action, themes.indexOf(theme))] };
+  }
+  return Object.assign(notes, { system, adjust });
 }

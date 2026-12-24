@@ -34,11 +34,16 @@ export async function parity(layout, path) {
   await runDevice(layout, path, async device => {
     // Both builds draw the same data. The live browser supplies its own
     // runtime details instead of displaying invented firmware measurements.
+    let display = { size: 15, theme: 'system', saved: true };
     async function system(key, size) {
-      const state = key === 'preview' ? simulator.state : simulator.command(key);
+      if (key === 'preview') display.size = size;
+      const state = key === 'preview' ? simulator.state : simulator.command(key, action => {
+        Object.assign(display, render.adjust(action, display.size, display.theme));
+      });
       const frame = await device.snapshot(key, key === 'preview' ? { size } : undefined);
+      assert.deepEqual(frame.display, display);
       if (state.page === 'Notes') {
-        compare(frame, 'open from Home', { size });
+        compare(frame, 'open from Home', { size: display.size });
         return;
       }
       let data;
@@ -52,17 +57,22 @@ export async function parity(layout, path) {
         assert.ok(index >= 0);
         data = { detail: frame.output[index + 1], target: 'esp32s3' };
       }
-      const reference = render.system(state, size, data);
-      assert.ok(Buffer.from(frame.pixels, 'hex').equals(reference),
-        core + ': ' + state.page + ' at ' + size + ' after ' + key);
+      const reference = render.system(state, display.size, data, display);
+      const actual = Buffer.from(frame.pixels, 'hex');
+      if (display.theme === 'dark') for (let i = 0; i < actual.length; i++) actual[i] ^= 255;
+      assert.ok(actual.equals(reference), core + ': ' + state.page + ' at ' + display.size + ' after ' + key);
       frames++;
     }
     await system('splash', 15);
     await system('home', 15);
     for (const size of [12, 14, 17, 15]) {
-      for (const key of ['preview', 'status', 'back', 'down', 'open', 'back', 'down', 'open', 'home', 'down'])
+      for (const key of ['preview', 'status', 'back', 'down', 'open', 'back', 'down', 'open', 'home',
+                         'down', 'open', 'down', 'back', 'down'])
         await system(key, size);
     }
+    for (const key of ['up', 'open', 'open', 'down', 'open', 'theme-next', 'home', 'reboot',
+                       'settings', 'theme-next', 'text-prev', 'back']) await system(key);
+    assert.deepEqual(display, { size: 15, theme: 'system', saved: true });
     const open = async () => {
       simulator.command('notes');
       return device.snapshot('notes');

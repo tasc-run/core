@@ -43,6 +43,7 @@ typedef struct {
 } Glyph;
 typedef struct {
     uint16_t size, pitch, rows, header, top, footer, button, radius, menu_top, menu_height, menu_step;
+    uint16_t settings_top, settings_step;
     Face body, title, caption;
 } Layout;
 #include "../fonts/glyphs.h"
@@ -201,11 +202,11 @@ static void system_footer(const Layout *layout, const char *left, const char *ri
 
 static void launcher(const Layout *layout, unsigned selection)
 {
-    static const char *names[] = {"Status", "About", "Notes"};
-    static const char *positions[] = {"1 / 3", "2 / 3", "3 / 3"};
-    if (selection >= 3) selection = 0;
+    static const char *names[] = {"Status", "About", "Notes", "Settings"};
+    static const char *positions[] = {"1 / 4", "2 / 4", "3 / 4", "4 / 4"};
+    if (selection >= 4) selection = 0;
     toolbar(layout, "Home", false);
-    for (unsigned i = 0; i < 3; i++) {
+    for (unsigned i = 0; i < 4; i++) {
         int y = layout->menu_top + i * layout->menu_step;
         int center = y + layout->menu_height / 2;
         bool ink = i != selection;
@@ -219,9 +220,49 @@ static void launcher(const Layout *layout, unsigned selection)
     system_footer(layout, "System", positions[selection]);
 }
 
+unsigned ui_adjust(unsigned action, unsigned value)
+{
+    const unsigned count = sizeof layouts / sizeof layouts[0];
+    if (action == THEME_PREV) return value == UI_SYSTEM ? UI_DARK : value - 1;
+    if (action == THEME_NEXT) return value == UI_DARK ? UI_SYSTEM : value + 1;
+    for (unsigned i = 0; i < count; i++) {
+        if (layouts[i].size != value) continue;
+        if (action == TEXT_PREV) return layouts[i ? i - 1 : count - 1].size;
+        if (action == TEXT_NEXT) return layouts[i + 1 == count ? 0 : i + 1].size;
+    }
+    return value;
+}
+
+void ui_settings(unsigned selection, unsigned size, unsigned theme, bool error)
+{
+    const Layout *layout = begin_frame(size);
+    const char *names[] = {"Text size", "Theme"};
+    const char *values[] = {layout->size == 12 ? "12 px" : layout->size == 14 ? "14 px" :
+                            layout->size == 17 ? "17 px" : "15 px",
+                            theme == UI_DARK ? "Dark" : theme == UI_LIGHT ? "Light" : "System"};
+    toolbar(layout, "Settings", true);
+    for (unsigned i = 0; i < 2; i++) {
+        int y = layout->settings_top + i * layout->settings_step;
+        int center = y + layout->menu_height / 2;
+        bool ink = i != selection;
+        label(12, y - cap_height(layout->caption) - 8, names[i], layout->caption, true);
+        rectangle(12, y, TEXT_WIDTH, layout->menu_height, true);
+        if (ink) rectangle(13, y + 1, TEXT_WIDTH - 2, layout->menu_height - 2, false);
+        label((WIDTH - measure(values[i], layout->body)) / 2, center - cap_height(layout->body) / 2,
+              values[i], layout->body, ink);
+        for (int j = 0; j < layout->radius - 1; j++) {
+            rectangle(32 + j, center - 1 - j, 2, 2, ink);
+            rectangle(32 + j, center - 1 + j, 2, 2, ink);
+            rectangle(206 - j, center - 1 - j, 2, 2, ink);
+            rectangle(206 - j, center - 1 + j, 2, 2, ink);
+        }
+    }
+    system_footer(layout, "Display", error ? "Not saved" : "Auto-save");
+}
+
 static void field(const Layout *layout, int row, const char *name, const char *value)
 {
-    int center = layout->menu_top + row * layout->menu_step + layout->menu_height / 2;
+    int center = HEIGHT / 2 + (row - 1) * (layout->menu_height + 8);
     int gap = (layout->pitch - cap_height(layout->body)) / 2;
     label(12, center - gap - cap_height(layout->caption), name, layout->caption, true);
     label(12, center + gap, value, layout->body, true);

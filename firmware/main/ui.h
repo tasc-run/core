@@ -8,6 +8,9 @@ enum { WIDTH = 240, HEIGHT = 320, STRIDE = WIDTH / 8 };
 extern uint8_t pixels[HEIGHT][STRIDE];
 
 typedef enum { BODY, COMPACT, SMALL, MINI, TITLE } Face;
+enum { UI_SYSTEM, UI_LIGHT, UI_DARK };
+unsigned ui_adjust(unsigned action, unsigned value);
+void ui_settings(unsigned selection, unsigned size, unsigned theme, bool error);
 // Pass a target and the current heap/version on firmware, NULL for browser data.
 void ui_system(Page page, unsigned selection, unsigned size, unsigned identity,
                bool storage, const char *detail, const char *target);

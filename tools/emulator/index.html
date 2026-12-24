@@ -21,14 +21,6 @@
         <button data-key="boot-rust" aria-pressed="false" disabled>Rust<span>Reference</span></button>
         <button data-key="boot-tinygo" aria-pressed="false" disabled>TinyGo<span>Experimental</span></button>
       </div>
-      <label class="text-size">System text
-        <select id="text-size" disabled>
-          <option value="12">12 px</option>
-          <option value="14">14 px</option>
-          <option value="15" selected>15 px</option>
-          <option value="17">17 px</option>
-        </select>
-      </label>
       <div class="manager-bar">
         <span id="current-app">Checking apps…</span>
         <button id="open-manager" aria-haspopup="dialog" disabled>App Manager</button>
@@ -46,12 +38,15 @@
       <p class="core-hint" id="app-hint">Each app has its own access to the shared note.</p>
       <div id="navigation">
         <h1>Device console</h1>
-        <p>Tap a menu item on the display or use the arrows and Enter. Press N for Notes and Escape to go back.</p>
+        <p>Tap a row or use Up, Down and Enter. In Settings, use Left and Right to change text size or theme. Press N on Home for Notes and Escape to go back.</p>
         <div class="keys">
           <button data-key="up">Up</button><button data-key="down">Down</button>
           <button data-key="open">Open</button><button data-key="home">Home</button>
         </div>
-        <button data-key="notes">Open Notes</button>
+        <div class="shortcuts">
+          <button data-key="notes">Open Notes</button>
+          <button data-key="settings">Settings</button>
+        </div>
       </div>
       <div id="editor" hidden>
         <h1><label for="note">Notes</label></h1>

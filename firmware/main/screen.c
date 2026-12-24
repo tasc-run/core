@@ -5,8 +5,11 @@
 #include <stdio.h>
 #include <string.h>
 
+static bool dark;
+
 void screen_edit(const Shell *shell, const char *text, unsigned start, unsigned end)
 {
+    dark = shell->theme == UI_DARK;
     unsigned flags = 0;
     if (!shell->core.storage) flags |= UI_UNAVAILABLE;
     else if (!shell->platform->can_write || shell->platform->can_write()) flags |= UI_WRITABLE;
@@ -17,6 +20,11 @@ void screen_edit(const Shell *shell, const char *text, unsigned start, unsigned 
 void screen_draw(const Shell *shell)
 {
     const CoreState *state = &shell->core;
+    dark = shell->theme == UI_DARK;
+    if (state->page == SETTINGS) {
+        ui_settings(state->selection, shell->text_size, shell->theme, shell->display_error);
+        return;
+    }
     if (state->page == NOTES) {
         unsigned end = (unsigned)strlen(state->note);
         screen_edit(shell, state->note, end, end);
@@ -38,8 +46,9 @@ void screen_dump(void (*line)(const char *text))
     line("FRAME 240 320");
     for (int y = 0; y < HEIGHT; ++y) {
         for (int i = 0; i < STRIDE; ++i) {
-            row[2 * i] = digits[pixels[y][i] >> 4];
-            row[2 * i + 1] = digits[pixels[y][i] & 15];
+            uint8_t byte = dark ? (uint8_t)~pixels[y][i] : pixels[y][i];
+            row[2 * i] = digits[byte >> 4];
+            row[2 * i + 1] = digits[byte & 15];
         }
         line(row);
     }

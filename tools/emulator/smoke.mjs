@@ -32,6 +32,7 @@ async function persistence(boot) {
   await boot(async device => {
     await navigation(device);
     await device.snapshot('up');
+    await device.snapshot('up');
     empty = await device.snapshot('open');
     assert.equal(empty.note, '');
     saved = await device.snapshot('save', sample);
@@ -205,6 +206,35 @@ async function switchTest(layouts, path) {
   console.log('PASS Rust → TinyGo → Rust → TinyGo, same UART, pixels, NVS and deletion');
 }
 
+async function displaySwitch(layouts, path) {
+  let expected = { size: 15, theme: 'system', saved: true };
+  let previous;
+  for (const core of ['rust', 'tinygo', 'rust']) {
+    await runDevice(layouts.get(core), path, async device => {
+      const note = await device.snapshot('notes');
+      assert.deepEqual(note.display, expected);
+      if (previous) {
+        assert.equal(note.note, 'Shared note');
+        assert.ok(note.pixels === previous.pixels, 'Display changed across Core switch');
+      } else await device.snapshot('save', 'Shared note');
+      if (expected.theme === 'light') return;
+      await device.snapshot('settings');
+      if (core === 'rust') {
+        await device.snapshot('text-prev');
+        await device.snapshot('text-prev');
+        expected = { size: 12, theme: 'dark', saved: true };
+      } else {
+        await device.snapshot('text-next');
+        expected = { size: 14, theme: 'light', saved: true };
+      }
+      assert.deepEqual((await device.snapshot('theme-prev')).display, expected);
+      previous = await device.snapshot('notes');
+      assert.equal(previous.note, 'Shared note');
+    });
+  }
+  console.log('PASS Settings and Notes on shared flash across Rust → TinyGo → Rust');
+}
+
 const requested = process.argv[2] ?? 'both';
 const uiOnly = process.argv[3] === 'ui';
 const appsOnly = process.argv[3] === 'apps';
@@ -225,6 +255,7 @@ try {
     await persistence(run => runDevice(layout, join(folder, core + '.bin'), run));
     console.log('PASS independent suite for', core);
   }
+  if (!managerOnly && !appsOnly && selected.length === 2) await displaySwitch(layouts, join(folder, 'display.bin'));
   if (!uiOnly && selected.length === 2) {
     if (!managerOnly) await switchTest(layouts, join(folder, 'switch.bin'));
     if (!appsOnly) await managerSwitch(layouts, join(folder, 'manager-switch.bin'));

@@ -5,6 +5,11 @@
 #include "core.h"
 
 typedef struct {
+    uint8_t version, text_size, theme;
+} DisplayPrefs;
+_Static_assert(sizeof(DisplayPrefs) == 3, "Display record format mismatch");
+
+typedef struct {
     const char *target;
     const char *version;
     uint32_t (*free_heap)(void);
@@ -17,12 +22,18 @@ typedef struct {
     bool (*set_access)(bool writable);
     bool (*manage)(char *args, const char *current, char *restored);
     bool (*available)(void);
+    // Missing record leaves the caller's defaults intact.
+    bool (*load_display)(DisplayPrefs *prefs);
+    bool (*save_display)(const DisplayPrefs *prefs);
 } Platform;
 
 typedef struct {
     const Platform *platform;
     CoreState core;
     uint8_t text_size;
+    uint8_t preferred_size;
+    uint8_t theme;
+    bool display_error;
     bool invalid;
     uint8_t draft[NOTE_BYTES + 1];
     char input[sizeof "ui 15 512 512 " + 2 * NOTE_BYTES];

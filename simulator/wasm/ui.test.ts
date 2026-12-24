@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
-import { caretAt, homeRows, layoutFor, layouts } from '../caret.ts';
+import { caretAt, homeRows, layoutFor, layouts, settingsRows } from '../caret.ts';
 import { optical } from '../../firmware/fonts/optical.ts';
 import { drawings } from '../../firmware/fonts/terminal.ts';
 import { trueType } from '../../firmware/fonts/truetype.ts';
@@ -63,7 +63,7 @@ test('Home focus, hit regions and system bars follow the same scale on every pag
   const state = { identity: 1, selection: 0, storage: true, note: '' } as const;
   for (const { size, header } of layouts) {
     const { top, height, step } = homeRows(size);
-    for (const selection of [0, 1, 2] as const) {
+    for (const selection of [0, 1, 2, 3] as const) {
       const home = render.system({ ...state, page: 'Home', selection }, size);
       for (let y = 0; y < 320; y++) {
         const start = top + selection * step;
@@ -74,8 +74,17 @@ test('Home focus, hit regions and system bars follow the same scale on every pag
     const about = render.system({ ...state, page: 'About' }, size).slice();
     const status = render.system({ ...state, page: 'Status' }, size).slice();
     assert.ok(!Buffer.from(about).equals(status));
+    const settings = render.system({ ...state, page: 'Settings' }, size).slice();
+    const rows = settingsRows(size);
+    for (const selection of [0, 1] as const) {
+      const screen = render.system({ ...state, page: 'Settings', selection }, size);
+      for (const row of [0, 1]) for (let y = 0; y < rows.height; y++) {
+        assert.equal(ink(screen, 17, rows.top + row * rows.step + y),
+          row === selection || y === 0 || y === rows.height - 1);
+      }
+    }
     const notes = render({ saved: '', text: '', size })!;
-    for (const page of [about, status]) {
+    for (const page of [about, status, settings]) {
       // The toolbar icons must match Notes, independently of the title.
       for (let y = 0; y < header; y++) for (const x of [0, 192]) {
         const offset = y * 30 + x / 8;
@@ -88,6 +97,20 @@ test('Home focus, hit regions and system bars follow the same scale on every pag
       assert.ok(!Buffer.from(status).equals(render.system({ ...browser, ...change }, size)));
     assert.ok(!Buffer.from(status).equals(render.system(browser, size, { detail: '98765 B', target: 'esp32s3' })));
   }
+});
+
+test('Settings cycles both ways and reports unconfirmed storage on screen', () => {
+  const state = { identity: 1, page: 'Settings', selection: 0, storage: false, note: '' } as const;
+  for (const [i, { size }] of layouts.entries()) {
+    assert.equal(render.adjust(9, size, 'system').size, layouts.at(i - 1)!.size);
+    assert.equal(render.adjust(10, size, 'dark').size, layouts[(i + 1) % layouts.length].size);
+  }
+  assert.deepEqual(render.adjust(11, 15, 'system'), { size: 15, theme: 'dark' });
+  assert.deepEqual(render.adjust(12, 12, 'dark'), { size: 12, theme: 'system' });
+  const frames = new Set<string>();
+  for (const theme of ['system', 'light', 'dark'] as const) for (const saved of [true, false])
+    frames.add(Buffer.from(render.system(state, 15, undefined, { theme, saved })).toString('hex'));
+  assert.equal(frames.size, 6);
 });
 
 test('native edits, selections, access state and Italian glyphs change the bitmap', () => {

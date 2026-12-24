@@ -20,7 +20,8 @@ const HOME: u8 = 1;
 const STATUS: u8 = 2;
 const ABOUT: u8 = 3;
 const NOTES: u8 = 4;
-const MENU: [u8; 3] = [STATUS, ABOUT, NOTES];
+const SETTINGS: u8 = 5;
+const MENU: [u8; 4] = [STATUS, ABOUT, NOTES, SETTINGS];
 
 const BOOT: u32 = 0;
 const COMMAND: u32 = 1;
@@ -34,6 +35,10 @@ const UNKNOWN: u32 = 5;
 const WRITE: u32 = 6;
 const SAVED: u32 = 7;
 const ERROR: u32 = 8;
+const TEXT_PREV: u32 = 9;
+const TEXT_NEXT: u32 = 10;
+const THEME_PREV: u32 = 11;
+const THEME_NEXT: u32 = 12;
 
 #[cfg(not(test))]
 #[panic_handler]
@@ -89,10 +94,16 @@ fn command(state: &mut CoreState, line: &[u8]) -> u32 {
         b"help" => return HELP,
         b"frame" => return FRAME,
         b"reboot" => return REBOOT,
-        b"home" | b"back" => HOME,
+        b"home" | b"back" => {
+            if state.page == SETTINGS {
+                state.selection = (MENU.len() - 1) as u8;
+            }
+            HOME
+        }
         b"splash" => SPLASH,
         b"status" => STATUS,
         b"notes" => NOTES,
+        b"settings" => SETTINGS,
         b"up" | b"down" if state.page == HOME => {
             let delta = if line == b"up" { MENU.len() - 1 } else { 1 };
             state.selection = ((state.selection as usize + delta) % MENU.len()) as u8;
@@ -104,9 +115,30 @@ fn command(state: &mut CoreState, line: &[u8]) -> u32 {
             };
             page
         }
+        _ if state.page == SETTINGS => return settings_command(state, line),
         _ => return UNKNOWN,
     };
+    if state.page == SETTINGS {
+        state.selection = 0;
+    }
     SHOW
+}
+
+fn settings_command(state: &mut CoreState, line: &[u8]) -> u32 {
+    let (row, action) = match line {
+        b"up" | b"down" => (state.selection ^ 1, SHOW),
+        b"text-prev" => (0, TEXT_PREV),
+        b"text-next" => (0, TEXT_NEXT),
+        b"theme-prev" => (1, THEME_PREV),
+        b"theme-next" => (1, THEME_NEXT),
+        b"left" if state.selection == 0 => (0, TEXT_PREV),
+        b"left" => (1, THEME_PREV),
+        b"open" | b"right" if state.selection == 0 => (0, TEXT_NEXT),
+        b"open" | b"right" => (1, THEME_NEXT),
+        _ => return UNKNOWN,
+    };
+    state.selection = row;
+    action
 }
 
 #[no_mangle]

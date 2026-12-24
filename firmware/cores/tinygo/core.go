@@ -20,7 +20,10 @@ const (
 	status
 	about
 	notes
+	settings
 )
+
+const menuSize = settings - status + 1
 
 const (
 	boot uint32 = iota
@@ -37,6 +40,10 @@ const (
 	write
 	saved
 	failure
+	textPrev
+	textNext
+	themePrev
+	themeNext
 )
 
 //export tasc_identity
@@ -142,9 +149,14 @@ func dispatch(state *coreState, line []byte, draft *byte) uint32 {
 		return reboot
 	case is(line, "notes"):
 		state.page = notes
+	case is(line, "settings"):
+		state.page, state.selection = settings, 0
 	case is(line, "status"):
 		state.page = status
 	case is(line, "back"), is(line, "home"):
+		if state.page == settings {
+			state.selection = settings - status
+		}
 		state.page = home
 	case is(line, "splash"):
 		state.page = splash
@@ -154,18 +166,55 @@ func dispatch(state *coreState, line []byte, draft *byte) uint32 {
 		}
 		return edit(state, line, unsafe.Slice(draft, limit+1))
 	case state.page == home && is(line, "up"):
-		state.selection = byte((uint32(state.selection) + 2) % 3)
+		state.selection = (state.selection + menuSize - 1) % menuSize
 	case state.page == home && is(line, "down"):
-		state.selection = byte((uint32(state.selection) + 1) % 3)
+		state.selection = (state.selection + 1) % menuSize
 	case state.page == home && is(line, "open"):
-		if state.selection >= 3 {
+		if state.selection >= menuSize {
 			return failure
 		}
 		state.page = status + state.selection
+		if state.page == settings {
+			state.selection = 0
+		}
+	case state.page == settings:
+		return settingsCommand(state, line)
 	default:
 		return unknown
 	}
 	return show
+}
+
+func settingsCommand(state *coreState, line []byte) uint32 {
+	switch {
+	case is(line, "up"), is(line, "down"):
+		state.selection ^= 1
+		return show
+	case is(line, "text-prev"):
+		state.selection = 0
+		return textPrev
+	case is(line, "text-next"):
+		state.selection = 0
+		return textNext
+	case is(line, "theme-prev"):
+		state.selection = 1
+		return themePrev
+	case is(line, "theme-next"):
+		state.selection = 1
+		return themeNext
+	case is(line, "left"):
+		if state.selection == 0 {
+			return textPrev
+		}
+		return themePrev
+	case is(line, "open"), is(line, "right"):
+		if state.selection == 0 {
+			return textNext
+		}
+		return themeNext
+	default:
+		return unknown
+	}
 }
 
 func edit(state *coreState, line, draft []byte) uint32 {

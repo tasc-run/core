@@ -58,9 +58,9 @@ These standalone SVGs can be copied into a static site. They illustrate states w
 
 ## Browser and device
 
-Home, Status, About and Notes use native Tasc UI. The menu, field values, actions, headers and status lines share one system text setting. [The renderer](../firmware/main/ui.c) draws a 240 × 320 one-bit frame on both firmware targets and as a separate freestanding WebAssembly module in the browser. TypeScript maps pointer coordinates and UTF-16 selections to the same [layout](../simulator/caret.ts) and UTF-8 boundaries. See [Tasc Terminal](../firmware/fonts/) for type sizes and calibration.
+Home, Status, About, Notes and Settings use native Tasc UI. The menu, field values, actions, headers and status lines share one system text setting. [The renderer](../firmware/main/ui.c) draws a 240 × 320 one-bit frame on both firmware targets and as a separate freestanding WebAssembly module in the browser. TypeScript maps pointer coordinates and UTF-16 selections to the same [layout](../simulator/caret.ts) and UTF-8 boundaries. See [Tasc Terminal](../firmware/fonts/) for type sizes and calibration.
 
-The [Core simulator](https://sim.tasc.run/core/) runs the [Rust and TinyGo sources compiled to WebAssembly](../simulator/wasm/). On either engine, open Status to check its identity. Save a note, switch engines, then reopen Notes. Browser storage and the QEMU flash are separate.
+The [Core simulator](https://sim.tasc.run/core/) runs the [Rust and TinyGo sources compiled to WebAssembly](../simulator/wasm/). On either engine, open **Home → Settings** to change text size and theme. Open Status to check the Core identity. Save a note, switch engines, then reopen Notes. Browser storage and the QEMU flash are separate.
 
 The TypeScript [browser simulator](../simulator/) runs independent host-side app prototypes. The [ESP32-S3 firmware](../firmware/) boots a Rust or TinyGo Core with common C drivers. The [QEMU monitor](../tools/emulator/) reads the one-bit framebuffer and can restart the virtual device with the other Core. Switch between the two [bundled WebAssembly implementations of Notes](../firmware/#webassembly-apps) without rebooting. See [the shared interface](../firmware/main/core.h) and [compatibility checks](../experiments/).
 

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "shell.h"
+#include "ui.h"
 
 #include <assert.h>
 #include <stdio.h>
@@ -43,9 +44,29 @@ static bool save_note(const char *text)
     return true;
 }
 
+static DisplayPrefs display;
+static unsigned display_writes;
+static bool display_read_failed, display_write_failed, display_mismatch;
+
+static bool load_display(DisplayPrefs *prefs)
+{
+    if (display_read_failed) return false;
+    if (display.version) *prefs = display;
+    if (display_mismatch) prefs->text_size = 12;
+    return true;
+}
+
+static bool save_display(const DisplayPrefs *prefs)
+{
+    ++display_writes;
+    if (display_write_failed) return false;
+    display = *prefs;
+    return true;
+}
+
 static const Platform platform = {
     "esp32s3", "0.1.0-dev", free_heap, init_storage, record, load_note, save_note,
-    NULL, NULL, NULL, NULL, NULL
+    NULL, NULL, NULL, NULL, NULL, load_display, save_display
 };
 
 static void reset_output(void)
@@ -162,8 +183,8 @@ static void previews(void)
 
 static void notes(void)
 {
-    send("home\nup\nopen\n");
-    assert(shell.core.page == NOTES && strstr(output, "> Notes\nNotes\nNOTE \n"));
+    send("home\nup\nup\nopen\n");
+    assert(shell.core.page == NOTES && strstr(output, "> Notes\n  Settings\nNotes\nNOTE \n"));
     frame();
     char empty[sizeof output];
     strcpy(empty, output);
@@ -252,6 +273,87 @@ static void notes(void)
     strcpy(stored, "Verify");
 }
 
+static bool no_app(void) { return false; }
+
+static bool remove_app(char *args, const char *current, char *restored)
+{
+    assert(!strcmp(args, "remove app") && !strcmp(current, "Verify"));
+    restored[0] = 0;
+    return true;
+}
+
+static void settings(void)
+{
+    unsigned before = writes;
+    Platform device = platform;
+    device.available = no_app;
+    device.manage = remove_app;
+    reset_output();
+    shell_boot(&shell, &device);
+    send("prefs\n");
+    assert(!strcmp(output, "DISPLAY 15 system OK\n") && display_writes == 0);
+    send("up\nopen\n");
+    assert(!strcmp(output, "Home\n  Status\n  About\n  Notes\n> Settings\n"
+                           "Settings\n> Text size\n  Theme\n"));
+    send("left\ndown\n");
+    assert(strstr(output, "Settings\n  Text size\n> Theme\n"));
+    send("left\n");
+    assert(display_writes == 2 && display.text_size == 14 && display.theme == UI_DARK);
+    send("back\n");
+    assert(shell.core.page == HOME && shell.core.selection == 3);
+    send("pm remove app\n");
+    assert(shell.core.page == HOME && !shell.core.note[0]);
+    send("prefs\n");
+    assert(!strcmp(output, "DISPLAY 14 dark OK\n"));
+    shell_boot(&shell, &device);
+    assert(shell.text_size == 14 && shell.theme == UI_DARK && !shell.display_error);
+
+    send("ui 12\nsettings\ntheme-next\nhome\n");
+    assert(shell.core.selection == 3 && shell.text_size == 12 && shell.theme == UI_SYSTEM);
+    assert(display_writes == 3 && display.text_size == 14);
+    shell_boot(&shell, &device);
+    assert(shell.text_size == 14 && shell.theme == UI_SYSTEM);
+    send("settings\nopen\nright\ntext-next\n");
+    assert(shell.text_size == 12);
+    send("text-prev\ntheme-next\n");
+    assert(shell.text_size == 17 && shell.theme == UI_LIGHT);
+
+    display_write_failed = true;
+    send("theme-next\n");
+    send("prefs\n");
+    assert(!strcmp(output, "DISPLAY 17 dark ERROR\n") && shell.core.storage);
+    display_write_failed = false;
+    shell_boot(&shell, &device);
+    assert(shell.theme == UI_LIGHT && !shell.display_error);
+    display_mismatch = true;
+    send("settings\ntheme-prev\n");
+    assert(shell.display_error && shell.core.storage);
+    display_mismatch = false;
+    send("theme-prev\n");
+    assert(!shell.display_error && shell.theme == UI_DARK);
+    assert(writes == before && !strcmp(stored, "Verify"));
+
+    unsigned saved = display_writes;
+    const DisplayPrefs invalid[] = {{2, 14, UI_LIGHT}, {1, 13, UI_LIGHT}, {1, 14, 3}};
+    for (size_t i = 0; i < sizeof invalid / sizeof *invalid; ++i) {
+        display = invalid[i];
+        shell_boot(&shell, &device);
+        send("prefs\n");
+        assert(!strcmp(output, "DISPLAY 15 system ERROR\n") && shell.core.storage);
+    }
+    display = (DisplayPrefs){1, 17, UI_DARK};
+    display_read_failed = true;
+    shell_boot(&shell, &device);
+    assert(shell.display_error && shell.text_size == 15 && shell.theme == UI_SYSTEM);
+    assert(display_writes == saved);
+    display_read_failed = false;
+    storage_ready = false;
+    shell_boot(&shell, &device);
+    assert(!shell.core.storage && shell.theme == UI_DARK && shell.text_size == 17);
+    send("settings\ntext-prev\n");
+    assert(!shell.display_error && display.text_size == 15 && writes == before);
+}
+
 int main(void)
 {
     assert(tasc_identity() == EXPECTED_ID);
@@ -260,7 +362,7 @@ int main(void)
     shell_boot(&shell, &platform);
     assert(strcmp(output, "tasc.\nTasc firmware 0.1.0-dev\nTarget: esp32s3\n"
                           "Heap free: 98765 bytes\nStorage: ready\nHome\n"
-                          "> Status\n  About\n  Notes\nSystem ready.\n") == 0);
+                          "> Status\n  About\n  Notes\n  Settings\nSystem ready.\n") == 0);
 
     frame();
     char home[sizeof output];
@@ -282,7 +384,7 @@ int main(void)
     frame();
     assert(!strcmp(home, output));
     send("down\r\n");
-    assert(strcmp(output, "Home\n  Status\n> About\n  Notes\n") == 0);
+    assert(strcmp(output, "Home\n  Status\n> About\n  Notes\n  Settings\n") == 0);
     frame();
     assert(strcmp(home, output) != 0);
     send("open\r");
@@ -314,6 +416,7 @@ int main(void)
     assert(strcmp(output, "Rebooting.\n") == 0);
 
     notes();
+    settings();
     reset_output();
     storage_ready = false;
     shell_boot(&shell, &platform);
@@ -330,5 +433,5 @@ int main(void)
     assert(!strcmp(output, "UI ERROR\n"));
     send("write blocked\n");
     assert(!strcmp(output, "NOTE ERROR\n") && !strcmp(stored, "Verify"));
-    puts("PASS firmware shell: navigation, frames, reboot, Notes UTF-8, size limit, NVS failures");
+    puts("PASS firmware shell: navigation, frames, reboot, display settings, Notes UTF-8, size limit, NVS failures");
 }

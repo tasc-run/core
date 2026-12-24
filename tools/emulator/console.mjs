@@ -24,10 +24,19 @@ export function inspect(bytes) {
   }
 }
 
+// Open also advances the selected preference when Settings is on screen.
+export const displayWrites = new Set(['open', 'text-prev', 'text-next', 'theme-prev', 'theme-next']);
 export const commands = new Set([
-  'home', 'up', 'down', 'open', 'back', 'splash', 'status', 'reboot', 'frame', 'notes',
+  'home', 'up', 'down', 'back', 'splash', 'status', 'reboot', 'frame', 'notes', 'settings', ...displayWrites,
 ]);
 export const limit = 512;
+
+export function displayReport(lines) {
+  const reports = lines.filter(line => line.startsWith('DISPLAY '));
+  const fields = /^DISPLAY (12|14|15|17) (system|light|dark) (OK|ERROR)$/.exec(reports[0]);
+  if (reports.length !== 1 || !fields) throw new Error('Invalid display report');
+  return { size: Number(fields[1]), theme: fields[2], saved: fields[3] === 'OK' };
+}
 
 export function previewCommand(value) {
   const { text, start, end, size = 15 } = value ?? {};
@@ -198,6 +207,7 @@ class Console {
       if (command === 'reboot') await this.boot();
     }
     if (!select && command !== 'status') this.send('app');
+    this.send('prefs');
     this.send('frame');
     const log = await this.until('FRAME 240 320');
     const rows = await this.until('END FRAME');
@@ -220,9 +230,10 @@ class Console {
     }
     if (select && pkg?.id !== 'notes-' + command.slice(4)) throw new Error('Unconfirmed app selection');
     const state = { core: this.core, app: wasm?.app ?? 'none', wasm, package: pkg,
-      apps: inventory(log, pkg), access: pkg?.access ?? 'read',
+      apps: inventory(log, pkg), access: pkg?.access ?? 'read', display: displayReport(log),
       boot: this.banner, pixels: rows.join(''), output: [] };
     for (const line of log) {
+      if (line.startsWith('DISPLAY ')) continue;
       if (line.startsWith('NOTE ')) {
         if (!/^NOTE (?:[0-9a-f]{2}){0,512}$/.test(line)) throw new Error('Notes unavailable');
         state.note = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(Buffer.from(line.slice(5), 'hex'));

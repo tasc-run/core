@@ -66,6 +66,28 @@ static bool init_storage(char *restored)
     return store && manager_start(&drivers, store, restored);
 }
 
+static bool load_display(DisplayPrefs *prefs)
+{
+    nvs_handle_t handle;
+    esp_err_t result = nvs_open("display", NVS_READONLY, &handle);
+    if (result == ESP_ERR_NVS_NOT_FOUND) return true;
+    if (result != ESP_OK) return false;
+    size_t size = sizeof *prefs;
+    result = nvs_get_blob(handle, "prefs", prefs, &size);
+    nvs_close(handle);
+    return result == ESP_ERR_NVS_NOT_FOUND || (result == ESP_OK && size == sizeof *prefs);
+}
+
+static bool save_display(const DisplayPrefs *prefs)
+{
+    nvs_handle_t handle;
+    if (nvs_open("display", NVS_READWRITE, &handle) != ESP_OK) return false;
+    bool ok = nvs_set_blob(handle, "prefs", prefs, sizeof *prefs) == ESP_OK &&
+              nvs_commit(handle) == ESP_OK;
+    nvs_close(handle);
+    return ok;
+}
+
 static bool load_note(char *text)
 {
     nvs_handle_t handle;
@@ -126,6 +148,8 @@ void app_main(void)
         .set_access = notes_set_access,
         .manage = manager_command,
         .available = manager_available,
+        .load_display = load_display,
+        .save_display = save_display,
     };
     ESP_ERROR_CHECK(uart_driver_install(UART_NUM_0, 2048, 0, 0, NULL, 0));
     static Shell shell;

@@ -1,9 +1,17 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "shell.h"
 #include "screen.h"
+#include "ui.h"
 
 #include <stdio.h>
 #include <string.h>
+
+enum { DISPLAY_VERSION = 1 };
+
+static bool valid_size(unsigned size)
+{
+    return size == 12 || size == 14 || size == 15 || size == 17;
+}
 
 static void emit_note(Shell *shell)
 {
@@ -52,6 +60,12 @@ static void show(Shell *shell)
         p->line(shell->core.selection == 0 ? "> Status" : "  Status");
         p->line(shell->core.selection == 1 ? "> About" : "  About");
         p->line(shell->core.selection == 2 ? "> Notes" : "  Notes");
+        p->line(shell->core.selection == 3 ? "> Settings" : "  Settings");
+        break;
+    case SETTINGS:
+        p->line("Settings");
+        p->line(shell->core.selection == 0 ? "> Text size" : "  Text size");
+        p->line(shell->core.selection == 1 ? "> Theme" : "  Theme");
         break;
     case STATUS:
         p->line("Status");
@@ -72,12 +86,20 @@ void shell_boot(Shell *shell, const Platform *platform)
 {
     memset(shell, 0, sizeof *shell);
     shell->platform = platform;
-    shell->text_size = 15;
+    bool ready = platform->init_storage(shell->input);
+    const DisplayPrefs defaults = {DISPLAY_VERSION, 15, UI_SYSTEM};
+    DisplayPrefs prefs = defaults;
+    if (!platform->load_display(&prefs) || prefs.version != DISPLAY_VERSION ||
+        !valid_size(prefs.text_size) || prefs.theme > UI_DARK) {
+        prefs = defaults;
+        shell->display_error = true;
+    }
+    shell->preferred_size = shell->text_size = prefs.text_size;
+    shell->theme = prefs.theme;
     show(shell);
     char banner[64];
     snprintf(banner, sizeof banner, "Tasc firmware %s", platform->version);
     platform->line(banner);
-    bool ready = platform->init_storage(shell->input);
     tasc_step(BOOT, &shell->core, (const uint8_t *)shell->input,
               ready ? (uint32_t)strlen(shell->input) : UINT32_MAX, shell->draft);
     report(shell);
@@ -102,9 +124,9 @@ static bool offset(char **cursor, unsigned *value)
 static bool preview(Shell *shell)
 {
     const char *digits = shell->input + 3;
-    if (digits[0] != '1' || (digits[1] != '2' && digits[1] != '4' &&
-                            digits[1] != '5' && digits[1] != '7')) return false;
+    if (digits[0] != '1' || digits[1] < '0' || digits[1] > '9') return false;
     unsigned size = 10 + (unsigned)(digits[1] - '0');
+    if (!valid_size(size)) return false;
     if (!digits[2]) {
         shell->text_size = (uint8_t)size;
         screen_draw(shell);
@@ -139,9 +161,34 @@ static bool preview(Shell *shell)
     return true;
 }
 
+static void adjust_display(Shell *shell, unsigned action)
+{
+    const Platform *p = shell->platform;
+    if (action == TEXT_PREV || action == TEXT_NEXT) {
+        shell->text_size = ui_adjust(action, shell->text_size);
+        shell->preferred_size = shell->text_size;
+    } else {
+        shell->theme = ui_adjust(action, shell->theme);
+    }
+    // A monitor preview changes text_size but must not be saved with a theme.
+    const DisplayPrefs prefs = {DISPLAY_VERSION, shell->preferred_size, shell->theme};
+    DisplayPrefs stored = {0};
+    shell->display_error = !p->save_display(&prefs) || !p->load_display(&stored) ||
+                           memcmp(&stored, &prefs, sizeof prefs) != 0;
+    show(shell);
+}
+
 static bool execute(Shell *shell)
 {
     const Platform *p = shell->platform;
+    if (!strcmp(shell->input, "prefs")) {
+        static const char *const themes[] = {"system", "light", "dark"};
+        char line[32];
+        snprintf(line, sizeof line, "DISPLAY %u %s %s", (unsigned)shell->text_size,
+                 themes[shell->theme], shell->display_error ? "ERROR" : "OK");
+        p->line(line);
+        return false;
+    }
     if (p->manage && !strncmp(shell->input, "pm ", 3)) {
         char restored[NOTE_BYTES + 1] = {0};
         bool refresh = false;
@@ -191,6 +238,12 @@ static bool execute(Shell *shell)
                            ok ? (uint32_t)strlen(shell->input) : UINT32_MAX, shell->draft);
     }
     switch (action) {
+    case TEXT_PREV:
+    case TEXT_NEXT:
+    case THEME_PREV:
+    case THEME_NEXT:
+        adjust_display(shell, action);
+        break;
     case SAVED:
         p->line("Saved.");
         show(shell);
@@ -201,7 +254,8 @@ static bool execute(Shell *shell)
     case HELP:
         p->line("Commands: help status home up down open back splash frame reboot notes");
         p->line("Notes: write <text> | note set <UTF-8 hex> | note clear");
-        p->line("System text: ui <12|14|15|17>");
+        p->line("Settings: settings | up/down | left/right/open | text-prev | text-next | theme-prev | theme-next");
+        p->line("Display: prefs | ui <12|14|15|17> (temporary)");
         p->line("Notes preview: ui <12|14|15|17> <start byte> <end byte> <UTF-8 hex or ->");
         if (p->app) p->line("WebAssembly: app | app rust | app go");
         if (p->set_access) p->line("Current app: access read | access write");

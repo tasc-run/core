@@ -70,9 +70,11 @@ The UART0 console prints the first eight hexadecimal characters of the applicati
 
 ## System display
 
-In the local monitor, **System text** changes the size on Home, Status, About and Notes. Tap any row to open it. Back and Home are at the top of the panel. The monitor remembers the setting locally and reapplies it after a reboot or Core change. The bare UART shell starts at 15 px. The splash keeps the original wordmark.
+Open **Home → Settings**. Use **Text size** to choose 12, 14, 15 or 17 px and **Theme** to select System, Light or Dark. Tap the arrows or move with Alt+E and Alt+X and press Enter to cycle. The local monitor also accepts the four arrow keys. Back and Home return to the fourth row.
 
-Run `pnpm --dir ../../workspace firmware:ui` for a focused comparison. The check boots both cores on temporary QEMU flash and compares each complete frame with the WebAssembly build of the renderer. It covers splash, navigation at all four sizes, edits, selection, access, save, reopen and clear. For Status and About, the test supplies the firmware's measurements to the WebAssembly renderer. The live browser instead shows its own runtime and storage.
+Firmware stores the version, size and theme together in the three-byte NVS blob `display/prefs`, independently of Notes and app permissions. Each change takes effect immediately and is read back after commit. **Not saved** warns that persistence is unconfirmed. Missing or invalid settings fall back to 15 px and System without erasing flash. System uses the normal one-bit frame and follows the monitor host palette. Dark inverts the frame in firmware. The panel and physical controls still need hardware tests.
+
+Run `pnpm --dir ../../workspace firmware:ui` for a focused comparison. The check boots both cores on temporary QEMU flash and compares each complete frame with the WebAssembly build of the renderer. It covers splash, navigation at all four sizes, theme changes, edits, selection, access, save, reopen and clear. A shared-flash check reads the same preferences and note across Rust → TinyGo → Rust. For Status and About, the test supplies the firmware's measurements to the WebAssembly renderer. The live browser instead shows its own runtime and storage.
 
 ## Notes
 
@@ -91,8 +93,12 @@ Send lowercase commands followed by CR, LF or CRLF. Input is not echoed. Backspa
 | Command | Result |
 | --- | --- |
 | `help` | List commands |
-| `up`, `down` | On Home, cycle through Status, About and Notes |
-| `open` | Show the selected page |
+| `up`, `down` | Cycle through Status, About, Notes and Settings on Home or move between Settings rows |
+| `open` | Open the selected Home page or advance the selected setting |
+| `settings` | Open Settings with Text size selected |
+| `left`, `right` | Cycle the selected value in Settings and save the change |
+| `text-prev`, `text-next`, `theme-prev`, `theme-next` | Select and adjust a row in Settings |
+| `prefs` | Report the active size, theme and storage result, for example `DISPLAY 15 system OK` |
 | `home`, `back` | Return to Home, preserving focus |
 | `status` | Refresh the heap reading and show the startup storage result |
 | `app` | Report the active app, access and guest counters, then list installed IDs, revisions, requests and origins |
@@ -100,7 +106,7 @@ Send lowercase commands followed by CR, LF or CRLF. Input is not echoed. Backspa
 | `pm install ID SIZE DIGEST`, `pm update ID SIZE DIGEST` | Begin a transfer with total bytes and the 64 lowercase hex characters of the approved package digest |
 | `pm data HEX` | Append one chunk of 1–384 bytes encoded as lowercase hex. Wait for each acknowledgement |
 | `pm commit`, `pm cancel` | Verify and activate the candidate, or abandon the pending transfer |
-| `ui SIZE` | Redraw the current page at 12, 14, 15 or 17 px. This changes neither the selection nor the stored note. |
+| `ui SIZE` | Redraw the current page at 12, 14, 15 or 17 px. This temporary preview does not write preferences or change the note. |
 | `ui SIZE START END HEX` | Preview a Notes draft with size 12, 14, 15 or 17 and UTF-8 byte offsets at character boundaries. Use `ui 15 0 0 -` for an empty draft, then `frame` to read it. |
 | `app rust`, `app go` | Switch the Notes implementation without restarting the Core |
 | `access read`, `access write` | Restrict the active package to reading or allow edits and deletion if requested |

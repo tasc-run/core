@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
-import { bindTextSize, caretAt, homeRows, layoutFor } from '../../simulator/caret.ts';
+import { caretAt, homeRows, layoutFor, settingsRows } from '../../simulator/caret.ts';
 
 type Core = 'rust' | 'tinygo';
 type App = { id: string; revision: number; requested: string[] };
 type Inspection = App & { digest: string; bytes: number };
 type Device = { core: Core; package: App | null; apps: (App & { active: boolean; bundled: boolean })[]; access: 'read' | 'write' };
-type Frame = Device & { pixels: string; boot: string[]; output: string[]; revision: string; note?: string };
+type Display = { size: number; theme: 'system' | 'light' | 'dark'; saved: boolean };
+type Frame = Device & { display: Display; pixels: string; boot: string[]; output: string[]; revision: string; note?: string };
 const shortcutNames = new Map([['notes-rust', 'Rust'], ['notes-go', 'Go']]);
 const canvas = document.querySelector('canvas')!;
 const ctx = canvas.getContext('2d')!;
@@ -14,7 +15,6 @@ const accessLabel = document.querySelector<HTMLElement>('#access-label')!;
 const output = document.querySelector<HTMLElement>('#output')!;
 const editor = document.querySelector<HTMLElement>('#editor')!;
 const note = document.querySelector<HTMLTextAreaElement>('#note')!;
-const size = document.querySelector<HTMLSelectElement>('#text-size')!;
 const feedback = document.querySelector<HTMLElement>('#feedback')!;
 const save = document.querySelector<HTMLButtonElement>('[data-key=save]')!;
 const clear = document.querySelector<HTMLButtonElement>('[data-key=clear]')!;
@@ -30,6 +30,7 @@ const installed = document.querySelector<HTMLUListElement>('#installed')!;
 const shortcuts = document.querySelector<HTMLElement>('#shortcuts')!;
 const access = document.querySelector<HTMLElement>('#access')!;
 const notes = document.querySelector<HTMLButtonElement>('[data-key=notes]')!;
+const homeItems = ['Status', 'About', 'Notes', 'Settings'];
 const keys: Record<string, string> = { ArrowUp: 'up', ArrowDown: 'down', Enter: 'open', Escape: 'back' };
 const buttons = [...document.querySelectorAll<HTMLButtonElement>('main [data-key]')];
 const selectors = buttons.filter(button => button.hasAttribute('aria-pressed'));
@@ -44,7 +45,9 @@ let revision = '';
 let home = false;
 let selection = 0;
 let splash = false;
-let appliedSize: number | undefined;
+let settings = false;
+let setting = 'text';
+let display: Display;
 let displayed = '';
 let previewTimer: number | undefined;
 let previewVersion = 0;
@@ -78,14 +81,12 @@ function cancelPreview() {
 // delayed response may not redraw over a new selection, command or Core.
 function schedulePreview() {
   cancelPreview();
-  if (busy || !active) return;
-  const requestedSize = Number(size.value);
-  if (editor.hidden && requestedSize === appliedSize) return;
+  if (busy || !active || editor.hidden) return;
   const version = previewVersion;
   const text = note.value;
-  if (!editor.hidden && (invalidText.test(text) || encoder.encode(text).length > 512)) return;
-  const payload = editor.hidden ? { size: requestedSize } : {
-    size: requestedSize, text,
+  if (invalidText.test(text) || encoder.encode(text).length > 512) return;
+  const payload = {
+    size: display.size, text,
     start: encoder.encode(text.slice(0, note.selectionStart)).length,
     end: encoder.encode(text.slice(0, note.selectionEnd)).length,
   };
@@ -93,8 +94,6 @@ function schedulePreview() {
     pendingPreview = pendingPreview.then(async () => {
       if (version !== previewVersion) return;
       try {
-        // A superseded response may have changed the font on the device.
-        appliedSize = undefined;
         const response = await fetch('/input/preview', {
           method: 'POST',
           headers: { 'X-Tasc-Console': '1', 'X-Tasc-Revision': revision, 'Content-Type': 'application/json' },
@@ -111,12 +110,10 @@ function schedulePreview() {
         const frame: Frame = await response.json();
         if (version === previewVersion && frame.revision === revision) {
           draw(frame.pixels);
-          appliedSize = requestedSize;
         }
       } catch {
         if (version !== previewVersion) return;
-        if (editor.hidden) state.textContent = 'Display unavailable. Press Home to reconnect.';
-        else feedback.textContent = 'Display unavailable. Edits remain in the editor.';
+        feedback.textContent = 'Display unavailable. Edits remain in the editor.';
       }
     });
   }, 80);
@@ -124,7 +121,6 @@ function schedulePreview() {
 
 note.addEventListener('input', () => { updateEditor(); schedulePreview(); });
 note.addEventListener('selectionchange', schedulePreview);
-bindTextSize(size, schedulePreview);
 window.addEventListener('beforeunload', event => {
   if (dirty()) event.preventDefault();
 });
@@ -134,7 +130,8 @@ function draw(hex: string) {
   if (hex.length * 4 !== canvas.width * canvas.height) throw new Error('Bad frame');
   const slate = [48, 54, 56, 255];
   const ivory = [247, 246, 239, 255];
-  const [ink, paper] = dark.matches ? [ivory, slate] : [slate, ivory];
+  // The firmware already inverts the framebuffer for explicit dark mode.
+  const [ink, paper] = display.theme === 'system' && dark.matches ? [ivory, slate] : [slate, ivory];
   let offset = 0;
   for (const digit of hex) {
     const value = Number.parseInt(digit, 16);
@@ -204,7 +201,6 @@ function updateControls() {
     button.disabled = busy || running || !active || (key === 'access-write' && !active.package?.requested.includes('write'));
   }
   openManager.disabled = busy || !active;
-  size.disabled = busy || !active;
   notes.disabled = busy || !active?.package;
   for (const button of manager.querySelectorAll('button')) {
     button.disabled = busy || (!active && button.id !== 'close-manager');
@@ -317,6 +313,7 @@ async function send(key: string, payload?: string | File | ArrayBuffer, digest?:
     }
     const frame: Frame = await response.json();
     const { pixels, boot, output: lines, note: text } = frame;
+    display = frame.display;
     draw(pixels);
     active = { core: frame.core, package: frame.package, apps: frame.apps, access: frame.access };
     revision = frame.revision;
@@ -325,9 +322,10 @@ async function send(key: string, payload?: string | File | ArrayBuffer, digest?:
     output.scrollTop = output.scrollHeight;
     const editing = Boolean(active.package) && typeof text === 'string';
     home = lines.includes('Home') || switching || key === 'reboot';
-    if (switching || key === 'reboot') appliedSize = 15;
+    settings = lines.includes('Settings');
+    if (settings) setting = lines.includes('> Theme') ? 'theme' : 'text';
     if (home) {
-      const selected = ['Status', 'About', 'Notes'].findIndex(name => lines.includes('> ' + name));
+      const selected = homeItems.findIndex(name => lines.includes('> ' + name));
       selection = selected < 0 ? 0 : selected;
     }
     splash = lines.includes('tasc.');
@@ -341,7 +339,8 @@ async function send(key: string, payload?: string | File | ArrayBuffer, digest?:
       note.setSelectionRange(saved.length, saved.length);
       if (!managing || key === 'launch') note.focus({ preventScroll: true });
     }
-    state.textContent = 'QEMU connected · ' + (active.core === 'rust' ? 'Rust' : 'TinyGo') + ' Core';
+    state.textContent = 'QEMU connected · ' + (active.core === 'rust' ? 'Rust' : 'TinyGo') + ' Core'
+      + (display.saved ? '' : ' · Display settings not saved');
     if (managing) {
       clearPreview();
       if (key === 'launch') manager.close();
@@ -364,8 +363,6 @@ async function send(key: string, payload?: string | File | ArrayBuffer, digest?:
     busy = false;
     updateControls();
   }
-  // Restore the monitor preference after a new boot or an interrupted resize.
-  if (Number(size.value) !== appliedSize) schedulePreview();
 }
 
 for (const button of buttons) button.addEventListener('click', () => send(button.dataset.key!));
@@ -375,23 +372,30 @@ canvas.addEventListener('click', async event => {
   const x = Math.floor((event.clientX - bounds.left) * canvas.width / bounds.width);
   const y = Math.floor((event.clientY - bounds.top) * canvas.height / bounds.height);
   if (home) {
-    const { top, height, step } = homeRows(Number(size.value));
+    const { top, height, step } = homeRows(display.size);
     const row = Math.floor((y - top) / step);
-    if (x < 12 || x >= 228 || row < 0 || row > 2 || (y - top) % step >= height) return;
+    if (x < 12 || x >= 228 || row < 0 || row >= homeItems.length || (y - top) % step >= height) return;
     if (row === 2 && notes.disabled) return;
     // Let the Core select the row so Back restores the same highlight.
-    if (row !== selection) await send((selection + 1) % 3 === row ? 'down' : 'up');
+    const distance = (row - selection + homeItems.length) % homeItems.length;
+    const steps = Math.min(distance, homeItems.length - distance);
+    for (let i = 0; active && home && i < steps; i++) await send(steps === distance ? 'down' : 'up');
     if (active && home && selection === row) await send('open');
     return;
   }
   if (splash) return send('home');
-  const layout = layoutFor(Number(size.value));
+  const layout = layoutFor(display.size);
   if (y < Math.max(44, layout.header)) {
     if (x < 48) send('back');
     else if (x >= 192) send('home');
+  } else if (settings) {
+    const { top, height, step } = settingsRows(display.size);
+    const row = Math.floor((y - top) / step);
+    if (x < 12 || x >= 228 || row < 0 || row > 1 || (y - top) % step >= height) return;
+    send((row === 0 ? 'text' : 'theme') + (x < 60 ? '-prev' : '-next'));
   } else if (editor.hidden) return;
   else if (y < layout.footer) {
-    const position = caretAt(note.value, note.selectionEnd, x, y, Number(size.value));
+    const position = caretAt(note.value, note.selectionEnd, x, y, display.size);
     note.focus({ preventScroll: true });
     note.setSelectionRange(position, position);
     schedulePreview();
@@ -401,12 +405,12 @@ canvas.addEventListener('click', async event => {
   }
 });
 document.addEventListener('keydown', event => {
-  if (manager.open || event.target === size || event.isComposing || event.repeat) return;
+  if (manager.open || event.isComposing || event.repeat) return;
   if (event.altKey && !event.ctrlKey && !event.metaKey) {
     const altKey = event.code || event.key;
     const action = altKey === 'Enter' ? 'home' : altKey === 'Backspace' ? 'back'
-      : home && (altKey === 'KeyE' || altKey === 'Digit2') ? 'up'
-      : home && (altKey === 'KeyX' || altKey === 'Digit8') ? 'down' : undefined;
+      : (home || settings) && (altKey === 'KeyE' || altKey === 'Digit2') ? 'up'
+      : (home || settings) && (altKey === 'KeyX' || altKey === 'Digit8') ? 'down' : undefined;
     if (action) {
       event.preventDefault();
       send(action);
@@ -426,7 +430,8 @@ document.addEventListener('keydown', event => {
     return;
   }
   if (event.key === 'Enter' && event.target instanceof Element && event.target.matches('button,summary')) return;
-  const command = keys[event.key];
+  const command = settings && event.key === 'ArrowLeft' ? setting + '-prev'
+    : settings && event.key === 'ArrowRight' ? setting + '-next' : keys[event.key];
   if (command) {
     event.preventDefault();
     send(command);
