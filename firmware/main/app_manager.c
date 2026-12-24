@@ -133,11 +133,11 @@ static void activate_event(int slot, Vm *vm, uint8_t *bytes, EventFrame frame)
     guest.frame = frame;
 }
 
-static bool same_database(const AppRecord *record, const Vm *vm)
+static bool compatible_database(const AppRecord *record, const Vm *vm)
 {
     if (record->format != RECORD_SQLITE) return true;
     const DbSchema *schema = event_vm_schema(vm);
-    return schema && !memcmp(schema, &record->database.schema, sizeof *schema);
+    return schema && db_compatible(&record->database.schema, schema);
 }
 
 static bool launch_event(int slot)
@@ -151,7 +151,7 @@ static bool launch_event(int slot)
     if (!open_package(slot, app, &package, &owned)) return false;
     EventFrame frame;
     Vm *vm = event_vm_new(&package, app->record.state, app->record.data, &frame);
-    if (!vm || !same_database(&app->record, vm)) {
+    if (!vm || !compatible_database(&app->record, vm)) {
         vm_free(vm);
         free(owned);
         return false;
@@ -269,7 +269,11 @@ static bool checkpoint(App *app, uint32_t state, uint8_t grants)
     if (data) {
         const DbSchema *schema = event_vm_schema(guest.vm);
         if (schema) {
-            if (changed.format != RECORD_SQLITE || memcmp(changed.data, data, sizeof changed.data)) {
+            // The new package starts read-only. Only the owner's first write grant
+            // may publish an upgraded schema, even when the row bytes are unchanged.
+            if (changed.format != RECORD_SQLITE ||
+                memcmp(&changed.database.schema, schema, sizeof *schema) ||
+                memcmp(changed.data, data, sizeof changed.data)) {
                 changed.database.schema = *schema;
                 if (!store->stage || !store->stage(guest.slot, &changed.database, data)) {
                     // The VM has already consumed the action. Never commit that
@@ -575,7 +579,7 @@ static const char *finish(const char *current, char *restored)
         free(owned);
         return app.abi == ABI_EVENTS ? "Incompatible event app" : "Incompatible Notes app";
     }
-    if (!same_database(&app.record, candidate)) {
+    if (!compatible_database(&app.record, candidate)) {
         vm_free(candidate);
         free(owned);
         return "Incompatible SQLite schema";

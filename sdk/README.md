@@ -75,7 +75,7 @@ Request `data.read` and `data.write` to support persistence. In the QEMU monitor
 
 ## Private SQLite table
 
-For a persistent collection, add [`sqlite.json`](../examples/calculator/sqlite.json) beside `ui.tsx` and export `tasc_data()` as described above. Keep `data.read` in the manifest and request `data.write` to save. The SDK generates typed row helpers and a `tasc_sqlite()` export pointing to the [164-byte SQL1 descriptor](../firmware/main/app_db.h). Applications without the schema file keep their existing storage behavior.
+For a persistent collection, add [`sqlite.json`](../examples/calculator/sqlite.json) beside `ui.tsx` and export `tasc_data()` as described above. Keep `data.read` in the manifest and request `data.write` to save. The SDK generates typed row helpers and a `tasc_sqlite()` export pointing to the [164-byte schema descriptor](../firmware/main/app_db.h). Applications without the schema file keep their existing storage behavior.
 
 ```json
 {
@@ -89,7 +89,7 @@ For a persistent collection, add [`sqlite.json`](../examples/calculator/sqlite.j
 }
 ```
 
-Core selects the database for the installed app and manages transactions, bound integer values and persistence. App code has no database filename, handle or arbitrary SQL interface. This first version supports one table of 1–64 rows and 1–8 columns. The implicit primary key `position` starts at zero. Names must match `[a-z][a-z0-9_]{0,14}` and cannot begin with `sqlite_`. Column names must be distinct and cannot be `position`.
+Core selects the database for the installed app and manages transactions, bound integer values and persistence. App code has no database filename, handle or arbitrary SQL interface. The original SQL1 format supports one table of 1–64 rows and 1–8 columns. The implicit primary key `position` starts at zero. Names must match `[a-z][a-z0-9_]{0,14}` and cannot begin with `sqlite_`. Column names must be distinct and cannot be `position`.
 
 The app sees a packed, little-endian 512-byte window. Types `u8`, `i32` and `i64` use 1, 4 and 8 bytes respectively. Multiply their combined width by the number of rows to check the window limit. Leave unused bytes zero. An all-zero row represents an empty position, so include a presence flag when zero is a valid record.
 
@@ -111,6 +111,69 @@ newest, found := ReadSQLiteRow(data, 0)
 
 Prepending shifts older records one position and drops the oldest when full. For random access use `row.write(data, position)` in Rust or `row.Write(data, position)` in Go. Both return false for an out-of-range position. Reads return `None` in Rust or a false second result in Go for empty or out-of-range rows. To clear a position, write `ui::SqliteRow::default()` or `SQLiteRow{}`.
 
-Use firmware with SQL1 support. Earlier runtimes can ignore the extra export. **Enable saving** creates the private database and imports any compatible existing bytes. Updating an app with saved SQLite data requires the same schema and resets the write grant. Keep the table, row count, column names, order and types stable. Use a separate app ID when testing a different layout. Uninstalling removes access to the saved database.
+Use firmware with SQL1 support. Earlier runtimes can ignore the extra export. **Enable saving** creates the private database and imports any compatible existing bytes. An SQL1-to-SQL1 update requires the same schema and resets the write grant. Keep the table, row count, column names, order and types stable. Use a separate app ID when testing a different layout. Uninstalling removes access to the saved database.
 
 The preview watches `sqlite.json` and rebuilds on save. It uses an ephemeral in-memory window. To verify SQLite persistence and recovery, use [Calculator in local QEMU](../examples/calculator/#history-and-clipboard).
+
+## Versioned tables and typed queries
+
+Use SQL2 on firmware that supports versioned schemas and the `tasc.query` import. An app package revision and its database version are independent. For instance, [Calculator revisions 5 and 6](../examples/calculator/) both use schema version 2.
+
+To extend the SQL1 example above, preserve the original table as the first entry and add a table in version 2. A new app can start with one or more tables at version 1. Use an empty `queries` array if no filters are needed.
+
+```json
+{
+  "version": 2,
+  "tables": [
+    {
+      "since": 1, "table": "measurements", "rows": 16,
+      "columns": [
+        { "name": "present", "type": "u8" },
+        { "name": "value", "type": "i32" },
+        { "name": "time", "type": "i64" }
+      ]
+    },
+    {
+      "since": 2, "table": "stats", "rows": 1,
+      "columns": [{ "name": "count", "type": "i32" }]
+    }
+  ],
+  "queries": [
+    { "name": "below", "table": "measurements", "column": "value", "op": "lt" }
+  ]
+}
+```
+
+- Append tables in migration order. Start `since` at 1, advance by at most one between tables and end at `version`. Keep previously released tables unchanged, including their order, capacity, columns and introduction versions. Renaming, dropping or resizing a table requires a separate data migration outside this interface.
+- Up to four tables share one private database and one 512-byte window. The same row, column and naming limits apply to each table. The packed descriptor must fit in 164 bytes. The SDK rejects layouts that exceed either limit.
+- Each update resets the write grant. Verify the old rows before choosing **Enable saving** to persist the migration. Added tables start empty. A query definition lives in guest code, so changing a filter alone needs no schema version increase.
+- The SDK adds the table name to the row helpers, capitalizing its first letter. Use `ui::SqliteStatsRow` in Rust or `SQLiteStatsRow` in Go. Prepending affects only that table.
+
+A named query takes a typed value and a zero-based match offset. It returns a position in the current window, including unsaved edits. Rows sort by ascending `position` and empty slots are skipped. The available comparisons are `eq`, `ne`, `lt`, `le`, `gt` and `ge`. The value type matches the column, with `i32` for `position`. Only bound values cross the host boundary. The guest cannot supply raw SQL.
+
+For the first measurement below −5, run this inside an event handler after initialization.
+
+```rust
+match ui::query_below(-5, 0) {
+    Ok(Some(position)) => {
+        if let Some(row) = ui::SqliteMeasurementsRow::read(data, position) {
+            let _value = row.col_value;
+        }
+    }
+    Ok(None) => { /* No matching row. */ }
+    Err(()) => { /* Host query failed. */ }
+}
+```
+
+```go
+position, ok := QueryBelow(-5, 0)
+if !ok {
+    // Host query failed.
+} else if position >= 0 {
+    if row, found := ReadSQLiteMeasurementsRow(data, position); found {
+        _ = row.Col_value // Use the selected value here.
+    }
+} // A successful query with position -1 has no match.
+```
+
+The host function takes zero-based table and column indices, an operator code (0–5 in the order above), a signed 64-bit value and an offset. Column 255 selects `position`. Core returns position plus one, zero for no match or −1 on error. Firmware allows up to eight query calls per event, including view generation. Use the generated wrappers for the language-specific results shown above. The SDK preview emulates lookup in memory. Only the local firmware runs these queries through SQLite.

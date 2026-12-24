@@ -47,11 +47,11 @@ The [event guest](../experiments/timer-wasm/) owns the countdown and gets elapse
 
 ### Calculator
 
-Use the compatible generic runtime on both cores. In App Manager, inspect **Calculator · Rust v3** and confirm **Install**. Tap the grid, or move focus with the arrows and press Open. Try `6*7=` → `42`. Return Home and reopen Calculator from the fifth row. This row follows the active event app. Use App Manager to launch another installed app, such as Timer.
+Use the SQL2 runtime on both cores. In App Manager, inspect **Calculator · Rust v5** and confirm **Install**. Tap the grid, or move focus with the arrows and press Open. Try `6*7=` → `42`. Return Home and reopen Calculator from the fifth row. This row follows the active event app. Use App Manager to launch another installed app, such as Timer.
 
-Choose **Enable saving** and confirm. Calculator requests `data.read` and `data.write`, but each installation and update starts read-only. Complete another calculation and check **Older**. Core stores the ten latest operations in a [private SQLite database](../docs/sqlite.md). Run `pnpm firmware:sqlite` from Workspace to test both frozen builds and print memory usage. The current operand and the separate 32-byte RAM clipboard do not persist.
+Choose **Enable saving** and confirm. Calculator requests `data.read` and `data.write`, but each installation and update starts read-only. Complete another calculation and check **Older**. Core stores the ten latest operations in a [private SQLite database](../docs/sqlite.md). The first write grant adds the `stats` table to a revision 4 database. The `history` table keeps its existing rows. **Older** and **Newer** use typed queries. Run `pnpm firmware:sqlite` from Workspace to test both frozen builds and print memory usage. Set `TASC_DB_STRESS=1` to add 100 saves per language and Core. The current operand and the separate 32-byte RAM clipboard do not persist.
 
-Select **Calculator · Go v4** and confirm **Update**. Reboot, launch Calculator from App Manager and check **Older** for the saved result. The display starts at zero. Select **Enable saving** again to persist new operations or clear the saved history. Without this grant, changes stay in memory. Removal deletes the private database. The Rust and Go releases share the same app ID and schema.
+Select **Calculator · Go v6** and confirm **Update**. Reboot, launch Calculator from App Manager and check **Older** for the saved result. The display starts at zero. Select **Enable saving** again to persist new operations or clear the saved history. Without this grant, changes stay in memory. Removal deletes the private database. The Rust and Go releases share the same app ID and schema.
 
 The [SDK](../sdk/) can also install these [packages](../examples/calculator/) into a running local monitor. Use a fresh test flash and run these commands from Core.
 

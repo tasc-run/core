@@ -275,15 +275,33 @@ var history [512]byte
 var clipboard [32]byte
 var app, preview calculator
 var cursor int
+var historyError bool
 
 func record(op byte, left, right, value int64) {
-	SQLiteRow{Col_operator: op, Col_lhs: left, Col_rhs: right, Col_result: value}.Prepend(&history)
+	SQLiteHistoryRow{Col_operator: op, Col_lhs: left, Col_rhs: right, Col_result: value}.Prepend(&history)
+	stats, _ := ReadSQLiteStatsRow(&history, 0)
+	if stats.Col_completed < 1<<31-1 {
+		stats.Col_completed++
+	}
+	stats.Write(&history, 0)
 }
 
 func readRecord(index int) bool {
-	row, ok := ReadSQLiteRow(&history, index-1)
+	position, ok := QueryOperations(0, uint32(index-1))
+	if !ok {
+		historyError = true
+		return false
+	}
+	if position < 0 {
+		return false
+	}
+	row, ok := ReadSQLiteHistoryRow(&history, position)
 	op := row.Col_operator
-	if !ok || (op != '+' && op != '-' && op != '*' && op != '/' && op != '%') {
+	if !ok {
+		historyError = true
+		return false
+	}
+	if op != '+' && op != '-' && op != '*' && op != '/' && op != '%' {
 		return false
 	}
 	for _, n := range [3]int64{row.Col_lhs, row.Col_rhs, row.Col_result} {
@@ -381,6 +399,7 @@ func clip() uint32 { return uint32(uintptr(unsafe.Pointer(&clipboard[0]))) }
 
 //go:wasmexport tasc_event
 func event(event, key, state uint32) uint32 {
+	historyError = false
 	switch event {
 	case 0:
 		cursor = 0
@@ -399,7 +418,7 @@ func event(event, key, state uint32) uint32 {
 			cursor = 0
 		} else if readRecord(index) {
 			cursor = index
-		} else if index == 1 {
+		} else if index == 1 && !historyError {
 			preview.clear()
 			copy(preview.caption[:], "No history")
 			cursor = 1
@@ -430,6 +449,9 @@ func view(state, field uint32) uint32 {
 	case 3:
 		return uint32(uintptr(unsafe.Pointer(&visible().value[0])))
 	case 4:
+		if historyError {
+			return uint32(uintptr(unsafe.Pointer(unsafe.StringData("History unavailable\x00"))))
+		}
 		return uint32(uintptr(unsafe.Pointer(&visible().caption[0])))
 	}
 	return 0

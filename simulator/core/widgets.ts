@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
+import { eventQueries } from './query.ts';
 import { createUI } from '../wasm/ui.ts';
 import { layoutFor } from '../caret.ts';
 
 // Only reviewed, content-pinned releases run on the browser's main thread.
 export const calculatorReleases = {
-  rust: { url: '../calculator.tasc', pin: 'dcad6dc02a5461f8618679aa327086091f359edc01695ffc522f518e796b60b8' },
-  go: { url: '../calculator-go.tasc', pin: '026d5cbfe7bfa79b828b854698da1a258996e2ff57c382d2be50146ec851203b' },
+  rust: { url: '../calculator.tasc', pin: 'becb262e36ae1a01056e12679fd1c0127140d6207a21473d1c3f87c337aaf3c0' },
+  go: { url: '../calculator-go.tasc', pin: '931d78ecda8ce42002b41dc7f756c962efad26753f4ed5a5d322bc10b4284365' },
 } as const;
 type Guest = {
   memory: WebAssembly.Memory;
@@ -70,8 +71,9 @@ export async function openWidgets(bytes: ArrayBuffer, pin: string, enabled: () =
     throw Error('Invalid UI package header');
   const check = () => { if (required & ~enabled()) throw Error('Required service unavailable'); };
   check();
+  const queries = eventQueries((): Guest => wasm);
   const { instance } = await WebAssembly.instantiate(body.slice(56), {
-    tasc: { feature(bit: number) { return +(!!bit && !(bit & (bit - 1)) && !!(bit & enabled() & (required | optional))); } },
+    tasc: { query: queries.query, feature(bit: number) { return +(!!bit && !(bit & (bit - 1)) && !!(bit & enabled() & (required | optional))); } },
   });
   const wasm = instance.exports as unknown as Guest;
   wasm._initialize?.();
@@ -97,9 +99,11 @@ export async function openWidgets(bytes: ArrayBuffer, pin: string, enabled: () =
       }
     } catch { persistent = false; }
   }
+  queries.beginEvent();
   let state = wasm.tasc_event(0, 0, 0);
   function dispatch(event: number, value = 0) {
     check();
+    queries.beginEvent();
     state = wasm.tasc_event(event, value, state);
     if (!persistent || !data || !storage) return;
     try {

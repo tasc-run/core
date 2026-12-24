@@ -263,24 +263,30 @@ struct History([u8; 512]);
 
 impl History {
     fn push(&mut self, op: u8, left: i64, right: i64, result: i64) {
-        ui::SqliteRow {
+        ui::SqliteHistoryRow {
             col_operator: op,
             col_lhs: left,
             col_rhs: right,
             col_result: result,
         }
         .prepend(&mut self.0);
+        let mut stats = ui::SqliteStatsRow::read(&self.0, 0).unwrap_or_default();
+        stats.col_completed = stats.col_completed.saturating_add(1);
+        stats.write(&mut self.0, 0);
     }
 
-    fn get(&self, index: usize) -> Option<Calculator> {
-        let row = ui::SqliteRow::read(&self.0, index.checked_sub(1)?)?;
+    fn get(&self, index: usize) -> Result<Option<Calculator>, ()> {
+        let Some(position) = ui::query_operations(0, (index - 1) as u32)? else {
+            return Ok(None);
+        };
+        let row = ui::SqliteHistoryRow::read(&self.0, position).ok_or(())?;
         let op = row.col_operator;
         if !matches!(op, b'+' | b'-' | b'*' | b'/' | b'%')
             || [row.col_lhs, row.col_rhs, row.col_result]
                 .iter()
                 .any(|v| !(-LIMIT..=LIMIT).contains(v))
         {
-            return None;
+            return Ok(None);
         }
         let mut view = Calculator::new();
         view.display(row.col_lhs);
@@ -308,7 +314,7 @@ impl History {
             view.caption[left + 3..left + 3 + right].copy_from_slice(&view.value[..right]);
         }
         view.display(row.col_result);
-        Some(view)
+        Ok(Some(view))
     }
 }
 
@@ -351,6 +357,7 @@ struct Session {
     live: Calculator,
     preview: Calculator,
     cursor: usize,
+    history_error: bool,
     history: History,
     clipboard: [u8; 32],
 }
@@ -374,6 +381,7 @@ impl Session {
     }
 
     fn event(&mut self, event: u32, key: u32) {
+        self.history_error = false;
         match event {
             0 => {
                 self.cursor = 0;
@@ -391,20 +399,27 @@ impl Session {
                 };
                 if index == 0 {
                     self.cursor = 0;
-                } else if let Some(view) = self.history.get(index) {
-                    self.preview = view;
-                    self.cursor = index;
-                } else if index == 1 {
-                    self.preview = Calculator::new();
-                    self.preview.caption[..10].copy_from_slice(b"No history");
-                    self.cursor = 1;
+                } else {
+                    match self.history.get(index) {
+                        Ok(Some(view)) => {
+                            self.preview = view;
+                            self.cursor = index;
+                        }
+                        Ok(None) if index == 1 => {
+                            self.preview = Calculator::new();
+                            self.preview.caption[..10].copy_from_slice(b"No history");
+                            self.cursor = 1;
+                        }
+                        Ok(None) => (),
+                        Err(()) => self.history_error = true,
+                    }
                 }
             }
-            10 if self.cursor != 0 => {
-                if self.history.get(self.cursor).is_some() {
-                    self.replace(self.preview.number());
-                }
-            }
+            10 if self.cursor != 0 => match self.history.get(self.cursor) {
+                Ok(Some(view)) => self.replace(view.number()),
+                Ok(None) => (),
+                Err(()) => self.history_error = true,
+            },
             11 => {
                 self.cursor = 0;
                 self.history.0.fill(0);
@@ -431,6 +446,7 @@ static mut SESSION: Session = Session {
     live: Calculator::new(),
     preview: Calculator::new(),
     cursor: 0,
+    history_error: false,
     history: History([0; 512]),
     clipboard: [0; 32],
 };
@@ -457,6 +473,7 @@ pub extern "C" fn tasc_view(_: u32, field: u32) -> u32 {
     let session = unsafe { &*core::ptr::addr_of!(SESSION) };
     match field {
         3 => session.visible().value.as_ptr() as u32,
+        4 if session.history_error => b"History unavailable\0".as_ptr() as u32,
         4 => session.visible().caption.as_ptr() as u32,
         _ => 0,
     }

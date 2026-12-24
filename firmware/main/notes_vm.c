@@ -25,6 +25,7 @@ struct Vm {
     // Accessible only during the matching, synchronous guest call.
     const char *input;
     bool reading, called;
+    uint8_t queries_left;
 };
 
 static Vm *active;
@@ -38,6 +39,21 @@ static uint8_t *buffer(Vm *vm)
     uint8_t *memory = m3_GetMemory(vm->module, &size, 0);
     if (!memory || size != PAGE_BYTES || vm->offset > size - NOTE_BYTES) return NULL;
     return memory + vm->offset;
+}
+
+// The host sees only this guest's restored, possibly still unsaved rows.
+static m3ApiRawFunction(query_rows)
+{
+    m3ApiReturnType(int32_t)
+    m3ApiGetArg(int32_t, table)
+    m3ApiGetArg(int32_t, column)
+    m3ApiGetArg(int32_t, op)
+    m3ApiGetArg(int64_t, value)
+    m3ApiGetArg(int32_t, offset)
+    Vm *vm = m3_GetUserData(runtime);
+    if (!vm->schema || !vm->data || !vm->queries_left) m3ApiReturn(-1)
+    vm->queries_left--;
+    m3ApiReturn(db_query(vm->schema, vm->data, table, column, op, value, offset))
 }
 
 static m3ApiRawFunction(feature)
@@ -125,9 +141,9 @@ static bool transfer(Vm *vm, char *out, const char *text)
 // The pinned interpreter does not expose a public import iterator. Unlinked
 // functions can remain dormant until called, so check the parsed import table
 // even if no guest call has tried to access a forbidden service.
-static bool event_imports(IM3Module module)
+static bool event_imports(IM3Module module, bool *queries)
 {
-    if (module->numMemories != 1 || module->memories[0]->imported || module->numFuncImports > 1)
+    if (module->numMemories != 1 || module->memories[0]->imported || module->numFuncImports > 2)
         return false;
     for (unsigned i = 0; i < module->numGlobals; ++i)
         if (module->globals[i].imported) return false;
@@ -137,9 +153,15 @@ static bool event_imports(IM3Module module)
     for (unsigned i = 0; i < module->numTags; ++i)
         if (module->tags[i].imported) return false;
 #endif
-    if (!module->numFuncImports) return true;
-    const M3ImportInfo *import = &module->functions[0].import;
-    return !strcmp(import->moduleUtf8, "tasc") && !strcmp(import->fieldUtf8, "feature");
+    bool features = false;
+    for (unsigned i = 0; i < module->numFuncImports; ++i) {
+        const M3ImportInfo *import = &module->functions[i].import;
+        if (strcmp(import->moduleUtf8, "tasc")) return false;
+        if (!features && !strcmp(import->fieldUtf8, "feature")) features = true;
+        else if (!*queries && !strcmp(import->fieldUtf8, "query")) *queries = true;
+        else return false;
+    }
+    return true;
 }
 
 // Widget buffers live in the guest's single fixed page. Resolve each export
@@ -164,6 +186,7 @@ static bool widget_buffer(Vm *vm, const char *name, size_t length, uint8_t **out
 static bool link_app(Vm *vm)
 {
     const bool events = vm->package.abi == ABI_EVENTS;
+    bool queries = false;
     if (!events && !(vm->grants & NOTES_READ)) return false;
     vm->env = m3_NewEnvironment();
     if (!vm->env) return false;
@@ -180,7 +203,11 @@ static bool link_app(Vm *vm)
     CHECK(m3_FindExportedMemory(vm->module, "memory", &memory));
     if (memory != 0) return false;
     if (events) {
-        if (!event_imports(vm->module)) return false;
+        if (!event_imports(vm->module, &queries)) return false;
+        if (queries) {
+            if (vm->package.format != 1) return false;
+            CHECK(m3_LinkRawFunction(vm->module, "tasc", "query", "i(iiiIi)", query_rows));
+        }
     } else {
         CHECK(m3_LinkRawFunction(vm->module, "tasc", "note_read", "i(ii)", note_read));
         CHECK(m3_LinkRawFunction(vm->module, "tasc", "note_write", "i(ii)", note_write));
@@ -220,6 +247,7 @@ static bool link_app(Vm *vm)
             !widget_buffer(vm, "tasc_clipboard", EVENT_CLIP_BYTES, &vm->clipboard)) return false;
         uint8_t *descriptor = NULL;
         if (!widget_buffer(vm, "tasc_sqlite", sizeof(DbSchema), &descriptor)) return false;
+        if (queries && (!descriptor || memcmp(descriptor, "SQL2", 4))) return false;
         if (descriptor) {
             if (!vm->data) return false;
             vm->schema = malloc(sizeof *vm->schema);
@@ -353,6 +381,8 @@ bool event_vm_step(Vm *vm, uint32_t event, uint32_t value, uint32_t state, Event
         (event >= EVENT_COPY && !vm->clipboard) || device_missing(vm->package.required)) return false;
     const uint32_t declared = vm->package.required | vm->package.optional;
     if (event == EVENT_TICK && !(declared & device_enabled() & FEATURE_TIMER)) return false;
+    // Wasm gas excludes work in host calls. Bound database work per event.
+    vm->queries_left = 8;
     // One execution budget covers the event and all three view queries.
     uint32_t next, fields[3];
     const void *args[] = {&event, &value, &state};

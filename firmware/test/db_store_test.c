@@ -146,7 +146,16 @@ int main(void)
     assert(!sectors); // Both initial writes went to blank flash.
     assert(load(2).data[0] == 42 && load(3).data[0] == 77);
 
-    // Every interruption before the NVS commit must leave the first bank usable.
+    // Migrate to a second table. Failed writes and commits must retain both
+    // the SQL1 reference and its data, including after a fresh load.
+    const uint8_t sql2[sizeof(DbSchema)] = {
+        'S','Q','L','2', 2,2,0,0,
+        1,8,1, 'h','i','s','t','o','r','y',0, 1,'t','o','t','a','l',0,
+        2,1,1, 's','t','a','t','s',0, 2,'c','o','u','n','t',0
+    };
+    memcpy(&a.database.schema, sql2, sizeof sql2);
+    assert(db_compatible(&b.database.schema, &a.database.schema));
+    a.data[8] = 1;
     a.data[0] = 50;
     fail_write = true;
     assert(!store->stage(2, &a.database, a.data));
@@ -162,9 +171,14 @@ int main(void)
     assert(!store->put(2, &a));
     fail_commit = false;
     assert(load(2).data[0] == 42 && load(3).data[0] == 77);
+    AppRecord previous = load(2);
+    assert(previous.data[8] == 0 && !memcmp(previous.database.schema.magic, "SQL1", 4));
     unsigned before_retire = sectors;
     assert(store->put(2, &a) && load(2).data[0] == 50);
     assert(sectors == before_retire + 1);
+    AppRecord migrated = load(2);
+    assert(migrated.data[8] == 1 && !memcmp(&migrated.database.schema, sql2, sizeof sql2));
+    assert(db_query(&migrated.database.schema, migrated.data, 1, 0, 0, 1, 0) == 1);
 
     // Damage an active bank. Keep the ID reserved but expose no data.
     flash[2][a.database.bank - 1][256] ^= 1;
@@ -174,5 +188,5 @@ int main(void)
     assert(store->put(2, &(AppRecord){.format = 1}) && !load(2).bank);
     for (size_t i = 0; i < sizeof flash[2]; i++) assert(((uint8_t *)flash[2])[i] == 0xff);
     assert(load(3).data[0] == 77);
-    puts("PASS SQLite flash, NVS recovery, legacy records, app isolation, corruption and removal");
+    puts("PASS SQLite flash, SQL2 migration, NVS recovery, legacy records, app isolation, corruption and removal");
 }

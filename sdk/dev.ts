@@ -13,6 +13,7 @@ export async function dev(folder: string, language: Language | undefined, port: 
   const assets = new Map<string, [string, string | Buffer]>([
     ['/', ['text/html', read('preview.html')]],
     ['/preview.js', ['text/javascript', stripTypeScriptTypes(read('preview.ts').toString())]],
+    ['/simulator/core/query.ts', ['text/javascript', stripTypeScriptTypes(read('../simulator/core/query.ts').toString())]],
     ['/preview.css', ['text/css', read('preview.css')]],
     ['/symbol.svg', ['image/svg+xml', read('../simulator/symbol.svg')]],
     ['/terminal.ttf', ['font/ttf', read('../simulator/TascTerminal-Regular.ttf')]],

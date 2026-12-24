@@ -7,6 +7,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createPackage, parsePackage } from '/project/apps/package.ts';
+import { eventQueries } from '/simulator/core/query.ts';
 import { createUI } from '/simulator/wasm/ui.ts';
 import { runDevice } from './console.mjs';
 
@@ -24,8 +25,8 @@ function release(filename, revision) {
   return { ...pkg, bytes };
 }
 
-const rust = release('calculator.tasc', 3);
-const go = release('calculator-go.tasc', 4);
+const rust = release('calculator.tasc', 5);
+const go = release('calculator-go.tasc', 6);
 
 // Use a higher revision with a valid package digest. The guest descriptor
 // itself must fail the firmware preflight before replacing the running VM.
@@ -47,11 +48,13 @@ function badUpdates(app) {
 // Run the browser copy independently so a wrong QEMU value cannot become
 // its own rendering oracle. Only the two trusted example files run here.
 function reference(release, saved) {
-  const guest = new WebAssembly.Instance(new WebAssembly.Module(release.wasm)).exports;
+  const queries = eventQueries(() => guest);
+  const guest = new WebAssembly.Instance(new WebAssembly.Module(release.wasm), { tasc: { query: queries.query } }).exports;
   guest._initialize?.();
   const memory = Buffer.from(guest.memory.buffer);
   const data = memory.subarray(guest.tasc_data(), guest.tasc_data() + 512);
   if (saved) data.set(saved);
+  queries.beginEvent();
   let state = guest.tasc_event(0, 0, 0);
   let writable = false;
   const pointer = guest.tasc_ui();
@@ -69,10 +72,14 @@ function reference(release, saved) {
       const clip = memory.subarray(guest.tasc_clipboard(), guest.tasc_clipboard() + 32);
       clip.fill(0);
       clip.write(text);
+      queries.beginEvent();
       state = guest.tasc_event(event, 0, state);
       clip.fill(0);
     },
-    press(key) { state = guest.tasc_event(7, key.charCodeAt(0), state); },
+    press(key) {
+      queries.beginEvent();
+      state = guest.tasc_event(7, key.charCodeAt(0), state);
+    },
     check(frame, focus) {
       const ui = frame.event?.ui;
       assert.equal(frame.event?.id, id);
@@ -179,7 +186,7 @@ async function verify(core, path) {
       assert.equal(check(await device.snapshot('paste')).value, '15');
     }
     const rebooted = await device.snapshot('reboot');
-    assert.equal(rebooted.apps.find(app => app.id === id)?.revision, 4);
+    assert.equal(rebooted.apps.find(app => app.id === id)?.revision, 6);
     const launched = await device.manage('launch', id);
     const restored = reference(go, history);
     restored.grant();

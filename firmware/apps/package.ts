@@ -63,18 +63,23 @@ function checkModule(wasm: Buffer<ArrayBuffer>, version: number, abi: number) {
   const module = new WebAssembly.Module(wasm);
   const imports = new Set<string>(abi === 2 ? [] : ['note_read', 'note_write']);
   if (version === 1) imports.add('feature');
+  if (abi === 2 && version === 1) imports.add('query');
+  let queries = false;
   for (const item of WebAssembly.Module.imports(module)) {
     if (item.kind !== 'function' || item.module !== 'tasc' || !imports.delete(item.name)) {
       throw new Error('Unexpected WebAssembly import');
     }
+    if (item.name === 'query') queries = true;
   }
   imports.delete('feature');
+  imports.delete('query');
   if (imports.size) throw new Error('Missing Notes import');
   const required = new Set(abi === 2 ? ['memory', 'tasc_event', 'tasc_view'] : ['memory', 'buffer', 'load', 'save']);
   // TinyGo also emits floating-point helpers. Firmware never calls these exports.
   const optional = new Set(['_initialize', 'fminimum', 'fminimumf', 'fmaximum', 'fmaximumf']);
   if (abi === 2) for (const name of ['tasc_ui', 'tasc_data', 'tasc_clipboard', 'tasc_sqlite']) optional.add(name);
   const exports = WebAssembly.Module.exports(module);
+  if (queries) required.add('tasc_sqlite');
   if (exports.some(item => item.name === 'tasc_sqlite')) {
     required.add('tasc_data');
     required.add('tasc_ui');

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { parsePackage } from '../../firmware/apps/package.ts';
+import { queryHost } from '../../simulator/core/query.ts';
 import { compileSchema } from '../../sdk/sqlite.ts';
 import { compileUI } from '../../sdk/tsx.ts';
 
@@ -14,13 +15,14 @@ const actions = 'CB~/789*456-123+0.%=';
 const releases = ['calculator', 'calculator-go'];
 
 // Only execute the local examples and migration fixture. Inspection never runs code.
-function load(name: string, restored?: Buffer) {
+function load(name: string, restored?: Buffer, queryFails = () => false) {
   const { manifest: actual, wasm } = parsePackage(read('dist/' + name + '.tasc'));
-  const legacy = name === 'legacy/calculator-go';
-  assert.deepEqual(actual, { ...manifest, revision: legacy ? 2 : releases.indexOf(name) + 3 });
+  const legacy = name.startsWith('legacy/');
+  const revision = legacy ? (name.endsWith('-v4') ? 4 : 2) : releases.indexOf(name) + 5;
+  assert.deepEqual(actual, { ...manifest, revision });
   const module = new WebAssembly.Module(wasm);
-  assert.deepEqual(WebAssembly.Module.imports(module), []);
-  const guest = new WebAssembly.Instance(module).exports as unknown as {
+  assert.deepEqual(WebAssembly.Module.imports(module), legacy ? [] : [{ module: 'tasc', name: 'query', kind: 'function' }]);
+  type Guest = {
     memory: WebAssembly.Memory;
     _initialize?(): void;
     tasc_event(event: number, key: number, state: number): number;
@@ -30,6 +32,10 @@ function load(name: string, restored?: Buffer) {
     tasc_data(): number;
     tasc_clipboard(): number;
   };
+  let guest: Guest;
+  const host = queryHost(() => guest);
+  const query = (...args: Parameters<typeof host>) => queryFails() ? -1 : host(...args);
+  guest = new WebAssembly.Instance(module, { tasc: { query } }).exports as unknown as Guest;
   guest._initialize?.();
   const memory = Buffer.from(guest.memory.buffer);
   assert.equal(memory.length, 65536);
@@ -48,10 +54,12 @@ function load(name: string, restored?: Buffer) {
   event(0);
   const position = guest.tasc_ui();
   assert.ok(memory.subarray(position, position + layout.length).equals(layout));
-  if (legacy) assert.equal(guest.tasc_sqlite, undefined);
+  if (revision === 2) assert.equal(guest.tasc_sqlite, undefined);
   else {
     const ptr = guest.tasc_sqlite();
-    assert.deepEqual(memory.subarray(ptr, ptr + 164), schema.bytes);
+    const { table, rows, columns } = JSON.parse(read('sqlite.json').toString()).tables[0];
+    const expected = legacy ? compileSchema(JSON.stringify({ table, rows, columns })) : schema;
+    assert.deepEqual(memory.subarray(ptr, ptr + 164), expected.bytes);
     for (const [other, size] of [[offset, 512], [position, 144], [clip, 32]])
       assert.ok(ptr + 164 <= other || ptr >= other + size);
   }
@@ -82,23 +90,30 @@ function load(name: string, restored?: Buffer) {
   return { press, event, data, copy, paste };
 }
 
-test('SQL1 guests preserve the legacy 512-byte history window, including signed millionths', () => {
-  const legacy = load('legacy/calculator-go');
-  const sequence = '6*7=C1-2=C7/3=C12.5%';
-  legacy.press(sequence);
-  assert.equal(schema.stride, 25);
-  assert.equal(schema.rows, 10);
-  for (const release of releases) {
-    const app = load(release);
-    app.press(sequence);
-    assert.deepEqual(app.data, legacy.data);
-    const upgraded = load(release, legacy.data);
-    for (const expected of ['0.125', '2.333333', '-1', '42']) {
-      upgraded.event(8);
-      assert.equal(upgraded.press('').value, expected);
+for (const fixture of ['legacy/calculator-go', 'legacy/calculator-go-v4']) {
+  test('SQL2 reads signed millionths from ' + fixture + ' without counting past results', () => {
+    const legacy = load(fixture);
+    const sequence = '6*7=C1-2=C7/3=C12.5%';
+    legacy.press(sequence);
+    assert.equal(schema.stride, 25);
+    assert.equal(schema.rows, 10);
+    for (const release of releases) {
+      const app = load(release);
+      app.press(sequence);
+      assert.deepEqual(app.data.subarray(0, 250), legacy.data.subarray(0, 250));
+      assert.equal(app.data.readInt32LE(250), 4);
+      assert.ok(app.data.subarray(254).every(b => b === 0));
+      const upgraded = load(release, legacy.data);
+      for (const expected of ['0.125', '2.333333', '-1', '42']) {
+        upgraded.event(8);
+        assert.equal(upgraded.press('').value, expected);
+      }
+      assert.equal(upgraded.data.readInt32LE(250), 0);
+      upgraded.press('C9+1=');
+      assert.equal(upgraded.data.readInt32LE(250), 1);
     }
-  }
-});
+  });
+}
 
 const cases = [
   ['6*7=', '42'], ['1+2*3=', '9'], ['9+-2=', '7'], ['5+7=3', '3'],
@@ -175,6 +190,28 @@ test('both releases stay in sync during arbitrary key sequences', () => {
 });
 
 for (const name of releases) {
+  test(name + ' retries failed history queries without losing cursor, calculation or records', () => {
+    let fail = false;
+    const { data, press, event } = load(name, undefined, () => fail);
+    press('6*7=C1+2=C9-4');
+    const saved = Buffer.from(data);
+    function retry(kind: number, before: string, value: string, caption: string) {
+      fail = true;
+      event(kind);
+      assert.deepEqual(press(''), { value: before, caption: 'History unavailable' });
+      assert.deepEqual(data, saved);
+      fail = false;
+      event(kind);
+      assert.deepEqual(press(''), { value, caption });
+      assert.deepEqual(data, saved);
+    }
+    retry(8, '4', '3', '1 + 2');
+    retry(8, '3', '42', '6 * 7');
+    retry(9, '42', '3', '1 + 2');
+    retry(10, '3', '3', '9 -');
+    assert.equal(press('=').value, '6');
+  });
+
   test(name + ' saves completed operations, browses without replacing an operand and recalls on request', () => {
     const { data, press, event, copy } = load(name);
     event(8);
@@ -185,7 +222,9 @@ for (const name of releases) {
     assert.equal(data.readBigInt64LE(1), 6n * scale);
     assert.equal(data.readBigInt64LE(9), 7n * scale);
     assert.equal(data.readBigInt64LE(17), 42n * scale);
-    assert.ok(data.subarray(25).every(b => b === 0));
+    assert.ok(data.subarray(25, 250).every(b => b === 0));
+    assert.equal(data.readInt32LE(250), 1);
+    assert.ok(data.subarray(254).every(b => b === 0));
     const saved = Buffer.from(data);
     event(8);
     assert.deepEqual(press(''), { value: '42', caption: '6 * 7' });
@@ -234,6 +273,7 @@ for (const name of releases) {
     for (let n = 1; n <= 12; n++) source.press('C' + n + '+1=');
     const other = releases.find(other => other !== name)!;
     const target = load(other, source.data);
+    assert.equal(target.data.readInt32LE(250), 12);
     assert.deepEqual(target.press(''), { value: '0', caption: '' });
     for (let n = 12; n >= 3; n--) {
       target.event(8);
@@ -244,6 +284,7 @@ for (const name of releases) {
     target.event(9);
     assert.equal(target.press('').caption, '4 + 1');
     target.press('C.2+1.6*2=');
+    assert.equal(target.data.readInt32LE(250), 14);
     target.event(8);
     assert.equal(target.press('').caption, '1.8 * 2');
     target.event(8);
@@ -259,6 +300,10 @@ for (const name of releases) {
     corrupt.event(8);
     assert.equal(corrupt.press('').caption, 'No history');
     corrupt.event(10);
+    corrupt.data.writeInt32LE(0x7fffffff, 250);
     assert.equal(corrupt.press('C2+3=').value, '5');
+    assert.equal(corrupt.data.readInt32LE(250), 0x7fffffff);
+    corrupt.event(11);
+    assert.ok(corrupt.data.every(byte => byte === 0));
   });
 }

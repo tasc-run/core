@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Local development only. Load the developer's current build, never an uploaded file.
+import { eventQueries } from '../simulator/core/query.ts';
+
 type Guest = {
   memory: WebAssembly.Memory;
   _initialize?(): void;
@@ -21,11 +23,13 @@ function text(bytes: Uint8Array) {
 async function start(build: Build) {
   const response = await fetch('/' + build.digest + '.wasm');
   if (!response.ok) throw Error('Waiting for the current build…');
+  const queries = eventQueries((): Guest => guest);
   const { instance } = await WebAssembly.instantiate(await response.arrayBuffer(), {
-    tasc: { feature: (bit: number) => +(!!bit && !(bit & (bit - 1)) && !!(bit & build.enabled)) },
+    tasc: { query: queries.query, feature: (bit: number) => +(!!bit && !(bit & (bit - 1)) && !!(bit & build.enabled)) },
   });
   const guest = instance.exports as unknown as Guest;
   guest._initialize?.();
+  queries.beginEvent();
   let state = guest.tasc_event(0, 0, 0);
   const bytes = new Uint8Array(guest.memory.buffer, guest.tasc_ui(), 144).slice();
   const columns = bytes[4], count = bytes[5];
@@ -47,6 +51,7 @@ async function start(build: Build) {
     button.textContent = text(bytes.subarray(offset + 2, offset + 6));
     button.classList.toggle('primary', bytes[offset + 1] === 1);
     button.onclick = () => {
+      queries.beginEvent();
       state = guest.tasc_event(7, bytes[offset], state);
       draw();
     };

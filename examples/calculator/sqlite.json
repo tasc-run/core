@@ -1,10 +1,25 @@
 {
-  "table": "history",
-  "rows": 10,
-  "columns": [
-    { "name": "operator", "type": "u8" },
-    { "name": "lhs", "type": "i64" },
-    { "name": "rhs", "type": "i64" },
-    { "name": "result", "type": "i64" }
+  "version": 2,
+  "tables": [
+    {
+      "since": 1,
+      "table": "history",
+      "rows": 10,
+      "columns": [
+        { "name": "operator", "type": "u8" },
+        { "name": "lhs", "type": "i64" },
+        { "name": "rhs", "type": "i64" },
+        { "name": "result", "type": "i64" }
+      ]
+    },
+    {
+      "since": 2,
+      "table": "stats",
+      "rows": 1,
+      "columns": [{ "name": "completed", "type": "i32" }]
+    }
+  ],
+  "queries": [
+    { "name": "operations", "table": "history", "column": "operator", "op": "ne" }
   ]
 }

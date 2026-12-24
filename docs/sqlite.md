@@ -1,56 +1,70 @@
 # Private SQLite storage
 
-**Experimental · local ESP32-S3 QEMU firmware** · [SDK bindings](../sdk/#private-sqlite-table) · [Calculator source](../examples/calculator/) · [SQL1 format](https://github.com/tasc-run/specs/blob/main/decisions/0007-private-sqlite.md)
+**Experimental · local ESP32-S3 QEMU firmware** · [SDK examples](../sdk/#versioned-tables-and-typed-queries) · [Calculator](../examples/calculator/) · [Storage contract](https://github.com/tasc-run/specs/blob/main/decisions/0007-private-sqlite.md)
 
-## Try Calculator
+## Try a migration with Calculator
 
-Install Rust revision 3 from App Manager and choose **Enable saving**. Enter `6 * 7 =`. Update to Go revision 4, restart and launch Calculator. **Older** shows 42 and its operands. The display starts fresh, and the update resets the write grant. Enable saving again before making new entries. Either Core can restore the same device. Removal deletes the database.
+1. On a disposable device, install [Go revision 4](../examples/calculator/dist/legacy/calculator-go-v4.tasc), choose **Enable saving**, and enter `6 * 7 =`. The original SQL1 file contains one table, `history`.
+2. Update to Rust revision 5. Use **Older** to find 42. A restart at this point retains the old database. The new package starts read-only.
+3. Choose **Enable saving**. Core writes a new SQLite image with `PRAGMA user_version=2`. It preserves the original rows and adds an empty `stats` table. Enter `12 + 3 =`. The counter is now 1. It counts operations completed since migration or the last **Clear log**.
+4. Update to Go revision 6. Reboot or switch Core, launch Calculator and browse both results. Enable saving again before making new entries. Removal deletes the database.
 
-A revision 2 installation can upgrade directly. The first write grant on the new release imports its saved history. The [browser simulator](https://sim.tasc.run/core/?app=calculator) and [catalog](https://ui.tasc.run/) run the same guests with separate, origin-local storage. Only the firmware test below checks SQLite.
+A revision 2 installation can also upgrade directly from compatible private bytes. SQL1 applications continue to work. A firmware build that predates SQL2 cannot run Calculator’s new query import. Browser previews use the same guest and [comparison rules](../simulator/core/query.ts) over local rows. Only the firmware runs SQLite. The SDK preview is temporary, and the live [simulator](https://sim.tasc.run/core/?app=calculator) and [catalog](https://ui.tasc.run/) each keep their own browser data.
 
-## Add a database to an app
+## Tables and queries
 
-1. Start with a grid app and declare `data.read`, `data.write` and the storage requirement. Export a private `tasc_data` window.
-2. Add [`sqlite.json`](../examples/calculator/sqlite.json) beside `ui.tsx`. Build with `tasc build`. Use the [generated Rust or Go helpers](../sdk/#private-sqlite-table) to read, replace and prepend rows.
-3. Keep the same app ID, ABI and schema when updating a saved database. The App Manager rejects a change of table, column layout or capacity. Install only trusted packages.
+Declare [`sqlite.json`](../examples/calculator/sqlite.json) beside `ui.tsx` in a grid app with storage, `data.read`, `data.write` and `tasc_data`. The [SDK](../sdk/#versioned-tables-and-typed-queries) generates typed row and query functions for Rust and Go. One private database can contain up to four strict tables. All rows together must fit in 512 bytes. Each table allows up to 64 rows and eight integer fields (`u8`, `i32`, `i64`). An all-zero row represents an empty position.
 
-Core supplies one database per opted-in app and one strict table with an implicit integer primary key, `position`. Pack up to 64 rows with up to eight integer fields (`u8`, `i32`, `i64`) within 512 bytes total. An all-zero row represents an empty position. Calculator uses 10 × 25 bytes. Its newest entry is at position zero, with the ASCII operator and three signed values in millionths. SQLite resides in firmware. Guests cannot select a filename or issue SQL.
+Calculator places the newest calculation at position zero. It stores ten 25-byte rows and one four-byte counter. Its named `operations` query selects rows where the operator is nonzero. The guest supplies the value and match offset. Core validates the table, field and comparison, reconstructs only that table from current rows in memory and binds both parameters in a prepared SQLite statement equivalent to this one.
+
+```sql
+SELECT position FROM "history"
+WHERE "operator" != ?
+ORDER BY position LIMIT 1 OFFSET ?
+```
+
+The guest reads the typed row at the returned position. This includes unsaved edits. A query never commits the window. Each firmware event has a budget of eight calls. Guests cannot supply SQL, another app ID, database handles or filenames.
+
+Use `since` to append tables in consecutive schema versions. Keep all existing names, types, field order, row capacities and offsets unchanged. The package revision is independent of the schema version. Firmware rejects incompatible changes and downgrades before replacing the installed guest. General data transformations and destructive schema changes are outside this first migration format.
 
 ## Reproduce the measurements
 
-From [Workspace](https://github.com/tasc-run/workspace), run `pnpm firmware:test` once if the images predate SQL1. Then run the following against the same read-only builds.
+From [Workspace](https://github.com/tasc-run/workspace), run `pnpm firmware:test` once if the images predate SQL2. Then use the same read-only builds.
 
 ```sh
 pnpm firmware:widgets
 pnpm firmware:sqlite
+TASC_DB_STRESS=1 pnpm firmware:sqlite
 ```
 
-The [test](../tools/emulator/sqlite.mjs) uses disposable flash. It reads the SQLite image independently through Node, runs `PRAGMA integrity_check` and compares the stored integers with the original calculations. It covers the ten-row limit, upgrade from legacy data, rejection of malformed and incompatible schemas, isolation between IDs, reboot, uninstall and slot reuse. It checks hashes for the binary, ELF and base flash and compares the running firmware partition. The monitor’s `status` command also reports memory counters.
+The [test](../tools/emulator/sqlite.mjs) uses disposable flash. Node independently opens the saved SQLite files, runs `PRAGMA integrity_check` and compares rows, counters and schema versions. It checks legacy migrations, rejected updates, read-only access, isolation, slot reuse, reboot, removal and unchanged firmware hashes. The monitor’s `status` command reports database, heap and stack counters.
 
 ### QEMU results, 24 December 2026
 
-Both cores returned the same free heap in bytes at each point. The [baseline](https://github.com/tasc-run/core/tree/75ee1ba91c7f1b5c78c8c1df719b5773073cee96) used Calculator releases 1 and 2. The new pair used releases 3 and 4. Each run started with a clean device and two bundled Notes apps.
+Both cores returned the same heap and SQLite readings. Free stack at boot differed by 32 bytes. Values below are bytes. The [SQL1 baseline](https://github.com/tasc-run/core/tree/336439482aaed656741fa38cb181428132cb20eb) used Calculator releases 3 and 4. SQL2 used releases 5 and 6. Each run began with two bundled Notes apps. Heap readings cover the whole firmware, including the different guest binaries.
 
-| Stage | Before | With SQLite |
+| Measurement | SQL1 | SQL2 |
 | --- | ---: | ---: |
-| Boot | 262,308 | 263,784 |
-| Rust guest after saving 6 × 7 | 159,728 | 159,620 |
-| Update to Go, before enabling writes | 145,736 | 146,544 |
-| Go guest after saving 12 + 3 | 145,604 | 146,544 |
-| Reboot, before launching Calculator | 261,708 | 263,316 |
-| Relaunch Go | 145,596 | 146,544 |
-| Remove Calculator | 261,708 | 263,316 |
+| Free heap at boot | 263,784 | 263,768 |
+| Free heap after saving 6 × 7 in Rust | 159,620 | 158,016 |
+| Free heap after updating to Go and saving 12 + 3 | 146,544 | 145,176 |
+| Minimum free heap during live replacement | 42,780 | 39,824 |
+| Free heap after reboot | 263,316 | 263,292 |
+| Free heap after relaunching Go | 146,544 | 145,160 |
+| SQLite allocator peak through writes | 19,352 | 19,368 |
+| SQLite allocator peak on cold restore | 9,760 | 10,288 |
+| Calculator file | 2,048 | 3,072 |
+| Rust firmware | 731,488 | 733,680 |
+| TinyGo firmware | 729,184 | 731,392 |
 
-These are whole-firmware measurements. The main task stack reservation fell from 32 to 24 KiB to preserve maximum-size package updates. App sizes, static data and heap layout also changed. Use the separate high-water readings to assess transient costs.
+After reboot and two typed queries, SQLite’s peak was **19,304 bytes**, including the cold restore. The query counter increased by two with zero persistent writes and no change in free heap. The lowest observed free main task stack through the update and query sequence was **13,552 bytes**. SQLite held zero live bytes at every idle sample. Encoding also allocates a separate 16,416-byte buffer. Restore allocates the stored file length plus 32 bytes, or 3,104 bytes for Calculator.
 
-- SQLite allocator peak was **19,352 bytes** through the writes and **9,760 bytes** on cold restore. The allocator reported zero live bytes at each sample. A separate 8,224-byte buffer holds the image and padding during database work. The saved Calculator file occupied **2,048 bytes**.
-- The system’s minimum free heap was **130,296 bytes** through the first save and **42,780 bytes** during replacement, when two guests coexist. The lowest observed free main task stack through the second save was **14,448 bytes**. Low-water readings reset at reboot.
-- Rust firmware grew from 342,080 to **731,488 bytes**. TinyGo grew from 339,888 to **729,184 bytes**. Both fit the 1 MiB factory partition. The additional flash cost is roughly 380 KiB per build, plus the 256 KiB data partition.
+The extended run performed 100 saves for each of four combinations of guest and Core. At every tenth save from 10 to 100, free heap was 157,884 bytes for Rust Calculator and 145,032 for Go Calculator on either Core. After reboot, ten typed queries returned the latest ten results without any persistent writes. The stored count was 100.
 
-## Flash and limits
+## Flash and recovery
 
-The [firmware container](../docker/firmware/Dockerfile) pins the [SQLite 3.55.0 amalgamation](https://sqlite.org/releaselog/3_55_0.html) by SHA-256. SQLite is [public domain](https://sqlite.org/copyright.html). The [engine](../firmware/main/app_db.c) opens one in-memory connection on the shell task, uses bound integer parameters and enforces a 64 KiB SQLite heap limit. It closes the connection after each operation. Filesystem opens, loadable extensions and WAL are disabled.
+The [firmware container](../docker/firmware/Dockerfile) pins the [SQLite 3.55.0 amalgamation](https://sqlite.org/releaselog/3_55_0.html) by SHA-256. SQLite is [public domain](https://sqlite.org/copyright.html). The [engine](../firmware/main/app_db.c) opens one in-memory connection on the shell task, sets a 64 KiB SQLite heap limit and closes it after each operation. Filesystem opens, loadable extensions and WAL are disabled.
 
-The [store](../firmware/main/app_store.c) rotates two 16 KiB banks per app slot in `appdb` and limits an individual image to 8 KiB. When rows change, Core writes a complete image to the inactive bank and checks the contents before committing the new reference in NVS. On reboot the reference selects the image. NVS holds the schema, digest and location alongside app metadata. It has no second copy of the SQLite rows. A failed or uncertain write stops further saving until restart. See [recovery tests](../firmware/test/db_store_test.c) and [virtual flash migration](../firmware/README.md).
+The [store](../firmware/main/app_store.c) rotates two 16 KiB banks per app slot within the 256 KiB `appdb` partition. A single image may use the full 16 KiB bank. In a separate QEMU capacity test on each Core, four tables of 63, 63, 1 and 1 rows with four u8 fields each filled the 512-byte window. The resulting 9,216-byte SQLite file passed an independent integrity check. A typed query selected the last matching row after reboot. The [host regression](../firmware/test/app_db_test.c) covers this layout. When rows or the schema change, Core encodes all tables in one transaction, stages the new image and verifies it before committing its reference in NVS. A failed or uncertain write stops further saving until restart. The [recovery tests](../firmware/test/db_store_test.c) cover interrupted migrations, failed commits and corruption. See [virtual flash migration](../firmware/README.md).
 
 Private means scoped to the installed app on a trusted device. Flash and recovery copies are unencrypted. This experiment provides neither publisher authentication nor protection from a compromised host. Validate power loss, write latency, erase endurance, heap fragmentation and stack margins on the physical T-Deck Pro before increasing limits or using high-frequency writes.

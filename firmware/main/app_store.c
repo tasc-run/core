@@ -28,7 +28,7 @@ static bool load_database(unsigned slot, AppRecord *record)
     memcpy(ref, record->data, sizeof *ref);
     if (slot >= APP_COUNT || !ref->bank || ref->bank > 2 || !ref->length ||
         ref->length > DB_LIMIT || ref->reserved || !db_valid(&ref->schema)) return false;
-    uint8_t *image = calloc(1, DB_LIMIT + DB_PADDING);
+    uint8_t *image = calloc(1, ref->length + DB_PADDING);
     if (!image) return false;
     bool ok = esp_partition_read(databases, address(slot, ref->bank), image, ref->length) == ESP_OK &&
               package_matches(image, ref->length, ref->digest) &&
