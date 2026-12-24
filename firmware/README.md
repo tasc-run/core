@@ -70,9 +70,11 @@ The UART0 console prints the first eight hexadecimal characters of the applicati
 
 ## Notes
 
+Run `pnpm --dir ../../workspace firmware:ui` for a focused comparison. The check boots both cores on temporary QEMU flash and compares each complete frame with the WebAssembly build of the renderer. It covers the four sizes, edits, selection, access, save, reopen and clear.
+
 Open [the monitor](http://127.0.0.1:4178), choose **Open Notes**, type a note and choose **Save note**. Press **Restart firmware**, then open Notes again. To test a cold boot, run `pnpm --dir ../../workspace firmware:screen` again, refresh the page and reopen Notes. Save before restarting. The monitor only confirms a saved note after the firmware commits and reads it back.
 
-The firmware stores a single note in namespace `notes`, key `text`, on the NVS data partition. It accepts up to 512 UTF-8 bytes including LF line breaks. The 1-bit preview displays eight 17-character rows in uppercase with Italian accents, substitutes `?` for unsupported glyphs and indicates overflow with dots. The editor retains the full text. Clear removes the key logically. Flash is unencrypted and deletion does not securely wipe previous bytes.
+The firmware stores a single note in namespace `notes`, key `text`, on the NVS data partition. It accepts up to 512 UTF-8 bytes including LF line breaks. The [Tasc UI renderer](main/ui.c) draws mixed case, accents, word wrapping, a caret, selections, state and controls. The view follows the caret. The [Tasc Terminal size table](fonts/) describes its four layouts. Changing the size or moving the caret only previews a draft. Save writes to flash. Clear removes the key logically. Flash is unencrypted and deletion does not securely wipe previous bytes.
 
 ESP-IDF regenerates the default QEMU flash image on launch. The [Node launcher](../tools/emulator/flash.mjs) supplies a private writable image with `--flash-file`. Workspace keeps `.qemu/screen.bin` and `.qemu/terminal.bin` separate from build products, the browser simulator and automated tests. The launcher preserves NVS and the [apps partition](partitions.csv) across compatible changes. It upgrades only the known previous layout with an erased tail, saving a private `.pre-apps` backup before replacement. Unexpected layouts, occupied spare space and an existing backup during migration block the change. Stop the corresponding process before backing up these files. Never commit or distribute them.
 
@@ -94,6 +96,7 @@ Send lowercase commands followed by CR, LF or CRLF. Input is not echoed. Backspa
 | `pm install ID SIZE DIGEST`, `pm update ID SIZE DIGEST` | Begin a transfer with total bytes and the 64 lowercase hex characters of the approved package digest |
 | `pm data HEX` | Append one chunk of 1–384 bytes encoded as lowercase hex. Wait for each acknowledgement |
 | `pm commit`, `pm cancel` | Verify and activate the candidate, or abandon the pending transfer |
+| `ui SIZE START END HEX` | Preview a Notes draft with size 12, 14, 15 or 17 and UTF-8 byte offsets at character boundaries. Use `ui 15 0 0 -` for an empty draft, then `frame` to read it. |
 | `app rust`, `app go` | Switch the Notes implementation without restarting the Core |
 | `access read`, `access write` | Restrict the active package to reading or allow edits and deletion if requested |
 | `notes` | Open the note and read `NOTE ` followed by its hex-encoded UTF-8 bytes |
