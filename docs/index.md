@@ -58,4 +58,4 @@ These standalone SVGs can be copied into a static site. They illustrate states w
 
 ## Device work
 
-Firmware, native services, WebAssembly execution, the TSX compiler, compiled UI framework and SDK are planned. The SVG example runs only on the host. Before claiming support for the LILYGO T-Deck Pro, record the board revision and toolchain, verify boot, display and keyboard on the device, and measure memory and power use. Passing the host tests does not establish hardware support.
+Firmware, native services, WebAssembly execution, the TSX compiler, compiled UI framework and SDK are planned. The SVG example runs only on the host. No physical T-Deck Pro has been tested. Use the [first-board protocol](hardware/t-deck-pro.md) and [blank run record](hardware/run-template.md) to document the original firmware before any flash and test future Tasc builds separately.
