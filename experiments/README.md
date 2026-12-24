@@ -1,36 +1,31 @@
-# Notes experiments
+# Core compatibility and app experiments
 
-The two experiments answer separate questions. The native run compares the same part of a firmware image. The WebAssembly run tests whether apps in two languages can exchange a note through a common host interface.
+## Two native implementations
 
-## Native firmware
+[Rust](../firmware/cores/rust/lib.rs) is the reference implementation. [TinyGo](../firmware/cores/tinygo/core.go) is experimental. Both implement the same [driver interface](../firmware/main/core.h). Boot state, commands, navigation, note validation and persistence decisions run inside the selected implementation. The shared C adapter handles UART, rendering and ESP-IDF calls. This replaces the earlier experiment that swapped two input functions.
 
-Local results on 24 December 2026 using ESP-IDF 6.1.1 and Espressif QEMU for ESP32-S3. The application size is the entire unpadded `tasc.bin`, in bytes. Heap is the free heap reported at Home in bytes.
+### Local results
 
-| Input validation and hex decoding | Application | Change from C | Free heap on first boot | With a saved note | ELF prefix |
-| --- | ---: | ---: | ---: | ---: | --- |
-| C | 171,440 | 0 | 382,292 | 382,128 | `5ba694bb` |
-| Rust | 172,336 | +896 | 382,292 | 382,128 | `86d1db9a` |
-| TinyGo | 172,160 | +720 | 382,292 | 382,128 | `b611f33c` |
+Measured on 24 December 2026 using ESP-IDF 6.1.1 and Espressif QEMU for ESP32-S3 in a Linux ARM64 container. Sizes are in bytes. Application size is the unpadded `tasc.bin`. Heap readings come from the firmware at Home.
 
-All three builds passed the same UART test. A multiline note containing accented letters, an emoji and the literal line `reboot` survived software reset and replacement of the QEMU process. Both the UTF-8 bytes and the 240 × 320 screen matched. The test also rejected malformed inputs without replacing the note, reopened a 512-byte edit and verified deletion on a third boot.
+| Core | Application | Free heap on first boot | With a saved note | ELF prefix |
+| --- | ---: | ---: | ---: | --- |
+| Rust | 173,312 | 381,796 | 381,632 | `015abdef` |
+| TinyGo | 172,848 | 381,796 | 381,632 | `960e3e3d` |
 
-Only validation and hexadecimal decoding change. The shell, rasterizer, UTF-8 code point reader used for drawing, storage calls and ESP-IDF drivers are shared C code. The C validator reuses that reader. Rust uses `no_std`. TinyGo uses neither a scheduler nor a garbage collector here. None of these measurements estimates the footprint of a complete OS, a full Go runtime, peak stack, board power consumption or hardware latency.
+The Rust build uses `no_std`. The TinyGo build uses neither a scheduler nor a garbage collector and checks its remaining external symbols before linking. These figures describe the current shell and Notes implementation. Neither the stack high-water mark nor performance on a physical T-Deck Pro has been measured.
 
-### Repeat the comparison
+### Repeat the tests
 
-Run from the Core checkout with Docker, Node.js 22.23.4 or newer and the selected local toolchain. The runner stages sources under `experiments/notes-native/build/` and creates a new temporary flash for each test. No physical device or personal flash file is mounted.
+From Workspace run `pnpm firmware:test`. The [host harness](../firmware/test/shell_test.c) tests both implementations against the same fake drivers, including unavailable storage, failed writes and mismatched readback. The [QEMU suite](../tools/emulator/smoke.mjs) verifies each image's ELF prefix and Core identity, serial commands, hardware-independent display, malformed input, soft restart and cold boot. It then boots four processes on one temporary image.
 
-```sh
-docker build -t tasc-local/firmware:idf-6.1.1 docker/firmware
-node experiments/notes-native/compare.mjs c
-node experiments/notes-native/compare.mjs rust
-node experiments/notes-native/compare.mjs tinygo
-```
+1. Rust starts with empty storage and writes a 47-byte UTF-8 note.
+2. TinyGo verifies the original bytes and screen, then writes a 512-byte note.
+3. Rust verifies the complete note and clears it.
+4. TinyGo verifies that the note has stayed deleted.
 
-- The Rust run used [Espressif's Xtensa compiler v1.100.0.0](https://github.com/esp-rs/rust-build/releases/tag/v1.100.0.0) with matching Rust sources. Select that toolchain for Cargo and rustc. The runner builds `core` for `xtensa-esp32s3-none-elf` and links a static library.
-- The TinyGo run used TinyGo 0.45.0 and Go 1.27.5. The runner compiles LLVM IR for `esp32s3-generic`, uses TinyGo's Clang and the IDF linker to isolate the two exported functions and checks for unresolved symbols.
-- Both alternatives cross the C ABI with caller-supplied buffers. The tests cover the input contract. Both retain unsafe code at the buffer boundary.
+Each boot also checks the same navigation trace, comparing UART output and frame digests across implementations. The live heap screen is checked separately. No personal device image is mounted in this test.
 
-## WebAssembly applications
+## WebAssembly apps
 
-The [two Notes modules](notes-wasm/) share a small experimental interface. The local host is written in TypeScript and runs on Node.js. The firmware remains responsible for persistence. Device-side WebAssembly execution and a public SDK are future work.
+The [two Notes modules](notes-wasm/) share an experimental interface. The TypeScript host runs on Node.js and the firmware handles persistence. After building the modules, test both languages against each firmware with `pnpm firmware:apps --core rust` and `pnpm firmware:apps --core tinygo` from Workspace. Device-side WebAssembly execution and a public SDK are future work.

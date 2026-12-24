@@ -3,5 +3,5 @@
 version = 4
 
 [[package]]
-name = "notes"
+name = "tasc_core"
 version = "0.1.0"

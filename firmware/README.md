@@ -2,24 +2,41 @@
 
 ESP-IDF application for Espressif's ESP32-S3 QEMU target. This early build starts a serial shell, queries the heap, initializes the default NVS partition and renders a monochrome screen in RAM. The display, keyboard, radios and power circuitry of a physical T-Deck Pro are untested. The example uses a virtual 4 MiB flash layout. Keep it off physical devices. Follow the [first-board protocol](../docs/hardware/t-deck-pro.md) when a board becomes available.
 
-## Run
+## Choose a Core
 
-With [Workspace](https://github.com/tasc-run/workspace/blob/main/docs/index.md#run-tasc-locally) checked out alongside Core, use `pnpm --dir ../../workspace firmware:test` from this directory. The Docker environment builds the application and checks a full UART session. For the graphical monitor run `pnpm --dir ../../workspace firmware:screen` and open [the QEMU screen](http://127.0.0.1:4178). Its commands update the same screen buffer as the serial console.
+The reference implementation is [Rust](cores/rust/lib.rs). The [TinyGo implementation](cores/tinygo/core.go) is experimental. Both own the boot state, menu navigation, command dispatch, input validation, note edits, write decisions and readback verification. Each firmware binary links exactly one implementation through the [C interface](main/core.h). ESP-IDF and its drivers remain common.
 
-From this directory, check the portable shell with a C17 compiler and a POSIX shell.
+Run these commands from the sibling Workspace checkout with Docker Compose installed.
+
+```sh
+pnpm firmware:screen
+pnpm firmware:screen --core tinygo
+pnpm firmware:emulate --core rust
+pnpm firmware:test
+```
+
+In the [monitor](http://127.0.0.1:4178), choose the other Core to boot a new QEMU process. The monitor builds the target while the current device is running, closes the old process and reuses the saved NVS data. The active button reflects the identity reported over UART after a successful boot. A normal restart stays on that Core. Starting the service again defaults to Rust unless you specify a Core. The first compilation of each variant takes longer.
+
+The monitor and terminal each use a private virtual device. A Core change on one does not change the other's note. The launcher checks the flash layout before updating an image. If booting a new Core fails during a monitor switch, the monitor attempts to restore the previous image and restart it. An unexpected QEMU exit stops the monitor.
+
+## Build and verification
+
+With [Workspace](https://github.com/tasc-run/workspace/blob/main/docs/index.md#run-tasc-locally) alongside Core, use `pnpm --dir ../../workspace firmware:test` from this directory. It runs both host suites, boots both Xtensa images independently and alternates the cores on a single disposable flash. Passing `--core rust` or `--core tinygo` limits the QEMU run to that implementation and skips the cross-boot sequence.
+
+For a host-only check use a C17 compiler, a POSIX shell, Cargo, Rust and Go with cgo. Both implementations link against the same fake drivers and test harness. The Go host build checks logic. Only the QEMU test exercises the TinyGo compiler and its Xtensa output.
 
 ```sh
 sh test/run.sh
 ```
 
-With the project's ESP-IDF 6.1.1 development environment and Espressif's [QEMU fork](https://docs.espressif.com/projects/esp-idf/en/v6.1.1/esp32s3/api-guides/tools/qemu.html) active, build and start a disposable emulator. Use the Workspace commands for persistent flash.
+The [Docker image](../docker/firmware/) pins ESP-IDF 6.1.1, Espressif's [QEMU fork](https://docs.espressif.com/projects/esp-idf/en/v6.1.1/esp32s3/api-guides/tools/qemu.html), Espressif Rust 1.100.0.0 with Rust sources, TinyGo 0.45.0, Go 1.27.5 and Node.js. It primes the build cache for offline compilation. Inside that environment, the following commands start a disposable emulator. Use the Workspace commands for persistent flash.
 
 ```sh
-idf.py -D IDF_TARGET=esp32s3 build
-idf.py qemu monitor
+idf.py -B build/rust -DTASC_CORE=rust build
+idf.py -B build/rust qemu --qemu-extra-args='-nic none' monitor
 ```
 
-The generated configuration and `tasc.bin` application live under `build/`. Use the default build directory for both commands. The bootloader and partition table are separate outputs. Exit IDF Monitor with Ctrl+].
+Use `build/tinygo` and `-DTASC_CORE=tinygo` for TinyGo. Each build directory has its own generated configuration, `tasc.elf`, `tasc.bin`, bootloader and partition table. The GUI builds under `build/screen/<core>/`. Exit IDF Monitor with Ctrl+].
 
 The UART0 console prints the first eight hexadecimal characters of the application ELF digest, `tasc.`, the firmware version, the target, free heap in bytes and the NVS initialization result. Successful initialization leads to Home and `System ready.`. If NVS initialization fails the shell remains available with `System degraded.` and the error code. It does not erase the partition to recover.
 
@@ -54,6 +71,6 @@ Run `down`, `open`, `frame`, then `back` to inspect About and return to the same
 
 ## Boundaries
 
-- [main.c](main/main.c) binds the portable [shell](main/shell.c) to UART0, the ESP-IDF app descriptor, heap, NVS and software reset. Host tests supply controlled inputs for success and failure cases. Only the emulator or a future board run can verify the ESP-specific path.
+- [main.c](main/main.c) supplies UART0, the ESP-IDF app descriptor, heap, NVS and software reset. The [adapter](main/shell.c) frames UART input and performs the selected Core's requested operations. A changed note requires a successful commit and matching readback before the Core reports success. A failed verification blocks further writes until reboot.
 - [screen.c](main/screen.c) draws the shell pages. The [wordmark](main/wordmark.h) is a reserved Tasc brand asset. Regenerate it with `sh test/wordmark.sh` using ImageMagick and the sibling [Workspace artwork](https://github.com/tasc-run/workspace/blob/main/design-system/wordmark.svg), then inspect the diff. No image tools are needed to build.
 - The shell has no application runtime, cartridge installer, physical display driver or update mechanism. The [Rust and Go guests](../experiments/notes-wasm/) run on the host. The browser simulator is a separate prototype.

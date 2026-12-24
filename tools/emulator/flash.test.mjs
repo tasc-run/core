@@ -4,7 +4,15 @@ import test from 'node:test';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { prepareFlash } from './flash.mjs';
+import { prepareFlash, selectCore } from './flash.mjs';
+
+test('only explicit core names can be used as build paths', () => {
+  assert.equal(selectCore('rust'), 'rust');
+  assert.equal(selectCore('tinygo'), 'tinygo');
+  for (const invalid of ['', 'cpp', '../rust', 'tinygo/../rust', 'Rust', null]) {
+    assert.throws(() => selectCore(invalid), /Expected Core/);
+  }
+});
 
 function fixture(t) {
   const dir = mkdtempSync(join(tmpdir(), 'tasc-flash-'));

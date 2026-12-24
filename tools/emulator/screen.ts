@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
-type Frame = { pixels: string; boot: string[]; output: string[]; revision: string; note?: string };
+type Core = 'rust' | 'tinygo';
+type Frame = { core: Core; pixels: string; boot: string[]; output: string[]; revision: string; note?: string };
 const canvas = document.querySelector('canvas')!;
 const ctx = canvas.getContext('2d')!;
 const state = document.querySelector<HTMLElement>('#state')!;
@@ -12,6 +13,8 @@ const clear = document.querySelector<HTMLButtonElement>('[data-key=clear]')!;
 const serial = document.querySelector('details')!;
 const keys: Record<string, string> = { ArrowUp: 'up', ArrowDown: 'down', Enter: 'open', Escape: 'back' };
 const buttons = [...document.querySelectorAll('button')];
+const coreButtons = buttons.filter(button => button.dataset.key?.startsWith('boot-'));
+let active: Core | undefined;
 let busy = false;
 let saved = '';
 let revision = '';
@@ -54,6 +57,7 @@ function draw(hex: string) {
 
 async function send(key: string) {
   if (busy) return;
+  const switching = key.startsWith('boot-');
   if (key === 'save' && save.disabled) return;
   if (key === 'clear') {
     if (clear.disabled || !confirm('Delete the saved note and discard any edits?')) return;
@@ -61,21 +65,22 @@ async function send(key: string) {
   busy = true;
   note.readOnly = true;
   for (const button of buttons) button.disabled = true;
-  state.textContent = 'Reading serial output…';
+  state.textContent = switching ? 'Building and starting the selected Core…' : 'Reading serial output…';
   try {
     const response = await fetch('/input/' + key, {
       method: 'POST', headers: { 'X-Tasc-Console': '1', 'X-Tasc-Revision': revision },
       body: key === 'save' ? note.value : undefined,
-      signal: AbortSignal.timeout(20000),
+      signal: AbortSignal.timeout(switching ? 360000 : 20000),
     });
     if (response.status === 412) {
-      state.textContent = 'Note changed elsewhere. Copy your edits and reopen Notes.';
+      state.textContent = 'Device changed elsewhere. Keep a copy of edits and press Home.';
       return;
     }
     if (!response.ok) throw new Error('No frame');
     const frame: Frame = await response.json();
     const { pixels, boot, output: lines, note: text } = frame;
     draw(pixels);
+    active = frame.core;
     revision = frame.revision;
     output.textContent = [...boot, ...lines].join('\n');
     output.scrollTop = output.scrollHeight;
@@ -85,15 +90,22 @@ async function send(key: string) {
     document.querySelector<HTMLElement>('#navigation')!.hidden = editing;
     editor.hidden = !editing;
     saved = note.value = text ?? '';
-    state.textContent = 'QEMU connected';
+    state.textContent = 'QEMU connected · ' + (active === 'rust' ? 'Rust' : 'TinyGo');
   } catch {
-    state.textContent = key === 'save' || key === 'clear'
+    if (switching) active = undefined;
+    state.textContent = switching ? 'Core change unconfirmed. Press Home to reconnect.'
+      : key === 'save' || key === 'clear'
       ? 'Write unconfirmed. Keep a copy and check QEMU.'
       : 'No frame received. Check QEMU and press Home.';
   } finally {
     busy = false;
     note.readOnly = false;
     for (const button of buttons) button.disabled = false;
+    for (const button of coreButtons) {
+      const running = button.dataset.key === 'boot-' + active;
+      button.setAttribute('aria-pressed', String(running));
+      button.disabled = running || !active;
+    }
     updateEditor();
   }
 }

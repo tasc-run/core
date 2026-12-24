@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: MPL-2.0
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { limit, runDevice } from './console.mjs';
-import { buildImage } from './flash.mjs';
+import { buildImage, cores, selectCore } from './flash.mjs';
 
 async function navigation(device) {
   const frames = new Set();
@@ -65,10 +66,49 @@ async function persistence(boot) {
   });
 }
 
-const layout = buildImage('build');
+// Compare the actual UART and raster produced by independent firmware images.
+// Status contains a live heap reading, checked separately on every boot.
+async function switchTest(layouts, path) {
+  let contract;
+  let note = '';
+  let pixels;
+  const first = 'Caffè a Torino\nGiovedì 08:30\nRust → Go 🌍';
+  const second = 'è'.repeat(256);
+  for (const [core, next] of [['rust', first], ['tinygo', second], ['rust', ''], ['tinygo', null]]) {
+    await runDevice(layouts.get(core), path, async device => {
+      const restored = await device.snapshot('notes');
+      assert.equal(restored.note, note);
+      if (pixels) assert.ok(pixels === restored.pixels, 'Note preview changed across cores');
+      const trace = [];
+      for (const key of ['home', 'down', 'open', 'up', 'back', 'down', 'up', 'splash', 'home']) {
+        const state = await device.snapshot(key);
+        trace.push([state.output, createHash('sha256').update(state.pixels).digest('hex')]);
+      }
+      if (contract) assert.deepEqual(trace, contract, 'Cores disagree on navigation or screen output');
+      else contract = trace;
+      console.log('PASS', core, 'loaded', Buffer.byteLength(note), 'bytes on shared test flash');
+      if (next !== null) {
+        const saved = await device.snapshot(next ? 'save' : 'clear', next);
+        note = next;
+        pixels = saved.pixels;
+      }
+    });
+  }
+  console.log('PASS Rust → TinyGo → Rust → TinyGo, same UART, pixels, NVS and deletion');
+}
+
+const requested = process.argv[2] ?? 'both';
+const selected = requested === 'both' ? cores : [selectCore(requested)];
 const folder = mkdtempSync(join(tmpdir(), 'tasc-'));
 try {
-  await persistence(run => runDevice('build', layout, join(folder, 'smoke.bin'), run));
+  const layouts = new Map();
+  for (const core of selected) {
+    const layout = await buildImage(core);
+    layouts.set(core, layout);
+    await persistence(run => runDevice(layout, join(folder, core + '.bin'), run));
+    console.log('PASS independent suite for', core);
+  }
+  if (selected.length === 2) await switchTest(layouts, join(folder, 'switch.bin'));
 } finally {
   rmSync(folder, { recursive: true, force: true });
 }

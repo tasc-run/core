@@ -16,6 +16,11 @@
     </figure>
     <section>
       <p id="state" role="status">Connecting to QEMU…</p>
+      <div class="cores" role="group" aria-label="Boot a different Core">
+        <button data-key="boot-rust" aria-pressed="false" disabled>Rust<span>Reference</span></button>
+        <button data-key="boot-tinygo" aria-pressed="false" disabled>TinyGo<span>Experimental</span></button>
+      </div>
+      <p class="core-hint">Choose a Core to restart QEMU. Saved notes stay on this device.</p>
       <div id="navigation">
         <h1>Device console</h1>
         <p>Use the arrow keys to select a row. Press Enter to open it and Escape to return home.</p>

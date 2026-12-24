@@ -10,7 +10,7 @@ Tasc operating system experiments. Boot the [ESP32-S3 firmware](firmware/) in QE
 
 **Early development — establishing the foundations.**
 
-The experimental firmware stores one [note](firmware/#notes) in virtual flash across QEMU restarts. The TypeScript browser simulator offers Notes, Clock and Timer across two cartridges. The [language experiments](experiments/) test native firmware components and host-side WebAssembly apps written in Rust and Go. The device runtime, TSX compiler, compiled UI framework and SDK are planned. No physical T-Deck Pro has been validated.
+The [ESP32-S3 firmware](firmware/) has two selectable implementations. Rust is the reference Core and TinyGo is experimental. Both use the same C drivers and preserve a [note](firmware/#notes) in QEMU across restarts and Core changes. The TypeScript browser simulator offers Notes, Clock and Timer across two cartridges. [Rust and Go WebAssembly apps](experiments/) run on the host. The device runtime, TSX compiler, compiled UI framework and SDK are planned. No physical T-Deck Pro has been validated.
 
 ## Development
 

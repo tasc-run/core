@@ -1,12 +1,12 @@
 [package]
-name = "notes"
+name = "tasc_core"
 version = "0.1.0"
 edition = "2021"
 publish = false
 license = "MPL-2.0"
 
 [lib]
-path = "notes.rs"
+path = "lib.rs"
 crate-type = ["staticlib"]
 
 [profile.release]

@@ -26,5 +26,12 @@ WORKDIR /project
 COPY entrypoint.sh /opt/esp/entrypoint.sh
 # The monitor runs on the host side of the emulated UART.
 COPY --from=node:24-trixie-slim@sha256:fc3d17e5f2086c620cceb5410af6a7b1e44e6e3079865fbd991101784c896fe6 /usr/local/bin/node /usr/local/bin/node
+ARG TARGETARCH
+ENV PATH="/opt/rust/bin:/opt/tinygo/bin:/opt/go/bin:${PATH}" \
+    GOROOT=/opt/go TINYGOROOT=/opt/tinygo GOTOOLCHAIN=local \
+    CARGO_HOME=/opt/cargo
+RUN --mount=type=bind,source=install-cores.sh,target=/tmp/install-cores.sh \
+    bash /tmp/install-cores.sh "$TARGETARCH"
+ENV CARGO_NET_OFFLINE=true GOPROXY=off
 ENTRYPOINT ["/bin/bash", "/opt/esp/entrypoint.sh"]
 CMD ["idf.py", "build"]

@@ -68,14 +68,33 @@ static void label(int x, int y, const char *text, int scale, bool ink)
     }
 }
 
+static uint32_t note_next(const char **cursor)
+{
+    const unsigned char *p = (const unsigned char *)*cursor;
+    uint32_t c = *p++;
+    if (c >= 0x80) {
+        if (c < 0xc2 || c > 0xf4) return UINT32_MAX;
+        unsigned count = c < 0xe0 ? 1 : c < 0xf0 ? 2 : 3;
+        c &= 0x3fu >> count;
+        for (unsigned i = 0; i < count; ++i) {
+            if ((*p & 0xc0) != 0x80) return UINT32_MAX;
+            c = (c << 6) | (*p++ & 0x3f);
+        }
+        if ((count == 2 && c < 0x800) || (count == 3 && c < 0x10000) ||
+            (c >= 0xd800 && c <= 0xdfff) || c > 0x10ffff) return UINT32_MAX;
+    }
+    *cursor = (const char *)p;
+    return c;
+}
+
 static void preview(const Shell *shell)
 {
     label(166, 34, "Notes", 2, true);
-    if (!shell->storage || !*shell->note) {
-        label(16, 100, shell->storage ? "Empty note" : "Unavailable", 2, true);
+    if (!shell->core.storage || !*shell->core.note) {
+        label(16, 100, shell->core.storage ? "Empty note" : "Unavailable", 2, true);
         return;
     }
-    const char *text = shell->note;
+    const char *text = shell->core.note;
     int row = 0, col = 0;
     while (*text) {
         uint32_t c = note_next(&text);
@@ -115,19 +134,19 @@ static void logo(int byte_x, int y)
 void screen_draw(const Shell *shell)
 {
     memset(pixels, 0, sizeof pixels);
-    if (shell->page == SPLASH) {
+    if (shell->core.page == SPLASH) {
         logo(8, 139);
         return;
     }
     logo(2, 14);
     rectangle(16, 70, 208, 2, true);
     rectangle(16, 268, 208, 2, true);
-    if (shell->page == HOME) {
+    if (shell->core.page == HOME) {
         label(178, 34, "Home", 2, true);
         static const char *names[] = {"Status", "About", "Notes"};
         for (unsigned i = 0; i < 3; ++i) {
             int y = 84 + 60 * i;
-            bool selected = i == shell->selection;
+            bool selected = i == shell->core.selection;
             if (selected) rectangle(16, y, 208, 52, true);
             label(30, y + 16, names[i], 3, !selected);
             label(195, y + 16, ">", 3, !selected);
@@ -135,15 +154,15 @@ void screen_draw(const Shell *shell)
         label(16, 287, "Up Down     Open", 2, true);
     } else {
         label(16, 287, "< Back", 2, true);
-        if (shell->page == STATUS) {
+        if (shell->core.page == STATUS) {
             char heap[24];
             snprintf(heap, sizeof heap, "%lu B", (unsigned long)shell->platform->free_heap());
             label(154, 34, "Status", 2, true);
             label(16, 100, "Heap free", 2, true);
             label(16, 127, heap, 3, true);
             label(16, 183, "Storage", 2, true);
-            label(16, 210, shell->storage ? "Ready" : "Unavailable", 3, true);
-        } else if (shell->page == NOTES) {
+            label(16, 210, shell->core.storage ? "Ready" : "Unavailable", 3, true);
+        } else if (shell->core.page == NOTES) {
             preview(shell);
         } else {
             label(166, 34, "About", 2, true);

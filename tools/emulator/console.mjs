@@ -13,7 +13,8 @@ export const commands = new Set([
 export const limit = 512;
 
 class Console {
-  constructor(build, path) {
+  constructor({ build, core }, path) {
+    this.core = core;
     this.digest = createHash('sha256').update(readFileSync(join(build, 'tasc.elf'))).digest('hex').slice(0, 8);
     this.child = spawn('idf.py', qemuArgs(build, path), {
       stdio: ['pipe', 'pipe', 'inherit'], detached: true,
@@ -63,7 +64,7 @@ class Console {
   async boot() {
     const lines = await this.until('System ready.', 300000);
     const build = 'Build: ' + this.digest;
-    if (![build, 'tasc.', 'Target: esp32s3', 'Storage: ready', 'Home'].every(line => lines.includes(line))
+    if (![build, 'Core: ' + this.core, 'tasc.', 'Target: esp32s3', 'Storage: ready', 'Home'].every(line => lines.includes(line))
       || !lines.some(line => /^Heap free: [1-9]\d* bytes$/.test(line))) {
       throw new Error('Invalid boot report or mismatched ELF');
     }
@@ -90,7 +91,7 @@ class Console {
     if (rows.length !== 320 || rows.some(row => !/^[0-9a-f]{60}$/.test(row))) {
       throw new Error('Invalid 240 × 320 monochrome frame');
     }
-    const state = { boot: this.banner, pixels: rows.join(''), output: [] };
+    const state = { core: this.core, boot: this.banner, pixels: rows.join(''), output: [] };
     for (const line of log) {
       if (line.startsWith('NOTE ')) {
         if (!/^NOTE (?:[0-9a-f]{2}){0,512}$/.test(line)) throw new Error('Notes unavailable');
@@ -104,13 +105,23 @@ class Console {
   }
 }
 
-export async function runDevice(build, layout, path, run) {
+export async function startDevice(layout, path) {
   prepareFlash(layout, path);
-  const device = new Console(build, path);
+  const device = new Console(layout, path);
+  try {
+    await device.boot();
+    return device;
+  } catch (error) {
+    await device.close();
+    throw error;
+  }
+}
+
+export async function runDevice(layout, path, run) {
+  const device = await startDevice(layout, path);
   const stop = () => { void device.close(); };
   process.once('SIGTERM', stop);
   try {
-    await device.boot();
     return await run(device);
   } finally {
     process.off('SIGTERM', stop);

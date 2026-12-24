@@ -2,10 +2,7 @@
 #pragma once
 
 #include <stdbool.h>
-#include <stdint.h>
-
-enum { NOTE_BYTES = 512 };
-typedef enum { SPLASH, HOME, STATUS, ABOUT, NOTES } Page;
+#include "core.h"
 
 typedef struct {
     const char *target;
@@ -19,17 +16,13 @@ typedef struct {
 
 typedef struct {
     const Platform *platform;
-    Page page;
-    unsigned selection;
-    bool storage;
+    CoreState core;
     bool invalid;
-    char note[NOTE_BYTES + 1];
+    uint8_t draft[NOTE_BYTES + 1];
     char input[sizeof "note set " + 2 * NOTE_BYTES];
     unsigned used;
 } Shell;
 
-// Advances by one UTF-8 scalar, or returns UINT32_MAX for malformed input.
-uint32_t note_next(const char **cursor);
 void shell_boot(Shell *shell, const Platform *platform);
 // Returns true only for a complete, valid reboot command.
 bool shell_receive(Shell *shell, unsigned char byte);

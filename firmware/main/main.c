@@ -64,6 +64,9 @@ void app_main(void)
     const esp_app_desc_t *app = esp_app_get_description();
     const uint8_t *hash = app->app_elf_sha256;
     printf("Build: %02x%02x%02x%02x\n", hash[0], hash[1], hash[2], hash[3]);
+    const uint32_t core = tasc_identity();
+    ESP_ERROR_CHECK(core == TASC_EXPECTED_CORE ? ESP_OK : ESP_ERR_INVALID_STATE);
+    printf("Core: %s\n", core == CORE_RUST ? "rust" : "tinygo");
     const Platform platform = {
         .target = CONFIG_IDF_TARGET,
         .version = app->version,

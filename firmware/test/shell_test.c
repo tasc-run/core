@@ -24,12 +24,12 @@ static uint32_t free_heap(void) { return 98765; }
 static bool init_storage(void) { return storage_ready; }
 static char stored[NOTE_BYTES + 1];
 static unsigned writes;
-static bool fail_save, fail_load;
+static bool fail_save, fail_load, corrupt_readback;
 
 static bool load_note(char *text)
 {
     if (fail_load) return false;
-    strcpy(text, stored);
+    strcpy(text, corrupt_readback ? "Different" : stored);
     return true;
 }
 
@@ -78,7 +78,7 @@ static void frame(void)
 static void notes(void)
 {
     send("home\nup\nopen\n");
-    assert(shell.page == NOTES && strstr(output, "> Notes\nNotes\nNOTE \n"));
+    assert(shell.core.page == NOTES && strstr(output, "> Notes\nNotes\nNOTE \n"));
     frame();
     char empty[sizeof output];
     strcpy(empty, output);
@@ -122,7 +122,7 @@ static void notes(void)
     assert(!strcmp(output, "Notes\nNOTE ERROR\n"));
     reset_output();
     shell_boot(&shell, &platform);
-    assert(!strcmp(shell.note, stored));
+    assert(!strcmp(shell.core.note, stored));
     char command[9 + 2 * (NOTE_BYTES + 1) + 2] = "note set ";
     for (int i = 0; i <= NOTE_BYTES; ++i) memcpy(command + 9 + 2*i, "61", 2);
     strcpy(command + 9 + 2*(NOTE_BYTES + 1), "\n");
@@ -151,10 +151,22 @@ static void notes(void)
     send("note clear\n");
     assert(!strcmp(output, "NOTE ERROR\n") && !strcmp(stored, "Verify"));
     fail_load = false;
+    reset_output();
+    shell_boot(&shell, &platform);
+    corrupt_readback = true;
+    send("write New\n");
+    assert(!strcmp(output, "NOTE ERROR\n") && !shell.core.storage);
+    assert(!strcmp(shell.core.note, "Verify"));
+    send("write blocked\n");
+    assert(!strcmp(output, "NOTE ERROR\n") && !strcmp(stored, "New"));
+    corrupt_readback = false;
+    strcpy(stored, "Verify");
 }
 
 int main(void)
 {
+    assert(tasc_identity() == EXPECTED_ID);
+    printf("Testing Core %s\n", tasc_identity() == CORE_RUST ? "Rust" : "TinyGo (host Go)");
     storage_ready = true;
     shell_boot(&shell, &platform);
     assert(strcmp(output, "tasc.\nTasc firmware 0.1.0-dev\nTarget: esp32s3\n"
@@ -172,7 +184,7 @@ int main(void)
     assert(strcmp(output, "About\n0.1.0-dev\n") == 0);
     frame();
     send("back\nup\nopen\n");
-    assert(shell.page == STATUS && strstr(output, "Heap free: 98765 bytes\n"));
+    assert(shell.core.page == STATUS && strstr(output, "Heap free: 98765 bytes\n"));
     frame();
     send("splash\n");
     assert(strcmp(output, "tasc.\n") == 0);

@@ -1,12 +1,22 @@
 // SPDX-License-Identifier: MPL-2.0
 // ESP-IDF regenerates qemu_flash.bin by default. Keep it pristine for CI.
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { existsSync, readFileSync, renameSync, writeFileSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-export function buildImage(build) {
-  execFileSync('idf.py', ['-B', build, 'build'], { stdio: 'inherit' });
+export const cores = Object.freeze(['rust', 'tinygo']);
+export function selectCore(core = process.env.TASC_CORE ?? 'rust') {
+  if (!cores.includes(core)) throw new Error('Expected Core rust or tinygo');
+  return core;
+}
+
+export async function buildImage(core = selectCore(), screen = false) {
+  const build = join(screen ? 'build/screen' : 'build', selectCore(core));
+  const compiler = spawn('idf.py', ['-B', build, '-DTASC_CORE=' + core, 'build'], { stdio: 'inherit' });
+  const [code] = await once(compiler, 'close');
+  if (code !== 0) throw new Error('Failed to build Core ' + core);
   const config = JSON.parse(readFileSync(join(build, 'flasher_args.json')));
   const size = config.flash_settings.flash_size;
   execFileSync('python', ['-m', 'esptool', '--chip=esp32s3', 'merge-bin',
@@ -25,7 +35,7 @@ export function buildImage(build) {
   const end = start + Number(nvs[2]) * ({ K: 1024, M: 1048576 }[nvs[3]] ?? 1);
   const image = readFileSync(join(build, 'qemu_flash.bin'));
   if (!start || end <= start || end > image.length) throw new Error('Invalid NVS bounds');
-  return { image, tableOffset: Number(table.offset), table: readFileSync(file), start, end };
+  return { core, build, image, tableOffset: Number(table.offset), table: readFileSync(file), start, end };
 }
 
 export function prepareFlash({ image, tableOffset, table, start, end }, path) {
@@ -54,8 +64,9 @@ export function qemuArgs(build, path) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const path = '/data/terminal.bin';
-  prepareFlash(buildImage('build'), path);
-  const result = spawnSync('idf.py', qemuArgs('build', path), { stdio: 'inherit' });
+  const layout = await buildImage();
+  prepareFlash(layout, path);
+  const result = spawnSync('idf.py', qemuArgs(layout.build, path), { stdio: 'inherit' });
   if (result.error) throw result.error;
   process.exitCode = result.status ?? 1;
 }

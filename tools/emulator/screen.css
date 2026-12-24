@@ -14,6 +14,12 @@ canvas{display:block;width:100%;image-rendering:pixelated;background:var(--paper
 figcaption{margin-top:12px}
 #state{display:flex;align-items:center;gap:8px;margin:0}
 #state:before{content:"";height:9px;width:9px;background:#ff5626}
+.cores{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:18px 0 8px}
+.cores button{text-align:left;padding:9px 14px;position:relative;font-size:18px;font-weight:600}
+.cores span{display:block;font:11px/1.5 ui-monospace,monospace;text-transform:uppercase;letter-spacing:.04em}
+.cores button[aria-pressed=true]{color:var(--bg);background:var(--fg);opacity:1}
+.cores button[aria-pressed=true]:after{content:"";width:9px;height:9px;background:#ff5626;position:absolute;top:14px;right:13px}
+.core-hint{margin:0 0 22px;font-size:14px}
 h1{font-size:clamp(32px,4vw,48px);letter-spacing:-.06em;margin:12px 0;line-height:1.04}
 button{color:inherit;background:transparent;border:1px solid var(--fg);border-radius:3px;min-height:44px;font:inherit;font-weight:500;cursor:pointer;padding:0 12px}
 button:focus-visible,summary:focus-visible,textarea:focus-visible{outline:2px solid #ff5626;outline-offset:3px}

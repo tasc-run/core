@@ -1,0 +1,145 @@
+// SPDX-License-Identifier: MPL-2.0
+package main
+
+import (
+	"bytes"
+	"encoding/hex"
+	"strings"
+	"testing"
+	"unsafe"
+)
+
+type fixture struct {
+	state coreState
+	draft [limit + 1]byte
+}
+
+func (f *fixture) step(event uint32, text string) uint32 {
+	data := []byte(text)
+	return coreStep(event, &f.state, unsafe.SliceData(data), uint32(len(data)), &f.draft[0])
+}
+
+func TestABIAndNavigation(t *testing.T) {
+	var f fixture
+	if coreIdentity() != 2 || unsafe.Sizeof(f.state) != 516 || unsafe.Offsetof(f.state.note) != 3 {
+		t.Fatal("incompatible TinyGo ABI")
+	}
+	if f.step(boot, "") != show || f.state != (coreState{page: home, storage: 1}) {
+		t.Fatal("expected Home and usable empty storage")
+	}
+	for _, v := range []struct {
+		line            string
+		action          uint32
+		page, selection byte
+	}{
+		{"open", show, status, 0}, {"down", unknown, status, 0},
+		{"back", show, home, 0}, {"up", show, home, 2}, {"open", show, notes, 2},
+		{"home", show, home, 2}, {"down", show, home, 0}, {"down", show, home, 1},
+		{"open", show, about, 1}, {"help", help, about, 1}, {"frame", frame, about, 1},
+		{"splash", show, splash, 1}, {"open", unknown, splash, 1}, {"status", show, status, 1},
+		{"notes", show, notes, 1}, {"reboot", reboot, notes, 1}, {"reboot!", unknown, notes, 1},
+	} {
+		if got := f.step(command, v.line); got != v.action || f.state.page != v.page || f.state.selection != v.selection {
+			t.Fatalf("%q returned %d, page %d, selection %d", v.line, got, f.state.page, f.state.selection)
+		}
+	}
+}
+
+func TestPersistentEdits(t *testing.T) {
+	var f fixture
+	f.step(boot, "old")
+	current := "old"
+	full := strings.Repeat("è", limit/2)
+	for _, v := range []struct{ line, text string }{
+		{"write Caffè!", "Caffè!"},
+		{"note set 610A7265626f6f740af09f8c8d", "a\nreboot\n🌍"},
+		{"note set " + hex.EncodeToString([]byte(full)), full},
+		{"note clear", ""},
+	} {
+		if f.step(command, v.line) != write || !matches(f.draft[:], []byte(v.text)) ||
+			!matches(f.state.note[:], []byte(current)) {
+			t.Fatal("edit changed the committed note or staged the wrong bytes")
+		}
+		if f.step(readback, v.text) != saved || f.state.page != notes || !matches(f.state.note[:], []byte(v.text)) {
+			t.Fatal("verified readback did not commit")
+		}
+		current = v.text
+		f.step(command, "home")
+		if f.step(command, v.line) != saved || f.state.page != notes {
+			t.Fatal("unchanged edit requested a redundant write")
+		}
+	}
+	if f.state.note != [limit + 1]byte{} {
+		t.Fatal("clear retained previous note bytes in RAM")
+	}
+	if f.draft != [limit + 1]byte{} {
+		t.Fatal("clear retained previous bytes in the draft")
+	}
+}
+
+func TestInvalidInputAndReadback(t *testing.T) {
+	var f fixture
+	f.step(boot, "old")
+	original := f.state
+	for _, line := range []string{
+		"note clear!", "write ", "note set ", "note set 1", "note set x0", "note set 0079",
+		"note set 0d", "note set c29f", "note set c080", "note set eda080", "note set f4908080",
+		"write \xff", "write \t", "write " + strings.Repeat("a", 513), "note set " + strings.Repeat("61", 513),
+	} {
+		if f.step(command, line) != failure || f.state != original {
+			t.Fatalf("invalid input accepted or changed state: %q", line)
+		}
+	}
+	for _, actual := range []string{"ne", "newer", "bad", "n\x00w", "\xff"} {
+		f.step(boot, "old")
+		if f.step(command, "write new") != write || f.step(readback, actual) != failure ||
+			f.state.storage != 0 || f.state.note != original.note || f.step(command, "note clear") != failure {
+			t.Fatalf("unverified readback %q was trusted", actual)
+		}
+	}
+}
+
+func TestUnavailableStorageAndInvalidEvents(t *testing.T) {
+	var f fixture
+	f.step(boot, "old")
+	f.step(command, "write new")
+	if coreStep(readback, &f.state, nil, ^uint32(0), &f.draft[0]) != failure || f.state.storage != 0 {
+		t.Fatal("failed commit must disable further writes")
+	}
+	if coreStep(boot, &f.state, nil, ^uint32(0), nil) != show || f.state != (coreState{page: home}) {
+		t.Fatal("failed storage must allow a clean degraded boot")
+	}
+	if f.step(command, "notes") != show || f.step(command, "write new") != failure {
+		t.Fatal("degraded device must permit navigation but block writes")
+	}
+	for _, stored := range []string{"\x00", "\xff", strings.Repeat("x", 513)} {
+		if f.step(boot, stored) != show || f.state.storage != 0 {
+			t.Fatal("invalid persisted bytes reported as usable")
+		}
+	}
+	if f.step(boot, "new") != show || !matches(f.state.note[:], []byte("new")) || f.state.storage != 1 {
+		t.Fatal("clean restart did not recover")
+	}
+	if coreStep(99, &f.state, nil, 0, nil) != failure || coreStep(command, nil, nil, 0, nil) != failure ||
+		coreStep(command, &f.state, nil, 10, nil) != failure {
+		t.Fatal("invalid input accepted")
+	}
+	f.state.selection = 255
+	if f.step(command, "open") != failure {
+		t.Fatal("invalid menu selection opened a page")
+	}
+}
+
+func TestNoHeapAllocation(t *testing.T) {
+	var f fixture
+	line := []byte("write Caffè")
+	note := bytes.TrimPrefix(line, []byte("write "))
+	n := testing.AllocsPerRun(100, func() {
+		coreStep(boot, &f.state, nil, 0, nil)
+		coreStep(command, &f.state, &line[0], uint32(len(line)), &f.draft[0])
+		coreStep(readback, &f.state, &note[0], uint32(len(note)), &f.draft[0])
+	})
+	if n != 0 {
+		t.Fatalf("allocations per boot, write and readback: %v", n)
+	}
+}

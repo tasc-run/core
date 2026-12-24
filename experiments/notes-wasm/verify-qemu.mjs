@@ -8,13 +8,13 @@ import { runDevice } from '/emulator/console.mjs';
 import { buildImage } from '/emulator/flash.mjs';
 import { launch } from './host.ts';
 
-const layout = buildImage('build');
+const layout = await buildImage();
 const folder = mkdtempSync(join(tmpdir(), 'tasc-guest-'));
 const encode = text => new TextEncoder().encode(text);
 const decode = bytes => new TextDecoder('utf-8', { fatal: true }).decode(bytes);
 
 async function round(language, expected, next) {
-  await runDevice('build', layout, join(folder, 'device.bin'), async device => {
+  await runDevice(layout, join(folder, 'device.bin'), async device => {
     const restored = await device.snapshot('notes');
     let pending;
     const app = await launch(language, {

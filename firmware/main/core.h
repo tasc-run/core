@@ -1,0 +1,25 @@
+// SPDX-License-Identifier: MPL-2.0
+#pragma once
+#include <stdint.h>
+
+// Shared, allocation-free ABI. A single firmware image links exactly one core.
+enum { NOTE_BYTES = 512, CORE_RUST = 1, CORE_TINYGO = 2 };
+typedef enum { SPLASH, HOME, STATUS, ABOUT, NOTES } Page;
+typedef enum { BOOT, COMMAND, WRITE_RESULT } Event;
+typedef enum { SHOW = 1, HELP, FRAME, REBOOT, UNKNOWN, WRITE, SAVED, ERROR_NOTE } Action;
+
+typedef struct {
+    uint8_t page;
+    uint8_t selection;
+    uint8_t storage;
+    char note[NOTE_BYTES + 1];
+} CoreState;
+_Static_assert(sizeof(CoreState) == 516, "Core ABI size mismatch");
+
+uint32_t tasc_identity(void);
+// BOOT and WRITE_RESULT receive the stored bytes or UINT32_MAX on I/O failure.
+// COMMAND receives a complete line without the delimiter. On WRITE the driver
+// must persist draft and return WRITE_RESULT with the same draft and readback.
+// All buffers are disjoint, owned by the caller and borrowed for this call only.
+uint32_t tasc_step(uint32_t event, CoreState *state, const uint8_t *input,
+                   uint32_t length, uint8_t draft[NOTE_BYTES + 1]);

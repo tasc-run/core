@@ -23,13 +23,11 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-      - name: Test the simulator and portable shell
-        run: |
-          node --test
-          sh firmware/test/run.sh
+      - name: Test the simulator and emulator tooling
+        run: node --test
       - name: Build the ESP-IDF environment
-        run: docker build --tag tasc-local/firmware:idf-6.1.1 docker/firmware
-      - name: Compile and exercise the firmware in QEMU
+        run: docker build --tag tasc-local/firmware:dual-idf-6.1.1 docker/firmware
+      - name: Run both cores, common driver tests and cross-boot compatibility in QEMU
         run: |
           mkdir -p firmware/build
           docker run --rm --init --network none --cap-drop ALL \
@@ -37,15 +35,19 @@ jobs:
             -v "$PWD/firmware:/project:ro" \
             -v "$PWD/firmware/build:/project/build" \
             -v "$PWD/tools/emulator:/emulator:ro" \
-            tasc-local/firmware:idf-6.1.1 node /emulator/smoke.mjs
-      - name: Save the emulator build
+            tasc-local/firmware:dual-idf-6.1.1 sh -ec 'sh test/run.sh && node /emulator/smoke.mjs both'
+      - name: Save both emulator builds without writable device storage
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: tasc-qemu-only-${{ github.sha }}
           path: |
-            firmware/build/tasc.elf
-            firmware/build/tasc.bin
-            firmware/build/qemu_flash.bin
-            firmware/build/sdkconfig
+            firmware/build/rust/tasc.elf
+            firmware/build/rust/tasc.bin
+            firmware/build/rust/qemu_flash.bin
+            firmware/build/rust/sdkconfig
+            firmware/build/tinygo/tasc.elf
+            firmware/build/tinygo/tasc.bin
+            firmware/build/tinygo/qemu_flash.bin
+            firmware/build/tinygo/sdkconfig
           if-no-files-found: error
           retention-days: 7
