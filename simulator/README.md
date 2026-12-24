@@ -1,0 +1,30 @@
+# Tasc local simulator
+
+Explore the interface in a browser before a board is available. The simulator runs JavaScript and uses Core's theme and control tokens. The [firmware](../firmware/) boots separately in QEMU. The screen has a portrait 3:4 aspect ratio and scales to the viewport. It does not measure e-paper refresh, battery life or memory use.
+
+## Run
+
+From the Core checkout, use Node.js 22.23.4 or newer.
+
+```sh
+node simulator/server.mjs
+```
+
+Open [the simulator](http://127.0.0.1:4177/). The server binds to loopback by default. Override `PORT` to change the port. If you set `HOST=0.0.0.0` inside a container, publish the port to loopback on the host. Mount both `simulator/` and `src/`. Restart the server after editing the assets.
+
+Run the model and HTTP tests without installing any packages.
+
+```sh
+node --test simulator/simulator.test.mjs
+```
+
+## Walkthrough
+
+1. After the splash, press Enter to open Notes. Type a line, then press Escape to return Home. Use the up and down arrow keys to move through a menu. Tab and Shift+Tab reach the other controls. Enter inside the note creates a new line.
+2. Select Cartridges and choose Focus, or press the Focus button beside the device. Open Timer, choose a duration and press Start. The timer continues when you leave Timer or switch cartridges. Pause, resume and reset from Timer.
+3. Reopen Notes. The same text should appear. Switch back to Essential to see Clock, which uses the browser's local time.
+4. In Settings, change the theme or choose System to follow the host. Restart simulator returns to the splash and clears the running timer.
+
+The note, cartridge and theme use a single local storage entry, `tasc.simulator.v1`, scoped to the origin. Reloading clears the timer. If storage is unavailable or full, keep the page open to retain edits. Use disposable text on shared machines. Clear the note in Notes or remove the site's storage to erase it.
+
+Essential and Focus are browser demonstrations. They do not load executable code from cartridge manifests. The [wordmark](wordmark.svg) and [symbol](symbol.svg) are copies of the [Workspace masters](https://github.com/tasc-run/workspace/tree/main/design-system) and remain subject to the [brand policy](https://github.com/tasc-run/.github/blob/main/BRAND.md).

@@ -58,4 +58,6 @@ These standalone SVGs can be copied into a static site. They illustrate states w
 
 ## Device work
 
-Firmware, native services, WebAssembly execution, the TSX compiler, compiled UI framework and SDK are planned. The SVG example runs only on the host. No physical T-Deck Pro has been tested. Use the [first-board protocol](hardware/t-deck-pro.md) and [blank run record](hardware/run-template.md) to document the original firmware before any flash and test future Tasc builds separately.
+The [browser simulator](../simulator/) runs independent host-side app prototypes. The [ESP32-S3 firmware](../firmware/) runs a small C shell under ESP-IDF with a serial console and a one-bit display buffer. The [QEMU screen](../tools/emulator/) reads that buffer directly. The WebAssembly runtime and compiler are planned.
+
+No physical T-Deck Pro has been tested. Use the [first-board protocol](hardware/t-deck-pro.md) and [blank run record](hardware/run-template.md) to document the original firmware before any flash and test future Tasc builds separately.

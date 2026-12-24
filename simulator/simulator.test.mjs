@@ -1,0 +1,77 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { resolveTheme } from '../src/theme.mjs';
+import { createSimulator } from './server.mjs';
+import { countdown, homeItems, load, move, remaining, save, timer, toggle } from './model.mjs';
+
+test('both cartridges expose Notes and preserve app order with wrapping navigation', () => {
+  assert.deepEqual(homeItems('Essential'), ['Notes', 'Clock', 'Cartridges', 'Settings']);
+  assert.deepEqual(homeItems('Focus'), ['Timer', 'Notes', 'Cartridges', 'Settings']);
+  assert.equal(move(0, -1, 4), 3);
+  assert.equal(move(3, 1, 4), 0);
+  assert.equal(move(1, 1, 2), 0);
+});
+
+test('switches and reloads preserve the same note, including literal markup', () => {
+  const values = new Map();
+  const storage = {
+    getItem: key => values.get(key) ?? null,
+    setItem: (key, value) => values.set(key, value),
+  };
+  const state = load(storage);
+  state.note = 'Two lines\n<script>literal text</script>';
+  assert.ok(save(storage, state));
+  state.cartridge = 'Focus';
+  state.theme = 'dark';
+  assert.ok(save(storage, state));
+  assert.deepEqual(load(storage), state);
+  assert.equal(values.size, 1);
+});
+
+test('storage denial, corruption and unknown cartridge IDs do not prevent boot', () => {
+  const defaults = { theme: 'system', cartridge: 'Essential', note: '' };
+  assert.deepEqual(load(undefined), defaults);
+  assert.deepEqual(load({ getItem: () => '{' }), defaults);
+  assert.deepEqual(load({ getItem: () => '{"cartridge":"__proto__","theme":"custom","note":42}' }), defaults);
+  assert.equal(save({ setItem() { throw new Error('quota'); } }, defaults), false);
+});
+
+test('pause, resume and tab suspension use elapsed time without drift', () => {
+  let clock = timer(1);
+  assert.equal(countdown(remaining(clock, 1000)), '01:00');
+  clock = toggle(clock, 1000);
+  assert.equal(countdown(remaining(clock, 1001)), '01:00');
+  clock = toggle(clock, 2500);
+  assert.equal(remaining(clock, 9000), 58500);
+  clock = toggle(clock, 9000);
+  assert.equal(countdown(remaining(clock, 67499)), '00:01');
+  assert.equal(countdown(remaining(clock, 100000)), '00:00');
+  assert.equal(remaining(toggle(clock, 100000), 100000), 60000);
+  assert.throws(() => timer(-1), RangeError);
+});
+
+test('loopback server exposes the prototype and Core palettes only', async t => {
+  const server = createSimulator();
+  t.after(() => server.close());
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const get = (path, method = 'GET') => fetch('http://127.0.0.1:' + server.address().port + path, { method });
+  const page = await get('/');
+  assert.match(page.headers.get('content-security-policy'), /connect-src 'none'/);
+  const html = await page.text();
+  assert.match(html, /<title>Tasc/);
+  const paths = Array.from(html.matchAll(/(?:href|src)="(.*?)"/g), match => match[1]);
+  for (const path of [...paths, '/model.mjs', '/wordmark.svg']) {
+    assert.ok(path.startsWith('/'));
+    const response = await get(path);
+    assert.equal(response.status, 200);
+    assert.ok((await response.text()).length);
+  }
+  const css = await (await get('/tokens.css')).text();
+  for (const theme of ['light', 'dark']) assert.ok(css.includes('--paper:' + resolveTheme(theme).canvas));
+  assert.equal((await get('/app.mjs', 'HEAD')).headers.get('content-type'), 'text/javascript; charset=utf-8');
+  assert.equal((await get('/server.mjs')).status, 404);
+  assert.equal((await get('/%2e%2e%2f.git/config')).status, 404);
+  assert.equal((await get('/', 'POST')).status, 405);
+});

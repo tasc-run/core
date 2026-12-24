@@ -2,7 +2,7 @@
 
 # Tasc / Core
 
-Operating system, WebAssembly runtime, TSX compiler, UI and SDK for Tasc. Start with the host-side cartridge inspector and UI preview.
+Tasc operating system experiments. Boot the [ESP32-S3 firmware](firmware/) in QEMU or try the [interactive simulator](simulator/) in your browser.
 
 [Documentation](docs/index.md) · [Roadmap](https://github.com/orgs/tasc-run/projects/1) · [Discussions](https://github.com/tasc-run/.github/discussions) · [Contributing](https://github.com/tasc-run/.github/blob/main/CONTRIBUTING.md)
 
@@ -10,9 +10,11 @@ Operating system, WebAssembly runtime, TSX compiler, UI and SDK for Tasc. Start 
 
 **Early development — establishing the foundations.**
 
-The experimental host tools validate cartridge manifests and render an SVG application list with System, Light and Dark preferences. The [shared control previews](docs/index.md#shared-controls) illustrate focus and selection on the host. The OS, compiler, runtime, compiled UI framework and SDK are planned. Device support requires hardware validation.
+The experimental firmware boots a serial shell, checks storage and draws monochrome screens. The browser simulator lets you use Notes, Clock and Timer and switch between two cartridges. The host tools also validate manifests and render [shared controls](docs/index.md#shared-controls). The WebAssembly runtime, TSX compiler, compiled UI framework and SDK are planned. No physical T-Deck Pro has been validated.
 
 ## Development
+
+With Docker Compose and the sibling [Workspace](https://github.com/tasc-run/workspace/blob/main/docs/index.md#run-tasc-locally), run `pnpm --dir ../workspace dev` for the [browser simulator](http://127.0.0.1:4177). Run `pnpm --dir ../workspace firmware:screen` for the [live QEMU screen](http://127.0.0.1:4178). Never flash the emulator image to a physical board.
 
 Use Node.js 22 or later. Clone [Registry](https://github.com/tasc-run/registry) alongside Core for the example.
 

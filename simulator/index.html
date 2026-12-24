@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en" data-theme="system">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tasc · Local simulator</title>
+  <link rel="icon" href="/symbol.svg">
+  <link rel="stylesheet" href="/tokens.css">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.mjs"></script>
+</head>
+<body>
+  <header>
+    <div class="brand"><span class="wordmark" role="img" aria-label="Tasc"></span>Simulator</div>
+    <label class="picker">Theme <span class="select"><select id="theme" aria-label="Theme"></select></span></label>
+  </header>
+  <main>
+    <section class="device" aria-label="Virtual device">
+      <div id="screen">
+        <div id="splash"><span class="wordmark" role="img" aria-label="Tasc"></span><small>Starting up</small></div>
+        <div id="running" hidden>
+          <div class="bar"><span id="active"></span><time id="time"></time></div>
+          <h1 id="page" tabindex="-1" aria-live="polite">Home</h1>
+          <div id="menu"></div>
+          <section id="notes" hidden>
+            <textarea id="note" aria-label="Note" placeholder="Write a note…" spellcheck="false"></textarea>
+            <p id="saved" role="status"></p>
+          </section>
+          <section id="clock" hidden>
+            <time id="wall"></time>
+            <p id="date"></p><small id="zone"></small>
+          </section>
+          <section id="timer" hidden>
+            <output id="remaining" aria-live="off"></output>
+            <label class="picker">Duration <span class="select"><select id="minutes"></select></span></label>
+            <div class="actions"><button id="toggle">Start</button><button id="reset">Reset</button></div>
+          </section>
+          <section id="settings" hidden>
+            <label class="picker">Theme <span class="select"><select id="appearance"></select></span></label>
+            <p>System follows the appearance of this device.</p>
+            <button id="restart">Restart simulator</button>
+          </section>
+        </div>
+      </div>
+      <nav aria-label="Device controls">
+        <button id="home" aria-label="Home" title="Home"><svg viewBox="0 0 24 24"><path d="M3 11 12 3 21 11V21H15V14H9V21H3Z"/></svg></button>
+        <button id="up" aria-label="Move up" title="Move up"><svg viewBox="0 0 24 24"><path d="M4 16 12 8 20 16"/></svg></button>
+        <button id="open" aria-label="Open selection" title="Open selection"><svg viewBox="0 0 24 24"><path d="M4 12 10 18 20 6"/></svg></button>
+        <button id="down" aria-label="Move down" title="Move down"><svg viewBox="0 0 24 24"><path d="M4 8 12 16 20 8"/></svg></button>
+        <button id="back" aria-label="Back" title="Back"><svg viewBox="0 0 24 24"><path d="M3 11H15Q21 11 21 17V20M10 4 3 11 10 18"/></svg></button>
+      </nav>
+    </section>
+
+    <aside aria-label="Simulator controls">
+      <small class="eyebrow">Local prototype</small>
+      <h2>Cartridge</h2>
+      <div id="cartridges" role="group" aria-label="Active cartridge">
+        <button data-id="Essential" aria-pressed="true">
+          <svg viewBox="0 0 40 40" aria-hidden="true"><path d="M1 1h10v10H1zM15 1h10v10H15zM29 1h10v10H29zM1 15h10v10H1zM29 15h10v10H29zM1 29h10v10H1zM15 29h10v10H15zM29 29h10v10H29z"/><path class="dot" d="M15 15h10v10H15z"/></svg>
+          <span>Essential<span>Notes and clock</span></span>
+        </button>
+        <button data-id="Focus" aria-pressed="false">
+          <svg viewBox="0 0 40 40" aria-hidden="true"><path d="M15 1h10v10H15zM1 15h10v10H1zM29 15h10v10H29zM15 29h10v10H15z"/><path class="dot" d="M15 15h10v10H15z"/></svg>
+          <span>Focus<span>Timer and notes</span></span>
+        </button>
+      </div>
+      <p id="storage" role="status">Both cartridges share one note in this browser.</p>
+      <h3>Keyboard</h3>
+      <dl>
+        <div><dt>Move through a menu</dt><dd><kbd>↑</kbd> <kbd>↓</kbd></dd></div>
+        <div><dt>Open selection</dt><dd><kbd>Enter</kbd></dd></div>
+        <div><dt>Return home</dt><dd><kbd>Esc</kbd></dd></div>
+      </dl>
+      <p class="caption">This browser simulates the interface. Firmware runs separately in QEMU.</p>
+    </aside>
+  </main>
+  <noscript>Enable JavaScript to run the local simulator.</noscript>
+</body>
+</html>

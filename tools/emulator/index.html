@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Tasc · Firmware monitor</title>
+  <link rel="stylesheet" href="/screen.css">
+  <script defer src="/screen.js"></script>
+</head>
+<body>
+  <header><strong role="img" aria-label="Tasc"></strong><span>Firmware monitor</span><small>ESP32-S3 / QEMU</small></header>
+  <main>
+    <figure>
+      <canvas width="240" height="320" aria-label="Monochrome screen received from firmware"></canvas>
+      <figcaption>240 × 320 <span>1 bit per pixel</span></figcaption>
+    </figure>
+    <section>
+      <p id="state" role="status">Connecting to QEMU…</p>
+      <h1>Device console</h1>
+      <p>Use the arrow keys to select a row. Press Enter to open it and Escape to return home.</p>
+      <div class="keys">
+        <button data-key="up">Up</button><button data-key="down">Down</button>
+        <button data-key="open">Open</button><button data-key="home">Home</button>
+      </div>
+      <details open><summary>Serial output</summary><pre id="output" aria-live="polite"></pre></details>
+      <footer><button data-key="splash">Show logo</button><button data-key="reboot">Restart firmware</button></footer>
+    </section>
+  </main>
+</body>
+</html>

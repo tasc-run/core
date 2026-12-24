@@ -1,0 +1,27 @@
+/* SPDX-License-Identifier: MPL-2.0 */
+:root{color-scheme:light dark;--paper:#f7f6ef;--slate:#303638;--bg:var(--paper);--fg:var(--slate);--line:#b3b5ae}
+@media(prefers-color-scheme:dark){:root{--bg:var(--slate);--fg:var(--paper);--line:#687072}}
+*{box-sizing:border-box}
+body{max-width:1040px;margin:0 auto;padding:0 clamp(20px,5vw,56px);font:17px/1.45 "Helvetica Neue",Helvetica,Arial,sans-serif;background:var(--bg);color:var(--fg)}
+header,footer,.keys,figcaption{display:flex;align-items:center;gap:12px}
+header{border-bottom:1px solid var(--fg);padding:22px 0;gap:22px}
+strong{display:block;width:77px;aspect-ratio:278 / 102;background:currentColor;mask:url(/wordmark.svg) center / contain no-repeat}
+small,figcaption,#state,summary{font:12px/1.5 ui-monospace,monospace;text-transform:uppercase;letter-spacing:.04em}
+small,figcaption span{margin-left:auto}
+main{display:grid;grid-template-columns: minmax(240px,360px) minmax(320px,1fr);align-items:center;gap:clamp(36px,8vw,108px);padding:clamp(36px,8vh,96px) 0}
+figure{margin:0}
+canvas{display:block;width:100%;image-rendering:pixelated;background:var(--paper);outline:1px solid var(--slate);outline-offset:-1px}
+figcaption{margin-top:12px}
+#state{display:flex;align-items:center;gap:8px;margin:0}
+#state:before{content:"";height:9px;width:9px;background:#ff5626}
+h1{font-size:clamp(32px,4vw,48px);letter-spacing:-.06em;margin:12px 0;line-height:1.04}
+button{color:inherit;background:transparent;border:1px solid var(--fg);border-radius:3px;min-height:44px;font:inherit;font-weight:500;cursor:pointer;padding:0 12px}
+button:focus-visible,summary:focus-visible{outline:2px solid #ff5626;outline-offset:3px}
+button:hover,button[data-key=open]{color:var(--bg);background:var(--fg)}
+button:disabled{opacity:.55}
+.keys{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+details{margin:24px 0;border-block:1px solid var(--line);padding:16px 0}
+summary{cursor:pointer}
+pre{height:11em;margin:12px 0 0;overflow:auto;white-space:pre-wrap;font:14px/1.35 ui-monospace,monospace}
+footer{justify-content:space-between}
+@media(max-width:720px){header{gap:12px;font-size:15px;padding:14px 0}main{display:flex;flex-direction:column;gap:28px;padding:26px 0}section{max-width:410px;width:100%}figure{width:min(65vw,260px)}small{font-size:10px;text-align:right}strong{width:60px}button{font-size:15px;padding:0 9px}figcaption{font-size:10px}}

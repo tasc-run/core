@@ -1,0 +1,11 @@
+cmake_minimum_required(VERSION 3.22)
+
+set(IDF_TARGET esp32s3 CACHE STRING "Tasc emulator target")
+if(NOT IDF_TARGET STREQUAL "esp32s3")
+    message(FATAL_ERROR "The initial Tasc emulator targets esp32s3 only")
+endif()
+set(SDKCONFIG "${CMAKE_BINARY_DIR}/sdkconfig" CACHE FILEPATH "Generated ESP-IDF configuration")
+set(PROJECT_VER "0.1.0-dev")
+include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+idf_build_set_property(MINIMAL_BUILD ON)
+project(tasc)
