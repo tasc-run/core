@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { accepts } from '../src/manifest.mjs';
+import { accepts } from '../src/manifest.ts';
 
 const valid = { format: 'tasc.cartridge.v0', id: 'field-notes', applications: ['notes', 'clock'] };
 

@@ -2,8 +2,8 @@ import metrics from '../src/ui/components.json' with { type: 'json' };
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { renderCartridge } from '../src/cartridge-view.mjs';
-import { resolveTheme } from '../src/theme.mjs';
+import { renderCartridge } from '../src/cartridge-view.ts';
+import { resolveTheme } from '../src/theme.ts';
 
 const manifest = { format: 'tasc.cartridge.v0', id: 'field-notes', applications: ['notes', 'clock'] };
 
@@ -20,8 +20,11 @@ test('explicit choices take precedence over the host', () => {
   assert.equal(resolveTheme('dark', 'light').mode, 'dark');
 });
 
-function luminance(hex) {
-  const [r, g, b] = hex.slice(1).match(/../g).map(pair => {
+function luminance(hex: string) {
+  const pairs = hex.slice(1).match(/../g);
+  assert.equal(pairs?.length, 3);
+  assert.ok(pairs);
+  const [r, g, b] = pairs.map(pair => {
     const channel = parseInt(pair, 16) / 255;
     return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
   });

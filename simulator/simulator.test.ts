@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { resolveTheme } from '../src/theme.mjs';
-import { createSimulator } from './server.mjs';
-import { countdown, homeItems, load, move, remaining, save, timer, toggle } from './model.mjs';
+import { resolveTheme } from '../src/theme.ts';
+import { createSimulator } from './server.ts';
+import { countdown, homeItems, load, move, remaining, save, timer, toggle } from './model.ts';
 
 test('both cartridges expose Notes and preserve app order with wrapping navigation', () => {
   assert.deepEqual(homeItems('Essential'), ['Notes', 'Clock', 'Cartridges', 'Settings']);
@@ -14,8 +14,8 @@ test('both cartridges expose Notes and preserve app order with wrapping navigati
 });
 
 test('switches and reloads preserve the same note, including literal markup', () => {
-  const values = new Map();
-  const storage = {
+  const values = new Map<string, string>();
+  const storage: Pick<Storage, 'getItem' | 'setItem'> = {
     getItem: key => values.get(key) ?? null,
     setItem: (key, value) => values.set(key, value),
   };
@@ -27,10 +27,11 @@ test('switches and reloads preserve the same note, including literal markup', ()
   assert.ok(save(storage, state));
   assert.deepEqual(load(storage), state);
   assert.equal(values.size, 1);
+  assert.equal(values.get('tasc.simulator.v1'), JSON.stringify(state));
 });
 
 test('storage denial, corruption and unknown cartridge IDs do not prevent boot', () => {
-  const defaults = { theme: 'system', cartridge: 'Essential', note: '' };
+  const defaults = { theme: 'system', cartridge: 'Essential', note: '' } as const;
   assert.deepEqual(load(undefined), defaults);
   assert.deepEqual(load({ getItem: () => '{' }), defaults);
   assert.deepEqual(load({ getItem: () => '{"cartridge":"__proto__","theme":"custom","note":42}' }), defaults);
@@ -53,16 +54,18 @@ test('pause, resume and tab suspension use elapsed time without drift', () => {
 
 test('loopback server exposes the prototype and Core palettes only', async t => {
   const server = createSimulator();
-  t.after(() => server.close());
+  t.after(() => { server.close(); });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
-  const get = (path, method = 'GET') => fetch('http://127.0.0.1:' + server.address().port + path, { method });
+  const address = server.address();
+  assert.ok(address && typeof address !== 'string');
+  const get = (path: string, method = 'GET') => fetch('http://127.0.0.1:' + address.port + path, { method });
   const page = await get('/');
-  assert.match(page.headers.get('content-security-policy'), /connect-src 'none'/);
+  assert.match(page.headers.get('content-security-policy') ?? '', /connect-src 'none'/);
   const html = await page.text();
   assert.match(html, /<title>Tasc/);
   const paths = Array.from(html.matchAll(/(?:href|src)="(.*?)"/g), match => match[1]);
-  for (const path of [...paths, '/model.mjs', '/wordmark.svg']) {
+  for (const path of [...paths, '/model.ts', '/wordmark.svg']) {
     assert.ok(path.startsWith('/'));
     const response = await get(path);
     assert.equal(response.status, 200);
@@ -70,8 +73,9 @@ test('loopback server exposes the prototype and Core palettes only', async t => 
   }
   const css = await (await get('/tokens.css')).text();
   for (const theme of ['light', 'dark']) assert.ok(css.includes('--paper:' + resolveTheme(theme).canvas));
-  assert.equal((await get('/app.mjs', 'HEAD')).headers.get('content-type'), 'text/javascript; charset=utf-8');
-  assert.equal((await get('/server.mjs')).status, 404);
+  assert.equal((await get('/app.ts', 'HEAD')).headers.get('content-type'), 'text/javascript; charset=utf-8');
+  assert.equal((await get('/server.ts')).status, 404);
+  assert.equal((await get('/src/theme.ts')).status, 404);
   assert.equal((await get('/%2e%2e%2f.git/config')).status, 404);
   assert.equal((await get('/', 'POST')).status, 405);
 });

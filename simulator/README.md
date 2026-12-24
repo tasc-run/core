@@ -1,21 +1,21 @@
 # Tasc local simulator
 
-Explore the interface in a browser before a board is available. The simulator runs JavaScript and uses Core's theme and control tokens. The [firmware](../firmware/) boots separately in QEMU. The screen has a portrait 3:4 aspect ratio and scales to the viewport. It does not measure e-paper refresh, battery life or memory use.
+Explore the interface in a browser before a board is available. The TypeScript simulator uses Core's theme and control tokens. The [firmware](../firmware/) boots separately in QEMU. The screen has a portrait 3:4 aspect ratio and scales to the viewport. It does not measure e-paper refresh, battery life or memory use.
 
 ## Run
 
 From the Core checkout, use Node.js 22.23.4 or newer.
 
 ```sh
-node simulator/server.mjs
+node simulator/server.ts
 ```
 
-Open [the simulator](http://127.0.0.1:4177/). The server binds to loopback by default. Override `PORT` to change the port. If you set `HOST=0.0.0.0` inside a container, publish the port to loopback on the host. Mount both `simulator/` and `src/`. Restart the server after editing the assets.
+Open [the simulator](http://127.0.0.1:4177/). The server binds to loopback by default. Override `PORT` to change the port. If you set `HOST=0.0.0.0` inside a container, publish the port to loopback on the host. Mount `package.json`, `simulator/` and `src/`. Node strips the types from the two browser modules at startup and serves them as JavaScript. Restart the server after editing the assets.
 
 Run the model and HTTP tests without installing any packages.
 
 ```sh
-node --test simulator/simulator.test.mjs
+node --test simulator/simulator.test.ts
 ```
 
 ## Walkthrough

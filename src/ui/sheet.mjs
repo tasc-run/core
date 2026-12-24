@@ -1,4 +1,4 @@
-import { renderComponents } from './components.mjs';
+import { renderComponents } from './components.ts';
 
 const [mode, ...extra] = process.argv.slice(2);
 if (!['light', 'dark'].includes(mode) || extra.length) {

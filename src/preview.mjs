@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { renderCartridge } from './cartridge-view.mjs';
+import { renderCartridge } from './cartridge-view.ts';
 
 const [file, preference, system, ...extra] = process.argv.slice(2);
 try {

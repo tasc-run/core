@@ -1,15 +1,28 @@
-import { cartridges, homeItems, move, preferences, load, save, timer, durations, remaining, toggle, countdown } from './model.mjs';
+import {
+  type App, type Cartridge, cartridges, isCartridge, homeItems, move, preferences,
+  load, save, timer, durations, remaining, toggle, countdown,
+} from './model.ts';
 
-const $ = id => document.getElementById(id);
-let storage;
+function $<T extends HTMLElement = HTMLElement>(id: string): T {
+  const element = document.querySelector<T>('#' + id);
+  if (!element) throw new Error('Missing simulator element ' + id);
+  return element;
+}
+
+let storage: Storage | undefined;
 try { storage = window.localStorage; } catch { /* Continue in memory. */ }
 
 const state = load(storage);
-const themes = [$('theme'), $('appearance')];
-let screen = 'Boot';
+const themes = [$<HTMLSelectElement>('theme'), $<HTMLSelectElement>('appearance')];
+const minutes = $<HTMLSelectElement>('minutes');
+const note = $<HTMLTextAreaElement>('note');
+const navigation = ['up', 'down', 'open'].map(id => $<HTMLButtonElement>(id));
+const back = $<HTMLButtonElement>('back');
+type Page = App | 'Home';
+let screen: Page | 'Boot' = 'Boot';
 let position = 0;
 let clock = timer();
-let bootTimeout;
+let bootTimeout: number | undefined;
 
 function persist() {
   const saved = save(storage, state);
@@ -26,82 +39,87 @@ function appearance() {
 for (const select of themes) {
   for (const name of preferences) select.add(new Option(name[0].toUpperCase() + name.slice(1), name));
   select.onchange = () => {
-    state.theme = select.value;
+    state.theme = preferences[select.selectedIndex];
     appearance();
     persist();
   };
 }
 
-function selectCartridge(name) {
+function selectCartridge(name: Cartridge) {
   state.cartridge = name;
   persist();
   show('Home', true, null);
 }
 
-const slots = document.querySelectorAll('[data-id]');
-for (const button of slots) button.onclick = () => selectCartridge(button.dataset.id);
+const slots = document.querySelectorAll<HTMLButtonElement>('[data-id]');
+for (const button of slots) {
+  const id = button.dataset.id;
+  if (isCartridge(id)) button.onclick = () => selectCartridge(id);
+}
 
-function highlight(index, focus) {
+function highlight(index: number, focus: boolean) {
   position = index;
-  for (const [i, button] of Array.from($('menu').children).entries()) {
+  for (const [i, button] of $('menu').querySelectorAll('button').entries()) {
     button.classList.toggle('highlight', position === i);
     if (i === position && focus && document.activeElement !== button) button.focus({ preventScroll: true });
   }
 }
 
-function show(name, focus = true, previous = screen) {
+function show(name: Page, focus = true, previous: typeof screen | null = screen) {
   clearTimeout(bootTimeout);
   screen = name;
   $('running').hidden = false;
   $('splash').hidden = true;
   $('page').textContent = screen;
   $('active').textContent = state.cartridge;
-  for (const button of slots) button.setAttribute('aria-pressed', button.dataset.id === state.cartridge);
+  for (const button of slots) button.setAttribute('aria-pressed', String(button.dataset.id === state.cartridge));
   for (const id of ['notes', 'clock', 'timer', 'settings']) $(id).hidden = screen.toLowerCase() !== id;
 
   const menu = $('menu');
   menu.replaceChildren();
-  const items = screen === 'Home' ? homeItems(state.cartridge) : screen === 'Cartridges' ? Object.keys(cartridges) : [];
+  const items: (App | Cartridge)[] = screen === 'Home' ? homeItems(state.cartridge)
+    : screen === 'Cartridges' ? Object.keys(cartridges).filter(isCartridge) : [];
   for (const [i, label] of items.entries()) {
     const button = document.createElement('button');
     const prefix = document.createElement('span');
     prefix.textContent = String(i + 1).padStart(2, '0');
     prefix.setAttribute('aria-hidden', 'true');
     button.append(prefix, label);
-    if (screen === 'Cartridges') button.setAttribute('aria-pressed', label === state.cartridge);
+    if (screen === 'Cartridges') button.setAttribute('aria-pressed', String(label === state.cartridge));
     button.onfocus = () => highlight(i, false);
-    button.onclick = () => screen === 'Home' ? show(label) : selectCartridge(label);
+    button.onclick = () => isCartridge(label) ? selectCartridge(label) : show(label);
     menu.append(button);
   }
-  for (const id of ['up', 'down', 'open']) $(id).disabled = !items.length;
-  $('back').disabled = screen === 'Home';
-  if (items.length) {
+  for (const button of navigation) button.disabled = !items.length;
+  back.disabled = screen === 'Home';
+  if (screen === 'Home' || screen === 'Cartridges') {
     const target = screen === 'Cartridges' ? state.cartridge : previous;
-    highlight(Math.max(0, items.indexOf(target)), focus);
+    highlight(Math.max(0, items.findIndex(label => label === target)), focus);
   } else {
-    ({ Notes: $('note'), Settings: $('appearance'), Clock: $('page'), Timer: $('toggle') })[screen].focus({ preventScroll: true });
+    ({ Notes: note, Settings: $('appearance'), Clock: $('page'), Timer: $('toggle') })[screen].focus({ preventScroll: true });
   }
   tick();
 }
 
-function navigate(step) {
+function navigate(step: number) {
   const count = $('menu').childElementCount;
   if (count) highlight(move(position, step, count), true);
 }
 
 function boot() {
+  clearTimeout(bootTimeout);
   screen = 'Boot';
   clock = timer();
-  $('minutes').value = clock.minutes;
+  minutes.value = String(clock.minutes);
   $('running').hidden = true;
   $('splash').hidden = false;
-  for (const id of ['up', 'down', 'open', 'back']) $(id).disabled = true;
-  bootTimeout = setTimeout(() => show('Home', false), 850);
+  for (const button of [...navigation, back]) button.disabled = true;
+  bootTimeout = window.setTimeout(() => show('Home', false), 850);
 }
 
 $('up').onclick = () => navigate(-1);
 $('down').onclick = () => navigate(1);
-$('open').onclick = () => $('menu').children[position]?.click();
+$('open').onclick = () => $('menu').querySelectorAll('button')[position]?.click();
 $('home').onclick = $('back').onclick = () => show('Home');
 $('restart').onclick = boot;
 
@@ -113,6 +131,7 @@ document.addEventListener('keydown', event => {
     return;
   }
   if (screen === 'Boot' || !$('menu').childElementCount) return;
+  if (!(event.target instanceof Node)) return;
   if (event.target !== document.body && !$('menu').contains(event.target)) return;
   const action = { ArrowUp: 'up', ArrowDown: 'down', Enter: 'open' }[event.key];
   if (action) {
@@ -121,15 +140,15 @@ document.addEventListener('keydown', event => {
   }
 });
 
-$('note').value = state.note;
-$('note').oninput = () => {
-  state.note = $('note').value;
+note.value = state.note;
+note.oninput = () => {
+  state.note = note.value;
   persist();
 };
 
-for (const minutes of durations) $('minutes').add(new Option(minutes + ' min', minutes));
-$('minutes').onchange = $('reset').onclick = () => {
-  clock = timer(Number($('minutes').value));
+for (const duration of durations) minutes.add(new Option(duration + ' min', String(duration)));
+minutes.onchange = $('reset').onclick = () => {
+  clock = timer(Number(minutes.value));
   tick();
 };
 $('toggle').onclick = () => {
@@ -153,7 +172,7 @@ function tick() {
   }
   if (screen === 'Timer') {
     $('remaining').textContent = countdown(left);
-    $('minutes').disabled = running;
+    minutes.disabled = running;
     $('toggle').textContent = running ? 'Pause' : left === 0 ? 'Again' : left < clock.minutes * 60_000 ? 'Resume' : 'Start';
   }
 }

@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { accepts } from './manifest.mjs';
+import { accepts } from './manifest.ts';
 
 const args = process.argv.slice(2);
 const vectors = args[0] === '--vectors';

@@ -1,21 +1,24 @@
 import arrows from './arrows.json' with { type: 'json' };
 import metrics from './components.json' with { type: 'json' };
-import { resolveTheme } from '../theme.mjs';
+import { resolveTheme, type Theme } from '../theme.ts';
 
 const { control, select, button, row, status, focus } = metrics;
-const escapeText = text => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+const escapeText = (text: string) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 
-export function statusLabel(x, center, label, theme) {
+export function statusLabel(x: number, center: number, label: string, theme: Theme) {
   return `<rect x="${x}" y="${center - status.marker / 2}" width="${status.marker}" height="${status.marker}" fill="${theme.accent}" aria-hidden="true"/>
     <text x="${x + status.marker + status.gap}" y="${center}" dominant-baseline="central" font-family="monospace" font-size="${status.size}" letter-spacing=".055em">${escapeText(label.toUpperCase())}</text>`;
 }
 
-function linkArrow(right, center, color, direction) {
+function linkArrow(right: number, center: number, color: string, direction: 'external' | 'forward') {
   const size = button.arrowSize;
   return `<svg x="${right - size}" y="${center - size / 2}" width="${size}" height="${size}" viewBox="${arrows.viewBox}" aria-hidden="true"><path d="${arrows[direction]}" stroke="${color}" stroke-width="${arrows.strokeWidth}" fill="none"/></svg>`;
 }
 
-export function listRow(x, top, width, label, theme, { selected = false, number, link = false } = {}) {
+interface RowOptions { selected?: boolean; number?: string; link?: boolean }
+
+export function listRow(x: number, top: number, width: number, label: string, theme: Theme,
+                        { selected = false, number, link = false }: RowOptions = {}) {
   const center = top + row.height / 2;
   const leading = selected ? '✓' : number;
   const start = leading ? x + row.size + row.gap : x;
@@ -34,7 +37,7 @@ export function listRow(x, top, width, label, theme, { selected = false, number,
   return lines.join('\n');
 }
 
-function themeSelector(x, top, theme, focused) {
+function themeSelector(x: number, top: number, theme: Theme, focused: boolean) {
   const left = x - select.width;
   const center = top + control.height / 2;
   const right = x - select.arrowInset;
@@ -49,7 +52,7 @@ function themeSelector(x, top, theme, focused) {
     </g>`;
 }
 
-function actionButton(x, top, theme) {
+function actionButton(x: number, top: number, theme: Theme) {
   const center = top + control.height / 2;
   const right = x + button.width - control.inset;
   return `<rect x="${x}" y="${top}" width="${button.width}" height="${control.height}" rx="${control.radius}" fill="${theme.foreground}"/>
@@ -59,7 +62,7 @@ function actionButton(x, top, theme) {
     </g>`;
 }
 
-export function renderComponents(system, { focused = true, selected = true } = {}) {
+export function renderComponents(system: string, { focused = true, selected = true } = {}) {
   const theme = resolveTheme('system', system);
   const x = 24;
   const width = 320;

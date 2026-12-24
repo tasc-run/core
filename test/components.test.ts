@@ -2,11 +2,11 @@ import arrows from '../src/ui/arrows.json' with { type: 'json' };
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { renderComponents } from '../src/ui/components.mjs';
+import { renderComponents } from '../src/ui/components.ts';
 import metrics from '../src/ui/components.json' with { type: 'json' };
-import { resolveTheme } from '../src/theme.mjs';
+import { resolveTheme } from '../src/theme.ts';
 
-for (const mode of ['light', 'dark']) {
+for (const mode of ['light', 'dark'] as const) {
   test(mode + ' component sheet reproduces the portable control geometry', () => {
     const svg = renderComponents(mode);
     const theme = resolveTheme(mode);

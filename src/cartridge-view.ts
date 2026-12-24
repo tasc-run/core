@@ -1,9 +1,9 @@
-import { accepts } from './manifest.mjs';
-import { listRow, statusLabel } from './ui/components.mjs';
+import { accepts } from './manifest.ts';
+import { listRow, statusLabel } from './ui/components.ts';
 import metrics from './ui/components.json' with { type: 'json' };
-import { resolveTheme } from './theme.mjs';
+import { resolveTheme } from './theme.ts';
 
-export function renderCartridge(manifest, preference, system) {
+export function renderCartridge(manifest: unknown, preference?: string, system?: string) {
   // The draft grammar restricts every interpolated ID to ASCII letters, digits and hyphens.
   if (!accepts(manifest)) throw new Error('Invalid v0 cartridge manifest');
   const theme = resolveTheme(preference, system);
