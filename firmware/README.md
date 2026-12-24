@@ -21,7 +21,7 @@ The monitor and terminal each use a private virtual device. A Core change on one
 
 ## WebAssembly apps
 
-Open Notes and save some text. In **Notes / WebAssembly**, switch from Rust to Go. The text and pixels stay the same. Edit the note in Go, restart the firmware and open Notes again. Every boot starts the Rust app on the chosen Core. The saved note belongs to the device.
+On a fresh device, open Notes and save some text. In **Notes / WebAssembly**, switch from Rust to Go. The text and pixels stay the same. Edit the note in Go, restart the firmware and open Notes again. Boot prefers `notes-rust`, then the first runnable app in slot order. The saved note belongs to the device.
 
 Both images embed [two trusted modules](apps/) and a pinned [wasm3 interpreter](https://github.com/wasm3/wasm3/tree/28ecb9af6d2040e474a70f7cb7f43666740141fb) ([MIT](../LICENSES/wasm3-MIT.txt)). The [firmware adapter](main/notes_vm.c) validates each module, limits linear memory to one 64 KiB page and meters execution. The only imports are `tasc.note_read` and `tasc.note_write`. On every activation the app must reject invalid UTF-8, a control character and an oversized length before storage becomes available. A replacement must also load the current note exactly before the previous instance is released.
 
@@ -29,13 +29,23 @@ The Core validates commands and skips unchanged edits. For a change the firmware
 
 Run `pnpm firmware:apps` from Workspace to test Rust and Go on both cores or add `--core tinygo` to test just that image. Node drives UART and checks the flash image. The ESP32-S3 executes the guest code. The optional [source rebuild and Node tests](../experiments/notes-wasm/) are separate.
 
+### App Manager
+
+From Workspace run `pnpm app:examples` and `pnpm firmware:screen`. Open [App Manager](http://127.0.0.1:4178/) in the monitor. The sample files live under `core/firmware/build/examples/`.
+
+1. Choose `field-notes-v1.tasc`. Check the ID, revision, size, requested access and SHA-256. Inspecting the file leaves the device unchanged. Confirm **Install** only for a trusted file. The Rust guest starts immediately with read access to the shared note.
+2. Close the dialog. Allow **Read & write** and save a note. Open App Manager and choose `field-notes-v2.tasc`. Confirm **Update**. The Go guest takes over without recompiling or rebooting. Verify that the note is unchanged and editing is disabled again.
+3. Restart or switch Core, then use **Launch** to reopen the app. **Remove** uninstalls it and frees its slot. Removing the active app selects another runnable app if available. Removing the last app leaves the manager available. Reinstalling restores access to the saved note. To reinstall a removed factory app, generate its original file with `pnpm app:bundle` and install it as a local package.
+
+`pnpm firmware:manager` exercises both images on disposable flash. Use `--core rust` or `--core tinygo` to select one. The suite also runs under `pnpm firmware:test`. It compares the firmware partition and ELF before and after the lifecycle, tests interrupted or incompatible updates, fills all eight slots and checks changes across Core switches.
+
 ### Packages and access
 
-Each image embeds [two approved `.tasc` packages](apps/). The [loader](main/package.c) checks the format, ABI, requested permissions, lengths, app ID and digest before sending any bytes to wasm3. Each digest covers the header and module. The expected values come from the firmware build's reviewed allowlist. Inspecting a package does not install it or authorize it.
+Each image embeds [two approved `.tasc` packages](apps/). The [loader](main/package.c) checks the format, ABI, requested permissions, lengths, app ID and digest before sending any bytes to wasm3. Each digest covers the header and module. Bundled digests come from the build's reviewed allowlist. For local files the monitor sends the digest approved by the owner. A digest cannot authenticate the publisher. Keep the UART and the local monitor private.
 
 In the monitor, select **Read only** for Rust. Copying is still available. Editing and deletion are denied in firmware. Switch to Go to edit the same note, then return to Rust to see the updated contents with the restriction still in place. Select **Read & write** and confirm to restore editing. The local UART console can also change the policy. Keep it private.
 
-Both bundled releases request reading and writing and initially retain both grants. The effective permissions are the intersection of the package request and the device grant. The Notes ABI requires reading. An app that only requests reading cannot be granted writing. The device saves each choice in the `app_access` NVS namespace under the package ID, bound to its digest. A changed digest or invalid record limits access to reading. If the device cannot confirm a policy update, the current instance falls back to reading and reports an error. Recheck the stored setting after reboot.
+Both bundled releases request reading and writing and initially retain both grants. The effective permissions are the intersection of the package request and the device grant. The Notes ABI requires reading. An app that only requests reading cannot be granted writing. Bundled grants use the `app_access` NVS namespace. Local grants belong to the `app_store` record for the selected bank, ID and digest. Every installation and update resets access to read-only. An unconfirmed NVS change suspends edits and package changes until restart.
 
 ## Build and verification
 
@@ -64,7 +74,9 @@ Open [the monitor](http://127.0.0.1:4178), choose **Open Notes**, type a note an
 
 The firmware stores a single note in namespace `notes`, key `text`, on the NVS data partition. It accepts up to 512 UTF-8 bytes including LF line breaks. The 1-bit preview displays eight 17-character rows in uppercase with Italian accents, substitutes `?` for unsupported glyphs and indicates overflow with dots. The editor retains the full text. Clear removes the key logically. Flash is unencrypted and deletion does not securely wipe previous bytes.
 
-ESP-IDF regenerates the default QEMU flash image on launch. The [Node launcher](../tools/emulator/flash.mjs) supplies a private writable image with `--flash-file`. Workspace keeps `.qemu/screen.bin` and `.qemu/terminal.bin` separate from build products, the browser simulator and automated tests. The launcher preserves NVS across compatible firmware changes and refuses a different partition table or flash size. Stop the corresponding process before backing up these local files. Never commit or distribute them.
+ESP-IDF regenerates the default QEMU flash image on launch. The [Node launcher](../tools/emulator/flash.mjs) supplies a private writable image with `--flash-file`. Workspace keeps `.qemu/screen.bin` and `.qemu/terminal.bin` separate from build products, the browser simulator and automated tests. The launcher preserves NVS and the [apps partition](partitions.csv) across compatible changes. It upgrades only the known previous layout with an erased tail, saving a private `.pre-apps` backup before replacement. Unexpected layouts, occupied spare space and an existing backup during migration block the change. Stop the corresponding process before backing up these files. Never commit or distribute them.
+
+The [manager](main/app_manager.c) uses eight slots, including the two factory defaults. Each has two 68 KiB banks. A transfer writes only the inactive bank. The firmware rereads it, verifies the complete package, validates a candidate VM and restores the current note before committing and reading back one NVS record. A restart before commit keeps the prior selection. An unreadable installed package retains its slot for explicit removal. Removing an app writes a tombstone so factory defaults stay removed across boots. Removal is logical and does not securely erase old bytes.
 
 ## Serial controls
 
@@ -77,7 +89,11 @@ Send lowercase commands followed by CR, LF or CRLF. Input is not echoed. Backspa
 | `open` | Show the selected page |
 | `home`, `back` | Return to Home, preserving focus |
 | `status` | Refresh the heap reading and show the startup storage result |
-| `app` | Report package ID, revision, request, effective access, Wasm size and guest counters |
+| `app` | Report the active app, access and guest counters, then list installed IDs, revisions, requests and origins |
+| `pm launch ID`, `pm remove ID` | Start or uninstall an installed package |
+| `pm install ID SIZE DIGEST`, `pm update ID SIZE DIGEST` | Begin a transfer with total bytes and the 64 lowercase hex characters of the approved package digest |
+| `pm data HEX` | Append one chunk of 1–384 bytes encoded as lowercase hex. Wait for each acknowledgement |
+| `pm commit`, `pm cancel` | Verify and activate the candidate, or abandon the pending transfer |
 | `app rust`, `app go` | Switch the Notes implementation without restarting the Core |
 | `access read`, `access write` | Restrict the active package to reading or allow edits and deletion if requested |
 | `notes` | Open the note and read `NOTE ` followed by its hex-encoded UTF-8 bytes |
@@ -88,10 +104,12 @@ Send lowercase commands followed by CR, LF or CRLF. Input is not echoed. Backspa
 | `frame` | Export the current screen without changing it |
 | `reboot` | Request a software restart |
 
+Each manager command responds with `PM OK` or `PM ERROR <reason>` followed by `PM END`. Send a new transfer from the beginning after an error. A new installation requires a free ID. An update requires an existing ID and a higher revision.
+
 Run `down`, `open`, `frame`, then `back` to inspect About and return to the same selection. Each command needs its own line. The frame starts with `FRAME 240 320`, contains 320 rows of 60 lowercase hexadecimal digits and ends with `END FRAME`. Decode each row as 30 bytes, most significant bit first, left to right. One means ink, zero means paper. The 9,600-byte raster is independent of QEMU's optional graphics device.
 
 ## Boundaries
 
 - [main.c](main/main.c) supplies UART0, the ESP-IDF app descriptor, heap, NVS and software reset. The [adapter](main/shell.c) frames UART input and performs the selected Core's requested operations. A changed note requires a successful commit and matching readback before the Core reports success. A failed verification blocks further writes until reboot.
 - [screen.c](main/screen.c) draws the shell pages. The [wordmark](main/wordmark.h) is a reserved Tasc brand asset. Regenerate it with `sh test/wordmark.sh` using ImageMagick and the sibling [Workspace artwork](https://github.com/tasc-run/workspace/blob/main/design-system/wordmark.svg), then inspect the diff. No image tools are needed to build.
-- Only the two bundled Notes modules are supported. There is no installer, WASI, isolation guarantee for untrusted code, physical display driver or update mechanism. The browser simulator is a separate prototype.
+- Only trusted local packages implementing the experimental Notes ABI are supported. There is no publisher authentication, WASI, isolation guarantee for untrusted code, physical display driver or remote updater. The browser simulator is a separate prototype.

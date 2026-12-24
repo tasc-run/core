@@ -20,17 +20,21 @@
         <button data-key="boot-rust" aria-pressed="false" disabled>Rust<span>Reference</span></button>
         <button data-key="boot-tinygo" aria-pressed="false" disabled>TinyGo<span>Experimental</span></button>
       </div>
-      <div class="apps" role="group" aria-labelledby="app-label">
+      <div class="manager-bar">
+        <span id="current-app">Checking apps…</span>
+        <button id="open-manager" aria-haspopup="dialog" disabled>App Manager</button>
+      </div>
+      <div id="shortcuts" class="apps" role="group" aria-labelledby="app-label">
         <span id="app-label">Notes <span>WebAssembly</span></span>
         <button data-key="app-rust" aria-pressed="false" disabled>Rust</button>
         <button data-key="app-go" aria-pressed="false" disabled>Go</button>
       </div>
-      <div class="apps" role="group" aria-labelledby="access-label">
+      <div id="access" class="apps" role="group" aria-labelledby="access-label">
         <span id="access-label">Note access</span>
         <button data-key="access-read" aria-pressed="false" disabled>Read only</button>
         <button data-key="access-write" aria-pressed="false" disabled>Read &amp; write</button>
       </div>
-      <p class="core-hint">Access is saved separately for each app. Restarting or changing Core loads the Rust app and keeps your note.</p>
+      <p class="core-hint" id="app-hint">Each app has its own access to the shared note.</p>
       <div id="navigation">
         <h1>Device console</h1>
         <p>Use the arrow keys to select a row. Press Enter to open it and Escape to return home.</p>
@@ -42,7 +46,7 @@
       </div>
       <div id="editor" hidden>
         <h1><label for="note">Notes</label></h1>
-        <p id="hint">Both apps share one note on this virtual device.</p>
+        <p id="hint">Notes apps share one note on this virtual device.</p>
         <textarea id="note" rows="5" spellcheck="false" autocomplete="off" aria-describedby="hint counter" readonly></textarea>
         <div class="info"><span id="feedback" role="status"></span><span id="counter"></span></div>
         <div class="actions">
@@ -55,5 +59,31 @@
       <footer><button data-key="splash">Show logo</button><button data-key="reboot">Restart firmware</button></footer>
     </section>
   </main>
+  <dialog id="manager" aria-labelledby="manager-title">
+    <div class="manager-bar">
+      <h2 id="manager-title">App Manager</h2>
+      <button id="close-manager" autofocus>Close</button>
+    </div>
+    <p>Choose a trusted local .tasc file to install an app or update it to a newer revision.</p>
+    <input id="package-file" type="file" accept=".tasc" hidden>
+    <button id="choose-package">Choose .tasc file</button>
+    <p id="manager-status" role="status"></p>
+    <div id="package-preview" hidden>
+      <h3 id="package-name"></h3>
+      <p id="package-info"></p>
+      <details>
+        <summary>SHA-256</summary>
+        <code id="digest"></code>
+      </details>
+      <p>This app will start immediately with read-only access to the shared note.</p>
+      <button id="apply-package">Install</button>
+    </div>
+    <div class="manager-bar">
+      <h3>Installed</h3>
+      <span id="app-count"></span>
+    </div>
+    <ul id="installed"></ul>
+    <p class="core-hint">Removing an app keeps your saved note.</p>
+  </dialog>
 </body>
 </html>

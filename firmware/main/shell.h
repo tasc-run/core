@@ -8,13 +8,15 @@ typedef struct {
     const char *target;
     const char *version;
     uint32_t (*free_heap)(void);
-    bool (*init_storage)(void);
+    bool (*init_storage)(char *restored);
     void (*line)(const char *text);
     bool (*load_note)(char *text);
     bool (*save_note)(const char *text);
     bool (*app)(const char *name, const char *current);
     bool (*can_write)(void);
     bool (*set_access)(bool writable);
+    bool (*manage)(char *args, const char *current, char *restored);
+    bool (*available)(void);
 } Platform;
 
 typedef struct {

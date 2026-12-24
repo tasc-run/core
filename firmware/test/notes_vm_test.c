@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "core.h"
-#include "notes_vm.h"
+#include "app_manager.h"
 #include "trusted.h"
 
 #include <assert.h>
@@ -12,6 +12,51 @@ static char stored[NOTE_BYTES + 1] = "Caffè";
 static unsigned commits;
 static bool fail_hash, fail_policy;
 static uint8_t grants[] = {NOTES_ALL, NOTES_ALL};
+static uint8_t flash[APP_COUNT * 2 * BANK_SIZE];
+static AppRecord records[APP_COUNT];
+static bool fail_record, fail_chunk;
+extern const uint8_t _binary_rust_tasc_start[], _binary_rust_tasc_end[];
+
+static bool get_record(unsigned i, AppRecord *record, bool *found)
+{
+    assert(i < APP_COUNT);
+    *found = records[i].format != 0;
+    if (*found) *record = records[i];
+    return true;
+}
+
+static bool put_record(unsigned i, const AppRecord *record)
+{
+    assert(i < APP_COUNT);
+    if (fail_record) return false;
+    records[i] = *record;
+    return true;
+}
+
+static bool erase_bank(size_t offset, size_t size)
+{
+    assert(size == BANK_SIZE && offset % BANK_SIZE == 0 && offset <= sizeof flash - size);
+    memset(flash + offset, 0xff, size);
+    return true;
+}
+
+static bool write_chunk(size_t offset, const uint8_t *bytes, size_t size)
+{
+    assert(size && size <= 384 && offset <= sizeof flash - size);
+    if (fail_chunk) return false;
+    for (size_t i = 0; i < size; i++) assert(flash[offset + i] == 0xff);
+    memcpy(flash + offset, bytes, size);
+    return true;
+}
+
+static bool read_chunk(size_t offset, uint8_t *bytes, size_t size)
+{
+    assert(offset <= sizeof flash - size);
+    memcpy(bytes, flash + offset, size);
+    return true;
+}
+
+static const AppStore store = {read_chunk, get_record, put_record, erase_bank, write_chunk};
 
 // Inject the digest verifier's result. The real PSA implementation runs in QEMU.
 bool package_matches(const uint8_t *data, size_t size, const uint8_t *pin)
@@ -43,7 +88,6 @@ static bool persist(const char *id, const uint8_t *pin, uint8_t access)
 
 static void check_package(void)
 {
-    extern const uint8_t _binary_rust_tasc_start[], _binary_rust_tasc_end[];
     const uint8_t pin[] = RUST_PIN;
     const size_t size = _binary_rust_tasc_end - _binary_rust_tasc_start;
     uint8_t bytes[size];
@@ -84,15 +128,84 @@ static bool write_note(const char *text)
     return true;
 }
 
+static void stage(unsigned revision)
+{
+    size_t size = _binary_rust_tasc_end - _binary_rust_tasc_start;
+    uint8_t bytes[size];
+    memcpy(bytes, _binary_rust_tasc_start, size);
+    // The test verifier checks the supplied pin. Keep it distinct per revision.
+    bytes[12] = revision;
+    bytes[size - 1] = revision;
+    char command[5 + 2 * 384 + 1], restored[NOTE_BYTES + 1];
+    int n = sprintf(command, "%s notes-rust %zu ", revision == 1 ? "install" : "update", size);
+    for (size_t i = size - PACKAGE_DIGEST; i < size; ++i)
+        n += sprintf(command + n, "%02x", bytes[i]);
+    assert(!manager_command(command, stored, restored));
+    for (size_t pos = 0; pos < size;) {
+        n = sprintf(command, "data ");
+        for (unsigned i = 0; i < 384 && pos < size; ++i)
+            n += sprintf(command + n, "%02x", bytes[pos++]);
+        assert(!manager_command(command, stored, restored));
+        if (fail_chunk) break;
+    }
+}
+
+static void check_manager(const NotesStorage *drivers)
+{
+    char text[NOTE_BYTES + 1];
+    assert(notes_save("preserved"));
+    assert(manager_command("remove notes-rust", stored, text));
+    assert(manager_command("remove notes-go", stored, text));
+    assert(manager_start(drivers, &store, text) && !manager_available());
+    assert(notes_load(text) && !*text && !notes_save("forbidden"));
+
+    stage(1);
+    assert(manager_command("commit", stored, text) && !strcmp(text, "preserved"));
+    assert(records[0].bank == 1 && !notes_can_write());
+    assert(notes_set_access(true));
+    AppRecord original = records[0];
+
+    fail_chunk = true;
+    stage(2);
+    fail_chunk = false;
+    assert(!manager_command("commit", stored, text));
+    stage(2); // Power loss after the last chunk but before the record switch.
+    assert(manager_start(drivers, &store, text) && notes_can_write());
+    assert(!manager_command("commit", stored, text));
+    assert(!memcmp(&original, &records[0], sizeof original));
+
+    stage(2);
+    fail_record = true;
+    assert(!manager_command("commit", stored, text));
+    fail_record = false;
+    assert(!notes_can_write() && !notes_app("rust", stored));
+    assert(!manager_command("remove notes-rust", stored, text));
+    assert(!memcmp(&original, &records[0], sizeof original));
+    assert(manager_start(drivers, &store, text) && notes_can_write());
+    assert(notes_load(text) && !strcmp(text, "preserved"));
+
+    stage(2);
+    assert(manager_command("commit", stored, text));
+    assert(records[0].bank == 2 && !notes_can_write());
+    assert(manager_start(drivers, &store, text) && manager_available() && !notes_can_write());
+    assert(notes_load(text) && !strcmp(text, "preserved"));
+    flash[BANK_SIZE] ^= 1;
+    assert(manager_start(drivers, &store, text) && !manager_available());
+    assert(!manager_command("launch notes-rust", stored, text));
+    assert(manager_command("remove notes-rust", stored, text));
+    assert(records[0].bank == 0);
+    puts("PASS app install, interrupted update, failed writes, bank recovery and permission reset");
+}
+
 int main(void)
 {
     char text[NOTE_BYTES + 1];
     check_package();
     const NotesStorage drivers = {read_note, write_note, get_policy, persist};
     fail_hash = true;
-    assert(!notes_start(&drivers));
+    assert(manager_start(&drivers, &store, text) && !manager_available());
     fail_hash = false;
-    assert(notes_start(&drivers));
+    assert(manager_start(&drivers, &store, text) && manager_available());
     assert(notes_load(text) && !strcmp(text, stored));
     fail_hash = true;
     assert(!notes_app("go", text));
@@ -107,6 +220,8 @@ int main(void)
     fail_policy = true;
     assert(!notes_set_access(true) && !notes_can_write());
     fail_policy = false;
+    assert(!notes_app("go", text));
+    assert(manager_start(&drivers, &store, text) && !notes_can_write());
     assert(notes_set_access(true) && notes_can_write());
     assert(notes_load(text) && !strcmp(text, "Caffè"));
     puts("PASS package framing, denied activation, restricted writes and grant failure");
@@ -133,4 +248,5 @@ int main(void)
     }
     assert(!*stored);
     puts("PASS embedded Wasm adapter: failed switches, malformed bytes, commit failures and recovery");
+    check_manager(&drivers);
 }

@@ -38,6 +38,10 @@ static void report(const Shell *shell)
 static void show(Shell *shell)
 {
     const Platform *p = shell->platform;
+    if (shell->core.page == NOTES && p->available && !p->available()) {
+        p->line("No app installed. Open App Manager.");
+        shell->core.page = HOME;
+    }
     screen_draw(shell);
     switch (shell->core.page) {
     case SPLASH:
@@ -72,7 +76,7 @@ void shell_boot(Shell *shell, const Platform *platform)
     char banner[64];
     snprintf(banner, sizeof banner, "Tasc firmware %s", platform->version);
     platform->line(banner);
-    bool ready = platform->init_storage() && platform->load_note(shell->input);
+    bool ready = platform->init_storage(shell->input);
     tasc_step(BOOT, &shell->core, (const uint8_t *)shell->input,
               ready ? (uint32_t)strlen(shell->input) : UINT32_MAX, shell->draft);
     report(shell);
@@ -83,6 +87,20 @@ void shell_boot(Shell *shell, const Platform *platform)
 static bool execute(Shell *shell)
 {
     const Platform *p = shell->platform;
+    if (p->manage && !strncmp(shell->input, "pm ", 3)) {
+        char restored[NOTE_BYTES + 1] = {0};
+        bool refresh = false;
+        if (shell->core.storage) refresh = p->manage(shell->input + 3, shell->core.note, restored);
+        else p->line("PM ERROR Storage unavailable");
+        p->line("PM END");
+        if (refresh) {
+            tasc_step(BOOT, &shell->core, (const uint8_t *)restored, strlen(restored), shell->draft);
+            if (p->available() && shell->core.storage)
+                tasc_step(COMMAND, &shell->core, (const uint8_t *)"notes", 5, shell->draft);
+            show(shell);
+        }
+        return false;
+    }
     if (p->set_access && !strncmp(shell->input, "access ", 7)) {
         const char *mode = shell->input + 7;
         bool write = !strcmp(mode, "write");
@@ -130,6 +148,7 @@ static bool execute(Shell *shell)
         p->line("Notes: write <text> | note set <UTF-8 hex> | note clear");
         if (p->app) p->line("WebAssembly: app | app rust | app go");
         if (p->set_access) p->line("Current app: access read | access write");
+        if (p->manage) p->line("Apps: app | pm launch <id> | pm remove <id> | pm cancel");
         break;
     case FRAME:
         screen_dump(p->line);
@@ -154,7 +173,13 @@ bool shell_receive(Shell *shell, unsigned char byte)
         bool restart = false;
         shell->input[shell->used] = '\0';
         bool note = strncmp(shell->input, "note ", 5) == 0 || strncmp(shell->input, "write ", 6) == 0;
-        if (shell->invalid || (!note && shell->used >= 24)) {
+        bool manager = shell->platform->manage && !strncmp(shell->input, "pm ", 3);
+        if (manager && shell->invalid) {
+            // An invalid command must invalidate the pending upload as well.
+            if (shell->core.storage) shell->platform->manage("", NULL, NULL);
+            else shell->platform->line("PM ERROR Storage unavailable");
+            shell->platform->line("PM END");
+        } else if (shell->invalid || (!note && !manager && shell->used >= 24)) {
             shell->platform->line(note ? "NOTE ERROR" : "Invalid input.");
         } else if (shell->used > 0) {
             restart = execute(shell);

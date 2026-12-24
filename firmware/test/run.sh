@@ -27,7 +27,7 @@ if [ -n "${WASM3_ROOT:-}" ]; then
     src="$WASM3_ROOT/source"
     "${CC:-cc}" -std=gnu17 -O2 -Imain -I"$src" -I"$out" -DESP32 -DM3_IN_IRAM -DM3_HAS_TAIL_CALL=0 \
         -Dd_m3HasGasMetering=1 -Dd_m3MaxNativeStack=20480 \
-        test/notes_vm_test.c main/notes_vm.c main/package.c "$out/guests.o" "$src"/m3_*.c \
+        test/notes_vm_test.c main/app_manager.c main/notes_vm.c main/package.c "$out/guests.o" "$src"/m3_*.c \
         -Wl,-z,noexecstack -lm -o "$out/notes-vm"
     "$out/notes-vm"
 fi

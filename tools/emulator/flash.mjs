@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // ESP-IDF regenerates qemu_flash.bin by default. Keep it pristine for CI.
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { createHash, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { existsSync, readFileSync, renameSync, writeFileSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -23,33 +24,41 @@ export async function buildImage(core = selectCore(), screen = false) {
     '--output=qemu_flash.bin', '--pad-to-size=' + size, '@flash_args'],
     { cwd: build, stdio: 'inherit' });
 
-  // Get the current device layout from ESP-IDF's own partition parser.
-  const table = config['partition-table'];
-  const file = join(build, table.file);
-  const csv = execFileSync('python', [
-    join(process.env.IDF_PATH, 'components/partition_table/gen_esp32part.py'), file,
-  ], { encoding: 'utf8' });
-  const nvs = csv.match(/^nvs,data,nvs,(0x[\da-f]+|\d+),(0x[\da-f]+|\d+)([KM]?),/im);
-  if (!nvs) throw new Error('Expected an NVS data partition');
-  const start = Number(nvs[1]);
-  const end = start + Number(nvs[2]) * ({ K: 1024, M: 1048576 }[nvs[3]] ?? 1);
   const image = readFileSync(join(build, 'qemu_flash.bin'));
-  if (!start || end <= start || end > image.length) throw new Error('Invalid NVS bounds');
-  return { core, build, image, tableOffset: Number(table.offset), table: readFileSync(file), start, end };
+  return { core, build, image };
 }
 
-export function prepareFlash({ image, tableOffset, table, start, end }, path) {
+// ESP-IDF 6.1.1 partition-table.bin hashes for partitions_singleapp.csv and
+// firmware/partitions.csv. Any other layout needs its own migration review.
+const legacyTable = '7f00b6c042a89b15b0cac534f82ed988caf29278ff5700b0c511eb1b5bb7c820';
+const appsTable = '266367bfa0a0a47629d273d2bc91f541a22dd463f73b9466d744bd8831efbca9';
+const nvsStart = 0x9000, nvsEnd = 0xf000;
+const appsStart = 0x110000, appsEnd = 0x220000;
+
+function partitionTable(image) {
+  if (image.length !== 0x400000) throw new Error('Incompatible flash size. Expected 4 MiB.');
+  return createHash('sha256').update(image.subarray(0x8000, 0x8c00)).digest('hex');
+}
+
+export function prepareFlash({ image }, path) {
+  if (partitionTable(image) !== appsTable) throw new Error('Incompatible flash layout in firmware build.');
   const next = Buffer.from(image);
   if (existsSync(path)) {
     const previous = readFileSync(path);
-    if (previous.length !== image.length ||
-        !previous.subarray(tableOffset, tableOffset + table.length).equals(table)) {
+    const table = partitionTable(previous);
+    if (table === appsTable) {
+      previous.copy(next, appsStart, appsStart, appsEnd);
+    } else if (table === legacyTable && previous.subarray(appsStart).every(byte => byte === 0xff)) {
+      // Only the old factory layout with an unused tail can be upgraded.
+      // Fail before replacing the device if the recovery copy cannot be made.
+      writeFileSync(path + '.pre-apps', previous, { flag: 'wx', mode: 0o600, flush: true });
+    } else {
       throw new Error('Incompatible flash layout. Back up the device before migration.');
     }
-    previous.copy(next, start, start, end);
+    previous.copy(next, nvsStart, nvsStart, nvsEnd);
     if (previous.equals(next)) return;
   }
-  const temp = path + '.' + process.pid + '.tmp';
+  const temp = path + '.' + randomUUID() + '.tmp';
   try {
     writeFileSync(temp, next, { flag: 'wx', mode: 0o600, flush: true });
     renameSync(temp, path);

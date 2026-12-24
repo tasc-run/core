@@ -10,10 +10,10 @@ Measured on 24 December 2026 using ESP-IDF 6.1.1 and Espressif QEMU for ESP32-S3
 
 | Core | Application | Free heap on first boot | With a saved note | ELF prefix |
 | --- | ---: | ---: | ---: | --- |
-| Rust | 300,480 | 268,212 | 268,052 | `94ce85de` |
-| TinyGo | 299,664 | 268,212 | 268,052 | `358b5955` |
+| Rust | 305,088 | 267,424 | 267,264 | `287ec471` |
+| TinyGo | 304,288 | 267,424 | 267,264 | `9df4fb26` |
 
-Both builds include the interpreter and both [Notes packages](../firmware/apps/). The measurements use the default Rust app before any access changes. On a separate test flash with stored permissions, free heap was 268,020 bytes before and after ten app switches on each Core. Peak usage during replacement remains unmeasured. The Rust Core uses `no_std`. The TinyGo Core uses neither a scheduler nor a garbage collector and checks its remaining external symbols before linking. Neither the stack high-water mark nor performance on a physical T-Deck Pro has been measured.
+Both builds include App Manager, the interpreter and both [Notes packages](../firmware/apps/). The measurements use the default Rust app before any access changes. On a separate test flash with stored permissions, free heap was 267,232 bytes before and after ten app switches on each Core. Peak usage during replacement remains unmeasured. The Rust Core uses `no_std`. The TinyGo Core uses neither a scheduler nor a garbage collector and checks its remaining external symbols before linking. Neither the stack high-water mark nor performance on a physical T-Deck Pro has been measured.
 
 ### Repeat the tests
 
@@ -25,6 +25,12 @@ From Workspace run `pnpm firmware:test`. The [host harness](../firmware/test/she
 4. TinyGo verifies that the note has stayed deleted.
 
 Each boot also checks the same navigation trace, comparing UART output and frame digests across implementations. The live heap screen is checked separately. No personal device image is mounted in this test.
+
+## App Manager
+
+Run `pnpm firmware:manager` from Workspace to exercise the [local installer](../firmware/#app-manager) on both cores. The [test](../tools/emulator/manager.mjs) generates successive releases under one ID and transfers them over UART. It compares the ELF and factory partition with their original bytes after live installation, update, removal, reboot and reinstallation. Each Core also installs and updates a 65,536-byte module with a custom padding section, fills eight slots, rejects a ninth app and reuses a released slot.
+
+An interrupted update ends the QEMU process after every byte has been written and before the commit command. On the next boot the previous release, grant and saved note must still be available. In a separate shared-flash sequence Rust installs the app, TinyGo updates it, Rust removes it and TinyGo confirms removal. No hardware power-loss test has been performed.
 
 ## WebAssembly apps
 

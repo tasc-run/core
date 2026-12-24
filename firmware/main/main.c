@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "shell.h"
-#include "notes_vm.h"
+#include "app_manager.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -54,7 +54,7 @@ static bool save_access(const char *id, const uint8_t *pin, uint8_t grants)
     return ok;
 }
 
-static bool init_storage(void)
+static bool init_storage(char *restored)
 {
     // Do not erase or reformat storage to recover from an initialization failure.
     esp_err_t result = nvs_flash_init();
@@ -62,7 +62,8 @@ static bool init_storage(void)
         printf("NVS error: %s\n", esp_err_to_name(result));
     }
     static const NotesStorage drivers = {load_note, save_note, load_access, save_access};
-    return result == ESP_OK && notes_start(&drivers);
+    const AppStore *store = result == ESP_OK ? app_store_init() : NULL;
+    return store && manager_start(&drivers, store, restored);
 }
 
 static bool load_note(char *text)
@@ -123,6 +124,8 @@ void app_main(void)
         .app = notes_app,
         .can_write = notes_can_write,
         .set_access = notes_set_access,
+        .manage = manager_command,
+        .available = manager_available,
     };
     ESP_ERROR_CHECK(uart_driver_install(UART_NUM_0, 2048, 0, 0, NULL, 0));
     static Shell shell;

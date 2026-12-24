@@ -4,7 +4,7 @@ import { copyFileSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { stripTypeScriptTypes } from 'node:module';
 import { once } from 'node:events';
-import { commands, limit, startDevice } from './console.mjs';
+import { commands, inspect, limit, maxPackageBytes, startDevice } from './console.mjs';
 import { buildImage, cores, selectCore } from './flash.mjs';
 
 const port = 4178;
@@ -16,13 +16,16 @@ const assets = new Map([
   ['/wordmark.svg', ['image/svg+xml', read('../../simulator/wordmark.svg')]],
 ]);
 
-async function readNote(request) {
+async function readBody(request, maximum) {
   const size = Number(request.headers['content-length']);
-  if (!Number.isInteger(size) || size < 1 || size > limit) return null;
+  if (!Number.isInteger(size) || size < 1 || size > maximum) return null;
   const chunks = [];
   for await (const chunk of request) chunks.push(chunk);
   const bytes = Buffer.concat(chunks);
-  if (bytes.length !== size) return null;
+  return bytes.length === size ? bytes : null;
+}
+
+function decodeNote(bytes) {
   const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
   return /[\x00-\x09\x0b-\x1f\x7f-\x9f]/.test(text) ? null : text;
 }
@@ -104,27 +107,39 @@ async function serve() {
         || origin !== 'http://' + host || headers['x-tasc-console'] !== '1') return reply(403);
     const command = url.slice(7);
     const target = cores.find(name => command === 'boot-' + name);
-    const write = command === 'save' || command === 'clear' || Boolean(target)
+    const upload = ['install', 'update', 'inspect'].includes(command);
+    const manager = upload || command === 'remove' || command === 'launch';
+    const write = (manager && command !== 'inspect') || command === 'save' || command === 'clear' || Boolean(target)
       || command === 'access-read' || command === 'access-write'
       || command === 'app-rust' || command === 'app-go' || command === 'reboot';
-    if (!url.startsWith('/input/') || !(commands.has(command) || write)) return reply(400);
-    let note;
-    if (command === 'save') {
-      try { note = await readNote(request); } catch { return reply(400); }
-      if (note === null) return reply(400);
+    if (!url.startsWith('/input/') || !(commands.has(command) || write || manager)) return reply(400);
+    let payload;
+    if (command === 'save' || manager) {
+      try {
+        payload = await readBody(request, upload ? maxPackageBytes : manager ? 32 : limit);
+        if (payload && command === 'save') payload = decodeNote(payload);
+      } catch { return reply(400); }
+      if (payload === null) return reply(400, 'text/plain', 'Invalid input size or encoding.');
     }
     // Only one UART request may be in flight. Never silently replace edits
     // made by another tab or after a new monitor session. A lost reply can
     // still follow a successful switch or write, so retire the revision first.
     if (busy) return reply(409);
-    if (write && headers['x-tasc-revision'] !== revision) return reply(412);
+    if ((write || manager) && headers['x-tasc-revision'] !== revision) return reply(412);
     busy = true;
+    const previous = revision;
     try {
+      if (command === 'inspect') return reply(200, 'application/json', JSON.stringify(inspect(payload)));
       if (write) revision = randomUUID();
       if (target) await switchCore(target);
-      const state = await device.snapshot(target ? 'frame' : command, note);
+      const state = manager ? await device.manage(command, payload, headers['x-tasc-digest'])
+        : await device.snapshot(target ? 'frame' : command, payload);
       reply(200, 'application/json', JSON.stringify({ ...state, revision }));
     } catch (error) {
+      if (error?.code === 'APP_MANAGER') {
+        revision = previous;
+        return reply(422, 'text/plain', error.message);
+      }
       if (error?.code === 'READ_ONLY') return reply(403);
       if (target) console.error('No confirmed boot for ' + target);
       reply(503, 'text/plain', 'No confirmed response from QEMU');

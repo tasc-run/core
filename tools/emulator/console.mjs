@@ -6,6 +6,23 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { prepareFlash, qemuArgs } from './flash.mjs';
+// In the firmware container the two read-only checkouts are separate mounts.
+const { parsePackage, maxPackageBytes } = await import(new URL(
+  import.meta.dirname === '/emulator' ? '/project/apps/package.ts' : '../../firmware/apps/package.ts', import.meta.url));
+export { maxPackageBytes };
+
+function rejected(reason) {
+  return Object.assign(new Error(reason), { code: 'APP_MANAGER' });
+}
+
+export function inspect(bytes) {
+  try {
+    const { manifest: { id, revision, permissions }, digest } = parsePackage(bytes);
+    return { id, revision, requested: permissions.map(p => p.slice(6)), digest, bytes: bytes.length };
+  } catch {
+    throw rejected('Invalid .tasc package. Check the file, digest and Notes ABI.');
+  }
+}
 
 export const commands = new Set([
   'home', 'up', 'down', 'open', 'back', 'splash', 'status', 'reboot', 'frame', 'notes',
@@ -14,18 +31,37 @@ export const limit = 512;
 
 function appReport(lines) {
   const found = lines.findLast(line => line.startsWith('WASM '));
-  const fields = /^WASM (rust|go) bytes=(\d+) reads=(\d+) writes=(\d+) checks=3$/.exec(found);
+  if (!found && lines.includes('NO APP')) return null;
+  const fields = /^WASM ([a-z][a-z0-9-]{0,31}) bytes=(\d+) reads=(\d+) writes=(\d+) checks=3$/.exec(found);
   if (!fields || !Number(fields[2]) || !Number(fields[3])) throw new Error('Missing WebAssembly report');
   return { app: fields[1], bytes: Number(fields[2]), reads: Number(fields[3]), writes: Number(fields[4]) };
 }
 
 function packageReport(lines, app) {
   const found = lines.findLast(line => line.startsWith('PACKAGE '));
-  const fields = /^PACKAGE (notes-(?:rust|go)) revision=([1-9]\d*) requested=(read(?:,write)?) access=(read|write)$/.exec(found);
-  if (!fields || fields[1] !== 'notes-' + app || (fields[4] === 'write' && fields[3] === 'read')) {
+  const fields = /^PACKAGE ([a-z][a-z0-9-]{0,31}) revision=([1-9]\d*) requested=(read(?:,write)?) access=(read|write)$/.exec(found);
+  if (!fields || fields[1].replace(/^notes-(rust|go)$/, '$1') !== app || (fields[4] === 'write' && fields[3] === 'read')) {
     throw new Error('Invalid firmware package report');
   }
   return { id: fields[1], revision: Number(fields[2]), requested: fields[3].split(','), access: fields[4] };
+}
+
+function inventory(lines, pkg) {
+  const apps = [];
+  // An app switch on the Status page prints a command report and then the
+  // refreshed page. Validate the inventory belonging to the final report.
+  const header = lines.findLastIndex(line => line.startsWith('PACKAGE ') || line === 'NO APP');
+  for (const line of lines.slice(header + 1).filter(line => line.startsWith('INSTALLED '))) {
+    const fields = /^INSTALLED ([a-z][a-z0-9-]{0,31}) (0|[1-9]\d*) (read(?:,write)?|invalid) (bundled|local)$/.exec(line);
+    if (!fields || apps.some(app => app.id === fields[1]) || apps.length >= 8) throw new Error('Invalid inventory');
+    const [, id, revision, requested, source] = fields;
+    if ((revision === '0') !== (requested === 'invalid')) throw new Error('Invalid slot');
+    apps.push({ id, revision: Number(revision), requested: requested === 'invalid' ? [] : requested.split(','),
+      active: id === pkg?.id, bundled: source === 'bundled' });
+  }
+  if (pkg && !apps.some(app => app.active && app.revision === pkg.revision &&
+    app.requested.join(',') === pkg.requested.join(','))) throw new Error('Active app not in inventory');
+  return apps;
 }
 
 class Console {
@@ -65,7 +101,7 @@ class Console {
           throw new Error('Firmware boot failure');
         }
         // Never log a note or its framebuffer, even when a test fails.
-        if (!line.startsWith('NOTE ') && !/^[0-9a-f]{60}$/.test(line)) console.log(line);
+        if (!line.startsWith('NOTE ') && !/^[0-9a-f]{60}$/.test(line) && line !== 'PM OK') console.log(line);
         lines.push(line);
       }
       throw new Error('UART stopped before ' + marker);
@@ -85,9 +121,45 @@ class Console {
       throw new Error('Invalid boot report or mismatched ELF');
     }
     const report = appReport(lines);
-    if (report.app !== 'rust' || report.reads !== 1 || report.writes !== 0) throw new Error('Invalid startup app');
-    packageReport(lines, report.app);
-    this.banner = [...lines.slice(lines.indexOf(build)).filter(line => !/^(WASM|PACKAGE) /.test(line)), 'System ready.'];
+    if (report && (report.reads !== 1 || report.writes !== 0)) throw new Error('Invalid startup app');
+    inventory(lines, report && packageReport(lines, report.app));
+    this.banner = [...lines.slice(lines.indexOf(build)).filter(line => !/^(WASM |PACKAGE |INSTALLED |NO APP$)/.test(line)), 'System ready.'];
+  }
+
+  async pm(command) {
+    this.send('pm ' + command);
+    const lines = await this.until('PM END');
+    const error = lines.find(line => line.startsWith('PM ERROR '));
+    if (error?.includes('Storage unconfirmed')) throw new Error('Storage unconfirmed');
+    if (error) throw rejected(error.slice(9));
+    if (!lines.includes('PM OK')) throw new Error('Missing manager acknowledgement');
+  }
+
+  async manage(action, payload, approvedDigest) {
+    let id, revision;
+    if (action === 'install' || action === 'update') {
+      const bytes = Buffer.from(payload);
+      const info = inspect(bytes);
+      if (info.digest !== approvedDigest) throw rejected('Package changed. Inspect it again before continuing.');
+      ({ id, revision } = info);
+      await this.pm([action, id, bytes.length, info.digest].join(' '));
+      for (let offset = 0; offset < bytes.length; offset += 384) {
+        await this.pm('data ' + bytes.subarray(offset, offset + 384).toString('hex'));
+      }
+      await this.pm('commit');
+    } else {
+      id = payload.toString('utf8');
+      if (!['remove', 'launch'].includes(action) || id.length > 32 || !/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(id)) {
+        throw rejected('Invalid app or action.');
+      }
+      await this.pm(action + ' ' + id);
+    }
+    const state = await this.snapshot('frame');
+    if (action === 'remove' ? state.apps.some(app => app.id === id) :
+      state.package?.id !== id || (revision && (state.package.revision !== revision || state.access !== 'read'))) {
+      throw new Error('Unconfirmed app change');
+    }
+    return state;
   }
 
   async snapshot(command, note) {
@@ -118,15 +190,16 @@ class Console {
       throw new Error('Invalid 240 × 320 monochrome frame');
     }
     const wasm = appReport(log);
-    const pkg = packageReport(log, wasm.app);
+    const pkg = wasm && packageReport(log, wasm.app);
     if (log.includes('ACCESS DENIED')) {
       throw Object.assign(new Error('Notes is read only'), { code: 'READ_ONLY' });
     }
-    if (changeAccess && (log.includes('ACCESS ERROR') || pkg.access !== command.slice(7))) {
+    if (changeAccess && (log.includes('ACCESS ERROR') || pkg?.access !== command.slice(7))) {
       throw new Error('Unconfirmed permission change');
     }
-    if (select && wasm.app !== command.slice(4)) throw new Error('Unconfirmed app selection');
-    const state = { core: this.core, app: wasm.app, wasm, package: pkg, access: pkg.access,
+    if (select && pkg?.id !== 'notes-' + command.slice(4)) throw new Error('Unconfirmed app selection');
+    const state = { core: this.core, app: wasm?.app ?? 'none', wasm, package: pkg,
+      apps: inventory(log, pkg), access: pkg?.access ?? 'read',
       boot: this.banner, pixels: rows.join(''), output: [] };
     for (const line of log) {
       if (line.startsWith('NOTE ')) {

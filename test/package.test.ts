@@ -100,6 +100,20 @@ test('CLI packs and inspects a module, rejects duplicate keys and protects exist
   });
 });
 
+test('manager examples update the same ID from Rust to Go without changing the factory files', t => {
+  const out = mkdtempSync(join(tmpdir(), 'tasc-examples-'));
+  t.after(() => rmSync(out, { recursive: true, force: true }));
+  const result = run(join(apps, 'pack.mjs'), 'examples', out);
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(readdirSync(out).sort(), ['field-notes-v1.tasc', 'field-notes-v2.tasc']);
+  for (const [index, guest] of ['rust', 'go'].entries()) {
+    const revision = index + 1;
+    const sample = parsePackage(readFileSync(join(out, 'field-notes-v' + revision + '.tasc')));
+    assert.deepEqual(sample.manifest, { ...manifest, id: 'field-notes', revision });
+    assert.deepEqual(sample.wasm, readFileSync(join(apps, guest + '.wasm')));
+  }
+});
+
 test('bundle verifies both pins before writing, and leaves matching files unchanged', t => {
   const dir = mkdtempSync(join(tmpdir(), 'tasc-bundle-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));

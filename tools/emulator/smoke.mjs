@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { limit, runDevice } from './console.mjs';
 import { buildImage, cores, selectCore } from './flash.mjs';
+import { managerTest, managerSwitch } from './manager.mjs';
 
 async function navigation(device) {
   const frames = new Set();
@@ -204,6 +205,7 @@ async function switchTest(layouts, path) {
 
 const requested = process.argv[2] ?? 'both';
 const appsOnly = process.argv[3] === 'apps';
+const managerOnly = process.argv[3] === 'manager';
 const selected = requested === 'both' ? cores : [selectCore(requested)];
 const folder = mkdtempSync(join(tmpdir(), 'tasc-'));
 try {
@@ -211,12 +213,17 @@ try {
   for (const core of selected) {
     const layout = await buildImage(core);
     layouts.set(core, layout);
+    if (!appsOnly) await managerTest(layout, join(folder, core + '-manager.bin'));
+    if (managerOnly) continue;
     await applications(layout, join(folder, core + '-apps.bin'));
     if (appsOnly) continue;
     await persistence(run => runDevice(layout, join(folder, core + '.bin'), run));
     console.log('PASS independent suite for', core);
   }
-  if (selected.length === 2) await switchTest(layouts, join(folder, 'switch.bin'));
+  if (selected.length === 2) {
+    if (!managerOnly) await switchTest(layouts, join(folder, 'switch.bin'));
+    if (!appsOnly) await managerSwitch(layouts, join(folder, 'manager-switch.bin'));
+  }
 } finally {
   rmSync(folder, { recursive: true, force: true });
 }

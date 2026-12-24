@@ -2,10 +2,11 @@
 :root{color-scheme:light dark;--paper:#f7f6ef;--slate:#303638;--bg:var(--paper);--fg:var(--slate);--line:#b3b5ae}
 @media(prefers-color-scheme:dark){:root{--bg:var(--slate);--fg:var(--paper);--line:#687072}}
 *{box-sizing:border-box}
+[hidden]{display:none!important}
 body{max-width:1040px;margin:0 auto;padding:0 clamp(20px,5vw,56px);font:17px/1.45 "Helvetica Neue",Helvetica,Arial,sans-serif;background:var(--bg);color:var(--fg)}
 header,footer,.keys,figcaption{display:flex;align-items:center;gap:12px}
 header{border-bottom:1px solid var(--fg);padding:22px 0;gap:22px}
-strong{display:block;width:77px;aspect-ratio:278 / 102;background:currentColor;mask:url(/wordmark.svg) center / contain no-repeat}
+header strong{display:block;width:77px;aspect-ratio:278 / 102;background:currentColor;mask:url(/wordmark.svg) center / contain no-repeat}
 small,figcaption,#state,summary{font:12px/1.5 ui-monospace,monospace;text-transform:uppercase;letter-spacing:.04em}
 small,figcaption span{margin-left:auto}
 main{display:grid;grid-template-columns: minmax(240px,360px) minmax(320px,1fr);align-items:center;gap:clamp(36px,8vw,108px);padding:clamp(36px,8vh,96px) 0}
@@ -19,7 +20,12 @@ figcaption{margin-top:12px}
 .cores span,#app-label span{display:block;font:11px/1.5 ui-monospace,monospace;text-transform:uppercase;letter-spacing:.04em}
 button[aria-pressed=true]{color:var(--bg);background:var(--fg);opacity:1}
 .cores button[aria-pressed=true]:after{content:"";width:9px;height:9px;background:#ff5626;position:absolute;top:14px;right:13px}
+.manager-bar{display:flex;justify-content:space-between;align-items:center;gap:12px}
+main .manager-bar{margin:16px 0 12px;padding-top:12px;border-top:1px solid var(--line)}
+#current-app,#app-count,#installed small{font:13px/1.45 ui-monospace,monospace;text-transform:none;letter-spacing:0;overflow-wrap:anywhere}
+.manager-bar button,#manager button{flex:none;font-size:15px}
 .apps{display:grid;grid-template-columns:1fr 29% 29%;align-items:center;gap:8px;margin:10px 0}
+#shortcuts:has(button[hidden]){grid-template-columns:1fr calc(58% + 8px)}
 .apps button{padding:4px;font-size:15px;line-height:1.15}
 #app-label,#access-label{font-weight:600}
 .core-hint{margin:0 0 22px;font-size:14px}
@@ -41,4 +47,30 @@ details{margin:24px 0;border-block:1px solid var(--line);padding:16px 0}
 summary{cursor:pointer}
 pre{height:11em;margin:12px 0 0;overflow:auto;white-space:pre-wrap;font:14px/1.35 ui-monospace,monospace}
 footer{justify-content:space-between}
+dialog{width:min(540px,calc(100% - 24px));max-height:90dvh;padding:clamp(16px,4vw,28px);color:var(--fg);background:var(--bg);border:1px solid var(--fg);border-radius:4px;overscroll-behavior:contain}
+dialog::backdrop{background:rgb(24 30 32/.65)}
+body:has(dialog[open]){overflow:hidden}
+dialog h2,dialog h3{margin:0;line-height:1.15;letter-spacing:-.04em;overflow-wrap:anywhere}
+dialog h2{font-size:clamp(25px,5vw,36px)}
+dialog p{margin:14px 0;font-size:15px}
+#choose-package,#apply-package{width:100%;background:var(--fg);color:var(--bg)}
+#choose-package:hover,#apply-package:hover{outline:2px solid #ff5626;outline-offset:2px}
+#manager-status{margin:16px 0;padding-left:10px;border-left:3px solid #ff5626;overflow-wrap:anywhere}
+#manager-status:empty{border:0}
+#package-preview{padding:16px 0;margin:16px 0;border-block:1px solid var(--line)}
+#package-preview details{margin:12px 0;border:0;padding:0}
+#digest{display:block;overflow-wrap:anywhere;margin-top:8px;font-size:13px}
+#installed{padding:0;margin:10px 0;list-style:none;border-top:1px solid var(--line)}
+#installed li{display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--line);padding:12px 0;flex-wrap:wrap}
+#installed li>span{display:grid;flex:1 1 124px;gap:4px;font-weight:600;overflow-wrap:anywhere}
+#installed small{margin:0;text-align:left;font-weight:400}
+#installed li[data-active=true] small:before{content:"";display:inline-block;width:8px;height:8px;background:#ff5626;margin-right:6px}
+#installed button{padding-inline:10px}
+#installed:empty::after{content:"No apps installed.";display:block;padding:18px 0}
+@media(max-width:480px){
+  dialog p{margin:10px 0}
+  #package-preview{padding:12px 0;margin:12px 0}
+  #installed li{padding:9px 0}
+  #manager .core-hint{margin-bottom:0}
+}
 @media(max-width:720px){header{gap:12px;font-size:15px;padding:14px 0}main{display:flex;flex-direction:column;gap:28px;padding:26px 0}section{max-width:410px;width:100%}figure{width:min(65vw,260px)}small{font-size:10px;text-align:right}strong{width:60px}button{font-size:15px;padding:0 9px}figcaption{font-size:10px}}

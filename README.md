@@ -12,7 +12,7 @@ Tasc operating system experiments. Boot the [ESP32-S3 firmware](firmware/) in QE
 
 The [ESP32-S3 firmware](firmware/) boots a reference Rust Core or an experimental TinyGo Core. Both run the bundled [Rust and Go Notes apps](experiments/notes-wasm/) as WebAssembly inside QEMU. They use the same C drivers and preserve one note across app changes, restarts and Core changes. The separate TypeScript browser simulator offers Notes, Clock and Timer across two cartridges.
 
-The [experimental app format](firmware/apps/) packages one WebAssembly module with its requested permissions. You can restrict each bundled app to reading the shared note. Installing external apps, the TSX compiler, compiled UI framework and SDK are planned. No physical T-Deck Pro has been validated.
+The [App Manager](firmware/#app-manager) installs, launches, updates and removes trusted local [`.tasc` packages](firmware/apps/) in QEMU without rebuilding either firmware. This experiment supports the Notes ABI and a single shared note. New installations and updates start read-only. The TSX compiler, compiled UI framework and SDK are planned. No physical T-Deck Pro has been validated.
 
 ## Development
 

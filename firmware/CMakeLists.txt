@@ -18,6 +18,24 @@ if(SDKCONFIG STREQUAL "${CMAKE_BINARY_DIR}/sdkconfig" AND EXISTS "${SDKCONFIG}")
         endforeach()
         file(WRITE "${SDKCONFIG}" "${config}")
     endif()
+    # Migrate only the generated single-app default. Custom tables are
+    # user-owned, and their compatibility is checked by the launcher.
+    if(config MATCHES "Automatically generated file" AND
+       config MATCHES "\n# default:\nCONFIG_PARTITION_TABLE_SINGLE_APP=y\n" AND
+       config MATCHES "\n# default:\n# CONFIG_PARTITION_TABLE_CUSTOM is not set\n" AND
+       config MATCHES "\nCONFIG_PARTITION_TABLE_CUSTOM_FILENAME=\"partitions.csv\"\n" AND
+       config MATCHES "\nCONFIG_PARTITION_TABLE_FILENAME=\"partitions_singleapp.csv\"\n")
+        if(NOT EXISTS "${SDKCONFIG}.pre-apps")
+            file(COPY_FILE "${SDKCONFIG}" "${SDKCONFIG}.pre-apps")
+        endif()
+        string(REPLACE "CONFIG_PARTITION_TABLE_SINGLE_APP=y\n"
+            "# CONFIG_PARTITION_TABLE_SINGLE_APP is not set\n" config "${config}")
+        string(REPLACE "# default:\n# CONFIG_PARTITION_TABLE_CUSTOM is not set\n"
+            "CONFIG_PARTITION_TABLE_CUSTOM=y\n" config "${config}")
+        string(REPLACE "CONFIG_PARTITION_TABLE_FILENAME=\"partitions_singleapp.csv\""
+            "CONFIG_PARTITION_TABLE_FILENAME=\"partitions.csv\"" config "${config}")
+        file(WRITE "${SDKCONFIG}" "${config}")
+    endif()
 endif()
 set(TASC_CORE "rust" CACHE STRING "Tasc system core")
 set_property(CACHE TASC_CORE PROPERTY STRINGS rust tinygo)

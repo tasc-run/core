@@ -32,22 +32,27 @@ function update(path, bytes) {
   try { renameSync(temp, path); } finally { rmSync(temp, { force: true }); }
 }
 
-function bundle(directory) {
+function bundle(directory, examples = false) {
   const trusted = json(join(import.meta.dirname, 'trusted.json'), 2);
   const files = new Map();
   let header = '#pragma once\n';
   for (const app of ['rust', 'go']) {
     const input = join(import.meta.dirname, app);
     const bytes = pack(input + '.json', input + '.wasm');
-    const { manifest, digest } = parsePackage(bytes);
+    const { manifest, digest, wasm } = parsePackage(bytes);
     if (manifest.id !== 'notes-' + app || trusted[manifest.id] !== digest) {
       throw new Error('Unapproved package for ' + app);
+    }
+    if (examples) {
+      const revision = app === 'rust' ? 1 : 2;
+      files.set('field-notes-v' + revision + '.tasc', createPackage({ ...manifest, id: 'field-notes', revision }, wasm));
+      continue;
     }
     const pin = digest.match(/../g).map(pair => '0x' + pair).join(', ');
     header += '#define ' + app.toUpperCase() + '_PIN {' + pin + '}\n';
     files.set(app + '.tasc', bytes);
   }
-  files.set('trusted.h', Buffer.from(header));
+  if (!examples) files.set('trusted.h', Buffer.from(header));
   mkdirSync(directory, { recursive: true });
   for (const [file, bytes] of files) update(join(directory, file), bytes);
 }
@@ -60,10 +65,10 @@ try {
     const bytes = read(args[0], maxPackageBytes);
     const { manifest, digest, wasm } = parsePackage(bytes);
     console.log(JSON.stringify({ manifest, digest, moduleBytes: wasm.length, packageBytes: bytes.length }, null, 2));
-  } else if (command === 'bundle' && args.length === 1) {
-    bundle(args[0]);
+  } else if (['bundle', 'examples'].includes(command) && args.length === 1) {
+    bundle(args[0], command === 'examples');
   } else {
-    throw new Error('Usage: node pack.mjs pack MANIFEST MODULE OUTPUT | inspect FILE | bundle DIRECTORY');
+    throw new Error('Usage: node pack.mjs pack MANIFEST MODULE OUTPUT | inspect FILE | bundle DIRECTORY | examples DIRECTORY');
   }
 } catch (error) {
   console.error(error.message);

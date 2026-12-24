@@ -2,26 +2,12 @@
 #include "notes_vm.h"
 #include "core.h"
 #include "wasm3.h"
-#include "trusted.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-extern const uint8_t _binary_rust_tasc_start[], _binary_rust_tasc_end[];
-extern const uint8_t _binary_go_tasc_start[], _binary_go_tasc_end[];
-
-typedef struct {
-    const char *name, *id;
-    const uint8_t *start, *end;
-    uint8_t pin[PACKAGE_DIGEST];
-} App;
-
-static const App rust = {"rust", "notes-rust", _binary_rust_tasc_start, _binary_rust_tasc_end, RUST_PIN};
-static const App go = {"go", "notes-go", _binary_go_tasc_start, _binary_go_tasc_end, GO_PIN};
-
-typedef struct {
-    const App *app;
+struct Vm {
     Package package;
     uint8_t grants;
     IM3Environment env;
@@ -33,7 +19,7 @@ typedef struct {
     // Accessible only during the matching, synchronous guest call.
     const char *input;
     bool reading, called;
-} Vm;
+};
 
 static Vm *active;
 static const NotesStorage *storage;
@@ -122,10 +108,6 @@ static bool transfer(Vm *vm, char *out, const char *text)
 
 static bool link_app(Vm *vm)
 {
-    const App *app = vm->app;
-    if (!package_open(&vm->package, app->start, app->end - app->start, app->id, app->pin))
-        return false;
-    vm->grants = package_grants(&vm->package, storage->policy(app->id, app->pin));
     if (!(vm->grants & NOTES_READ)) return false;
     vm->env = m3_NewEnvironment();
     if (!vm->env) return false;
@@ -137,12 +119,16 @@ static bool link_app(Vm *vm)
     CHECK(m3_SetResourceLimit(vm->runtime, c_m3Limit_GasUnits, GAS));
     CHECK(m3_ParseModule(vm->env, &vm->module, vm->package.module, vm->package.size));
     CHECK(m3_LoadModule(vm->runtime, vm->module));
+    uint32_t memory;
+    CHECK(m3_FindExportedMemory(vm->module, "memory", &memory));
+    if (memory != 0) return false;
     CHECK(m3_LinkRawFunction(vm->module, "tasc", "note_read", "i(ii)", note_read));
     CHECK(m3_LinkRawFunction(vm->module, "tasc", "note_write", "i(ii)", note_write));
     CHECK(m3_CompileModule(vm->module));
-    if (app == &go) {
-        IM3Function init;
-        CHECK(m3_FindFunction(&init, vm->runtime, "_initialize"));
+    IM3Function init;
+    M3Result lookup = m3_FindFunctionIn(&init, vm->module, "_initialize");
+    if (lookup && lookup != m3Err_functionLookupFailed) return false;
+    if (!lookup) {
         if (m3_GetArgCount(init) || m3_GetRetCount(init)) return false;
         CHECK(m3_Call(init, 0, NULL));
     }
@@ -176,7 +162,7 @@ static bool link_app(Vm *vm)
     return true;
 }
 
-static void release(Vm *vm)
+void vm_free(Vm *vm)
 {
     if (!vm) return;
     if (vm->runtime) m3_FreeRuntime(vm->runtime);
@@ -190,30 +176,36 @@ static bool load(Vm *vm, char *text)
     return vm && (vm->grants & NOTES_READ) && storage->read(stored) && transfer(vm, text, stored);
 }
 
-static bool activate(const App *app, const char *current)
-{
-    if (active && active->app == app) return true;
-    Vm *next = calloc(1, sizeof *next);
-    if (!next) return false;
-    next->app = app;
-    char restored[NOTE_BYTES + 1];
-    if (!link_app(next) || (current && (!load(next, restored) || strcmp(restored, current)))) {
-        release(next);
-        return false;
-    }
-    release(active);
-    active = next;
-    return true;
-}
-
-bool notes_start(const NotesStorage *drivers)
+void vm_storage(const NotesStorage *drivers)
 {
     storage = drivers;
-    return activate(&rust, NULL);
+}
+
+Vm *vm_prepare(const Package *package, uint8_t grants, const char *current, char *restored)
+{
+    Vm *next = calloc(1, sizeof *next);
+    if (!next) return NULL;
+    next->package = *package;
+    next->grants = package_grants(package, grants);
+    if (!link_app(next) || !load(next, restored) || (current && strcmp(restored, current))) {
+        vm_free(next);
+        return NULL;
+    }
+    return next;
+}
+
+void vm_select(Vm *next)
+{
+    vm_free(active);
+    active = next;
 }
 
 bool notes_load(char *text)
 {
+    if (!active) {
+        text[0] = 0;
+        return true;
+    }
     return load(active, text);
 }
 
@@ -227,32 +219,18 @@ bool notes_can_write(void)
     return active && (active->grants & NOTES_WRITE);
 }
 
-bool notes_set_access(bool writable)
+void vm_grant(uint8_t policy)
 {
-    if (!active) return false;
-    const uint8_t policy = writable ? NOTES_ALL : NOTES_READ;
-    const uint8_t grants = package_grants(&active->package, policy);
-    if (grants != policy) return false;
-    const App *app = active->app;
-    // On uncertain persistence never continue with write access in RAM.
-    active->grants = NOTES_READ;
-    if (!storage->persist(app->id, app->pin, policy)) return false;
-    active->grants = grants;
-    return true;
+    active->grants = package_grants(&active->package, policy);
 }
 
-bool notes_app(const char *name, const char *current)
+void vm_report(const char *id)
 {
-    if (!active) return false;
-    if (*name) {
-        const App *app = !strcmp(name, "go") ? &go : !strcmp(name, "rust") ? &rust : NULL;
-        if (!app || !activate(app, current)) return false;
-    }
-    printf("WASM %s bytes=%u reads=%u writes=%u checks=%u\n", active->app->name,
+    const char *name = !strcmp(id, "notes-rust") ? "rust" : !strcmp(id, "notes-go") ? "go" : id;
+    printf("WASM %s bytes=%u reads=%u writes=%u checks=%u\n", name,
            (unsigned)active->package.size, active->reads, active->writes, active->checks);
-    printf("PACKAGE %s revision=%lu requested=%s access=%s\n", active->app->id,
+    printf("PACKAGE %s revision=%lu requested=%s access=%s\n", id,
            (unsigned long)active->package.revision,
            active->package.requested & NOTES_WRITE ? "read,write" : "read",
            notes_can_write() ? "write" : "read");
-    return true;
 }

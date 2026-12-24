@@ -21,7 +21,6 @@ static void record(const char *text)
 }
 
 static uint32_t free_heap(void) { return 98765; }
-static bool init_storage(void) { return storage_ready; }
 static char stored[NOTE_BYTES + 1];
 static unsigned writes;
 static bool fail_save, fail_load, corrupt_readback;
@@ -33,6 +32,8 @@ static bool load_note(char *text)
     return true;
 }
 
+static bool init_storage(char *text) { return storage_ready && load_note(text); }
+
 static bool save_note(const char *text)
 {
     ++writes;
@@ -43,7 +44,8 @@ static bool save_note(const char *text)
 }
 
 static const Platform platform = {
-    "esp32s3", "0.1.0-dev", free_heap, init_storage, record, load_note, save_note, NULL, NULL, NULL
+    "esp32s3", "0.1.0-dev", free_heap, init_storage, record, load_note, save_note,
+    NULL, NULL, NULL, NULL, NULL
 };
 
 static void reset_output(void)
