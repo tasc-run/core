@@ -5,6 +5,8 @@
 #include <stddef.h>
 
 enum { DB_BANK_BYTES = 16384, DB_LIMIT = DB_BANK_BYTES, DB_PADDING = 32, DB_VIEW = 512 };
+enum { DB_BLOCK = 1024, DB_BLOCKS = 64, DB_FILE_BYTES = DB_BLOCK * DB_BLOCKS,
+       DB_ZONE_BLOCKS = 96, DB_ZONE_BYTES = DB_ZONE_BLOCKS * DB_BLOCK };
 // SQL1 uses these fixed fields. SQL2 packs versioned table definitions in
 // the same 164 bytes, preserving the existing NVS reference format.
 typedef struct {
@@ -19,9 +21,13 @@ _Static_assert(sizeof(DbSchema) == 164, "SQL1 and SQL2 SDK layout");
 typedef struct {
     DbSchema schema;
     uint8_t digest[32];
+    // Banks 1/2 are legacy byte lengths. Zones 3/4 store a block count,
+    // a one-past-last allocation cursor and a logical to physical block map.
     uint16_t length;
-    uint8_t bank, reserved;
+    uint8_t bank, cursor;
+    uint8_t blocks[DB_BLOCKS];
 } DbRef;
+_Static_assert(offsetof(DbRef, blocks) == 200 && sizeof(DbRef) == 264, "database reference format");
 
 bool db_valid(const DbSchema *schema);
 bool db_compatible(const DbSchema *old, const DbSchema *next);
@@ -49,4 +55,6 @@ static inline unsigned db_pages(const DbSchema *s)
 bool db_read_page(DbFile *file, const DbSchema *s, unsigned page, uint8_t *rows);
 bool db_write_page(DbFile *file, const DbSchema *old, const DbSchema *s, unsigned page,
                    const uint8_t *rows, const uint8_t *seed);
+// Successful database partition operations since boot, excluding NVS metadata.
+extern unsigned db_programmed, db_erased, db_rotations;
 void db_report(void);

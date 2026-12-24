@@ -288,10 +288,8 @@ static bool checkpoint(App *app, uint32_t state, uint8_t grants)
                 memcmp(&changed.database.schema, schema, sizeof *schema) ||
                 dirty) {
                 changed.database.schema = *schema;
-                bool staged = db_pages(schema) > 1
-                    ? store->stage_page && store->stage_page(guest.slot, &app->record, &changed.database,
-                                                            event_vm_page(guest.vm), data)
-                    : store->stage && store->stage(guest.slot, &changed.database, data);
+                bool staged = store->stage_page && store->stage_page(guest.slot, &app->record,
+                                   &changed.database, event_vm_page(guest.vm), data);
                 if (!staged) {
                     // The VM has already consumed the action. Never commit that
                     // tentative state on an unrelated key after an I/O failure.

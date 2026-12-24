@@ -59,8 +59,10 @@ static bool read_chunk(size_t offset, uint8_t *bytes, size_t size)
     return true;
 }
 
-static bool stage_rows(unsigned slot, DbRef *ref, const uint8_t *rows)
+static bool stage_rows(unsigned slot, const AppRecord *prior, DbRef *ref, unsigned page, const uint8_t *rows)
 {
+    (void)prior;
+    assert(!page);
     uint8_t buffer[DB_LIMIT + DB_PADDING] = {0}, loaded[DB_VIEW];
     assert(slot < APP_COUNT);
     ref->length = db_encode(&ref->schema, rows, buffer);
@@ -69,7 +71,7 @@ static bool stage_rows(unsigned slot, DbRef *ref, const uint8_t *rows)
            !memcmp(rows, loaded, sizeof loaded);
 }
 
-static const AppStore store = {read_chunk, get_record, put_record, erase_bank, write_chunk, stage_rows, NULL, NULL};
+static const AppStore store = {read_chunk, get_record, put_record, erase_bank, write_chunk, NULL, stage_rows};
 
 // Inject the digest verifier's result. The real PSA implementation runs in QEMU.
 bool package_matches(const uint8_t *data, size_t size, const uint8_t *pin)

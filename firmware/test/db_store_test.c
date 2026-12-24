@@ -8,6 +8,8 @@
 #include <stdio.h>
 #include <string.h>
 
+static uint8_t zones[APP_COUNT][2][DB_ZONE_BYTES];
+static const esp_partition_t log_partition = {sizeof zones};
 static uint8_t flash[APP_COUNT][2][DB_BANK_BYTES];
 static const esp_partition_t apps = {APP_COUNT * 2 * BANK_SIZE}, db = {sizeof flash};
 static bool fail_write, fail_read, fail_commit;
@@ -18,12 +20,17 @@ const esp_partition_t *esp_partition_find_first(int type, int subtype, const cha
 {
     assert(type == ESP_PARTITION_TYPE_DATA);
     if (subtype == 0x40 && !strcmp(label, "apps")) return &apps;
+    if (subtype == 0x42 && !strcmp(label, "appblocks")) return &log_partition;
     assert(subtype == 0x41 && !strcmp(label, "appdb"));
     return &db;
 }
 
 static uint8_t *range(const esp_partition_t *partition, size_t at, size_t size)
 {
+    if (partition == &log_partition) {
+        assert(at <= sizeof zones && size <= sizeof zones - at);
+        return (uint8_t *)zones + at;
+    }
     assert(partition == &db && at <= sizeof flash && size <= sizeof flash - at);
     return (uint8_t *)flash + at;
 }
@@ -37,6 +44,9 @@ int esp_partition_read(const esp_partition_t *p, size_t at, void *data, size_t s
 
 int esp_partition_write(const esp_partition_t *p, size_t at, const void *data, size_t size)
 {
+    assert(p == &log_partition && size == DB_BLOCK && !(at % DB_BLOCK));
+    const uint8_t *blank = range(p, at, size);
+    for (size_t i = 0; i < size; i++) assert(blank[i] == 0xff);
     memcpy(range(p, at, size), data, fail_write ? size / 2 : size);
     return fail_write ? -1 : ESP_OK;
 }
@@ -144,6 +154,7 @@ static AppRecord load(unsigned index)
 int main(void)
 {
     memset(flash, 0xff, sizeof flash);
+    memset(zones, 0xff, sizeof zones);
     const AppStore *store = app_store_init();
     const size_t legacy[] = {0, 72, 76, 588};
     for (unsigned format = 1; format <= 3; format++) {
@@ -160,9 +171,24 @@ int main(void)
     AppRecord b = a;
     strcpy(b.id, "two");
     b.data[0] = 77;
-    assert(store->stage(2, &a.database, a.data) && store->put(2, &a));
-    assert(store->stage(3, &b.database, b.data) && store->put(3, &b));
-    assert(records[2].size == 76 + sizeof(DbRef));
+    // Load the historical, unextended SQL1 reference. Promote only after a
+    // successful checkpoint, preserving the original bank through failures.
+    a.database.bank = 1;
+    a.database.length = db_encode(&a.database.schema, a.data, flash[2][0]);
+    size_t hashed;
+    assert(a.database.length && psa_hash_compute(PSA_ALG_SHA_256, flash[2][0], a.database.length,
+           a.database.digest, PACKAGE_DIGEST, &hashed) == PSA_SUCCESS);
+    assert(store->put(2, &a));
+    AppRecord empty = {.format = RECORD_PRIVATE};
+    assert(store->stage_page(3, &empty, &b.database, 0, b.data) && store->put(3, &b));
+    assert(records[2].size == 276 && records[3].size == 340);
+    AppRecord legacy_a = load(2);
+    records[2].bytes[274] = 3;
+    assert(!load(2).database.bank && load(3).data[0] == 77);
+    records[2].bytes[274] = 1;
+    records[3].bytes[274] = 1;
+    assert(!load(3).database.bank && load(2).data[0] == 42);
+    records[3].bytes[274] = 3;
     assert(!sectors); // Both initial writes went to blank flash.
     assert(load(2).data[0] == 42 && load(3).data[0] == 77);
 
@@ -178,14 +204,14 @@ int main(void)
     a.data[8] = 1;
     a.data[0] = 50;
     fail_write = true;
-    assert(!store->stage(2, &a.database, a.data));
+    assert(!store->stage_page(2, &legacy_a, &a.database, 0, a.data));
     fail_write = false;
     assert(load(2).data[0] == 42);
     fail_read = true;
-    assert(!store->stage(2, &a.database, a.data));
+    assert(!store->stage_page(2, &legacy_a, &a.database, 0, a.data));
     fail_read = false;
     assert(load(2).data[0] == 42);
-    assert(store->stage(2, &a.database, a.data));
+    assert(store->stage_page(2, &legacy_a, &a.database, 0, a.data));
     assert(load(2).data[0] == 42);
     fail_commit = true;
     assert(!store->put(2, &a));
@@ -224,24 +250,53 @@ int main(void)
     assert(!store->page(2, &a.database, 8, window));
     assert(store->page(2, &a.database, 6, window) && !window[0]);
     assert(load(3).data[0] == 77);
-    // Damage an active bank. Keep the ID reserved but expose no data.
-    flash[2][a.database.bank - 1][256] ^= 1;
+    // Leave room for only the first changed block. Rotate mid-transaction,
+    // fail NVS and restart. Orphan blocks must never be programmed twice.
+    memset(zones[2][a.database.bank-3] + a.database.cursor * DB_BLOCK, 0,
+           (DB_ZONE_BLOCKS - 1 - a.database.cursor) * DB_BLOCK);
+    AppRecord rotating = a;
+    window[0] = 100;
+    assert(store->stage_page(2, &a, &rotating.database, 7, window));
+    assert(rotating.database.bank != a.database.bank);
+    fail_commit = true;
+    assert(!store->put(2, &rotating));
+    fail_commit = false;
+    a = load(2);
+    assert(a.data[0] == 50 && store->page(2, &a.database, 7, window) && window[0] == 99);
+    window[0] = 101;
+    rotating = a;
+    assert(store->stage_page(2, &a, &rotating.database, 7, window) && store->put(2, &rotating));
+    a = load(2);
+    assert(a.data[0] == 50 && store->page(2, &a.database, 7, window) && window[0] == 101);
+    assert(db_rotations == 2);
+    DbRef invalid = a.database;
+    invalid.blocks[1] = invalid.blocks[0];
+    assert(!store->page(2, &invalid, 0, window));
+    invalid = a.database;
+    invalid.blocks[0] = DB_ZONE_BLOCKS;
+    assert(!store->page(2, &invalid, 0, window));
+    invalid = a.database;
+    invalid.cursor = 0;
+    assert(!store->page(2, &invalid, 0, window));
+    // Corruption of the referenced file keeps the slot reserved.
+    zones[2][a.database.bank - 3][a.database.blocks[0] * DB_BLOCK + 256] ^= 1;
     AppRecord damaged = load(2);
     assert(!strcmp(damaged.id, "one") && !damaged.database.bank);
     assert(!memcmp(damaged.data, (uint8_t[DB_VIEW]){0}, DB_VIEW));
     assert(store->put(2, &(AppRecord){.format = 1}) && !load(2).bank);
     for (size_t i = 0; i < sizeof flash[2]; i++) assert(((uint8_t *)flash[2])[i] == 0xff);
     assert(load(3).data[0] == 77);
+    for (size_t i = 0; i < sizeof zones[2]; i++) assert(((uint8_t *)zones[2])[i] == 0xff);
     // Four narrow tables have unusually high SQLite row overhead. A dense
     // file will hit the bank limit before the last logical page is full.
     const uint8_t dense[sizeof(DbSchema)] = {
-        'S','Q','L','3', 1,4,8,0,
+        'S','Q','L','3', 1,4,64,0,
         1,64,1,'a',0,1,'v',0, 1,64,1,'b',0,1,'v',0,
         1,64,1,'c',0,1,'v',0, 1,64,1,'d',0,1,'v',0
     };
     AppRecord current = {.format = RECORD_PRIVATE, .bank = 1, .id = "dense"};
     unsigned filled = 0;
-    for (; filled < 8; filled++) {
+    for (; filled < 64; filled++) {
         AppRecord next = current;
         next.format = RECORD_SQLITE;
         memcpy(&next.database.schema, dense, sizeof dense);
@@ -252,14 +307,14 @@ int main(void)
         current = load(4);
         assert(current.database.bank);
     }
-    assert(filled > 0 && filled < 8);
+    assert(filled > 8 && filled < 64);
     AppRecord recovered = load(4);
     assert(!memcmp(&current.database, &recovered.database, sizeof(DbRef)));
-    for (unsigned i = 0; i < 8; i++) {
+    for (unsigned i = 0; i < 64; i++) {
         assert(store->page(4, &recovered.database, i, window));
         for (unsigned j = 0; j < DB_VIEW; j++)
             assert(window[j] == (i < filled && j < 256 ? 160 + i : 0));
     }
-    printf("PASS SQL3 recovered %u full pages after bank overflow (%u bytes)\n", filled, (unsigned)current.database.length);
+    printf("PASS SQL3 recovered %u full pages after bank overflow (%u bytes)\n", filled, (unsigned)current.database.length * DB_BLOCK);
     puts("PASS SQLite flash, SQL2 migration, NVS recovery, legacy records, app isolation, corruption and removal");
 }

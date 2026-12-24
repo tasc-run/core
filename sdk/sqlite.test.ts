@@ -141,7 +141,7 @@ test('SQL3 keeps the SQL2 layout within each page and makes paging independent o
   const legacy = compile(multi);
   assert.doesNotMatch(sqliteBindings(legacy, 'rust'), /tasc_page/);
   assert.doesNotMatch(sqliteBindings(legacy, 'go'), /tascPage/);
-  for (const pages of [2, 8]) {
+  for (const pages of [2, 8, 9, 64]) {
     for (const queries of [[], [filter]]) {
       const schema = compile({ ...multi, pages, queries });
       const expected = Buffer.from(legacy.bytes);
@@ -166,7 +166,7 @@ test('SQL3 keeps the SQL2 layout within each page and makes paging independent o
 });
 
 test('SQL3 rejects invalid page counts and enforces the window size on each page', () => {
-  for (const pages of [-1, 0, 1, 2.5, 9, '4', null, false, {}, []])
+  for (const pages of [-1, 0, 1, 2.5, 65, 256, '4', null, false, {}, []])
     assert.throws(() => compile({ ...multi, pages }), /SQLite pages/);
   assert.throws(() => compile({ ...sample, pages: 2 }), /must specify exactly/);
   assert.throws(() => compile({ ...multi, pages: 8, tables: [{ ...visits, rows: 40 }, stats] }), /512-byte/);

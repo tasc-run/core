@@ -4,5 +4,7 @@ nvs,      data, nvs,     0x9000,   0x6000,
 phy_init, data, phy,     0xf000,   0x1000,
 factory,  app,  factory, 0x10000,  0x100000,
 apps,     data, 0x40,    0x110000, 0x110000,
-# Private databases. Two 16 KiB snapshots per application slot.
+# Existing databases. Keep both 16 KiB snapshots in place for migration.
 appdb,    data, 0x41,    0x220000, 0x40000,
+# Private database blocks. Two 96 KiB zones per application slot.
+appblocks,data, 0x42,    0x260000, 0x180000,

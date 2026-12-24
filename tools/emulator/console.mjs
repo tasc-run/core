@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
-import { prepareFlash, qemuArgs } from './flash.mjs';
+import { prepareFlash, qemuCommand } from './flash.mjs';
 // In the firmware container the two read-only checkouts are separate mounts.
 const { parsePackage, maxPackageBytes } = await import(new URL(
   import.meta.dirname === '/emulator' ? '/project/apps/package.ts' : '../../firmware/apps/package.ts', import.meta.url));
@@ -137,7 +137,8 @@ class Console {
   constructor({ build, core }, path) {
     this.core = core;
     this.digest = createHash('sha256').update(readFileSync(join(build, 'tasc.elf'))).digest('hex').slice(0, 8);
-    this.child = spawn('idf.py', qemuArgs(build, path), {
+    const [command, ...args] = qemuCommand(build, path);
+    this.child = spawn(command, args, {
       stdio: ['pipe', 'pipe', 'inherit'], detached: true,
     });
     this.closed = once(this.child, 'close');

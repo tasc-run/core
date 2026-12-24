@@ -8,24 +8,28 @@
 
 A schema with `"pages": 8` gives each table eight ranges of its declared row count. The [SDK](../sdk/#versioned-tables-and-typed-queries) selects one range across all tables at a time. Ledger fits 32 rows in the guest’s 512-byte window and 256 across eight windows (4,096 bytes of logical data). Page and row indices in the SDK start at zero. Ledger labels its pages 1–8. The file stores `position = page * table.rows + local_position`. Queries see the current page, including unsaved edits. There is no implicit cross-page search.
 
-The [bank VFS](../firmware/main/app_pager.c) feeds SQLite from the app’s committed flash bank. Range reads use the integer primary key and touch only the selected rows. Cold verification hashes the file in 256-byte chunks. A save replaces the selected range in one transaction. SQLite writes changed blocks to the inactive bank. Core copies unchanged blocks one KiB at a time, verifies the result and commits the new reference in NVS. A small edit can therefore still require rewriting a whole bank image. This design bounds RAM use while retaining recovery. It does not address flash wear.
+The SDK accepts 2–64 logical pages. Keep the count fixed across updates, including schema migrations. Earlier SQL3 builds accept up to eight. Use a different app ID to try a different layout. The [capacity fixture](../examples/ledger/capacity/) uses `ledger-capacity` and leaves Ledger data alone.
 
-SQL3 uses a three-page SQLite cache target with spills disabled during commit. Dirty pages may exceed that target. The shell retains its existing page-zero copy per slot, the active guest holds one window and its cursor keeps a clean copy to guard unsaved edits. The transfer buffers, guest memory and stack are separate from SQLite’s allocator. SQL1 and SQL2 retain the original in-memory image path. Compatible schemas can upgrade to SQL3 with old data on page zero. Changing a published page count or downgrading is rejected.
+The [SQLite VFS](../firmware/main/app_pager.c) reads the committed file in 1 KiB blocks. The selected rows across all tables share one transaction. Core compares rows, changes only the ones that differ and skips identical file blocks. A single edited row can still affect the file header and several B-tree blocks.
+
+The SQLite cache target is three pages. Dirty pages can exceed this target. The shell keeps page zero for each slot, while the active guest holds one window and its cursor keeps a clean copy. These buffers, Wasm memory and the stack are separate from SQLite’s heap. At most 32 KiB of packed rows fit across 64 logical pages. The SQLite file must fit in 64 KiB including schema and B-tree overhead. Test the densest layout you intend to support. In the [host overflow test](../firmware/test/db_store_test.c), all 22 previously saved windows survived a failed save with a 62,464-byte file.
 
 ### Ledger measurements in local QEMU
 
-The [reproducible test](../tools/emulator/pages.mjs) fills eight pages, changes individual rows on pages 8, 1 and 4, restarts and runs 16 typed queries in nonsequential page order. A second SQLite engine opens the saved flash file, checks integrity and compares every field. Rust-to-Go updates also switch between the two cores in both directions. The normal run produced identical readings on both cores.
+On 25 December 2026 the [eight-page test](../tools/emulator/pages.mjs) filled 256 entries and edited pages 8, 1 and 4. We then changed one row 100 times, cycling across pages, on Rust and TinyGo Core with both Rust and Go guests. The previous [SQL3 implementation](https://github.com/tasc-run/core/commit/0da75b112e85b2e4161565377561a4247cdbe7cf) was instrumented with the same byte counters. Each pairing gave the same storage totals over those 100 edits.
 
-| Bytes | Rust app | Go app |
+| Database operations | Previous snapshots | Mapped blocks |
 | --- | ---: | ---: |
-| Free heap after first and eighth fill | 175,852 | 165,428 |
-| Free heap after reboot and relaunch | 175,712 | 165,304 |
-| SQLite peak through the eight fills | 15,656 | 15,656 |
-| SQLite peak through three subsequent edits | 16,024 | 16,024 |
-| SQLite peak on cold restore | 10,472 | 10,472 |
-| SQLite peak after navigation and queries | 19,248 | 19,248 |
+| Bytes programmed | 819,200 | 216,064 |
+| Bytes erased | 819,200 | 196,608 |
+| SQLite file after edits | 8,192 B | 7,168 B |
+| SQLite allocation peak since boot | 16,200 B | 15,656 B |
 
-The file grew from 2,048 to 7,168 bytes during filling and to 8,192 after editing. Navigation and queries caused zero database writes. The [host failure tests](../firmware/test/db_store_test.c) also fill a schema with unusually high row overhead. The fourth logical page exceeded the 16 KiB file limit. All three earlier pages in the 13,312-byte checkpoint remained readable. Physical latency, power loss and endurance have not been tested.
+Programmed bytes fell by 73.6% and erased bytes by 76%. The new totals include two rotations. These counters exclude NVS metadata and package writes. They measure requests to the storage driver in QEMU. Device endurance needs hardware testing. Free heap at every tenth edit was 175,072 B with the Rust guest and 164,648 B with Go, 632 B below the previous implementation in each case.
+
+The [64-page test](../tools/emulator/capacity.mjs) saved 2,048 entries in a 44,032-byte file on each Core. After updating the guest from Rust to Go, 32 edits on page 33 programmed 107,520 B and erased 98,304 B including one rotation. SQLite peaked at 19,248 B with zero bytes retained at each sample. The lowest recorded free heap was 64,284 B during the package update. An independent SQLite connection checked integrity and every row after reboot. Navigation and typed queries left the database unchanged.
+
+See the [measurement tables](https://github.com/tasc-run/workspace/tree/main/docs/measurements) for cumulative counters by boot. Compare deltas within one boot only.
 
 ## Try a migration with Calculator
 
@@ -54,9 +58,10 @@ Use `since` to append tables in consecutive schema versions. Keep all existing n
 
 ## Reproduce the measurements
 
-From [Workspace](https://github.com/tasc-run/workspace), run `pnpm firmware:test` once if the images predate SQL3. Then use the same read-only builds.
+From [Workspace](https://github.com/tasc-run/workspace), run `pnpm firmware:test` once if the images predate the appblocks partition. Then use the same read-only builds.
 
 ```sh
+pnpm firmware:capacity
 pnpm firmware:pages
 TASC_DB_STRESS=1 pnpm firmware:pages
 pnpm firmware:widgets
@@ -66,7 +71,7 @@ TASC_DB_STRESS=1 pnpm firmware:sqlite
 
 The [test](../tools/emulator/sqlite.mjs) uses disposable flash. Node independently opens the saved SQLite files, runs `PRAGMA integrity_check` and compares rows, counters and schema versions. It checks legacy migrations, rejected updates, read-only access, isolation, slot reuse, reboot, removal and unchanged firmware hashes. The monitor’s `status` command reports database, heap and stack counters.
 
-### Calculator SQL1 and SQL2 results, 24 December 2026
+### Historical Calculator SQL1 and SQL2 results, 24 December 2026
 
 Both cores returned the same heap and SQLite readings. Free stack at boot differed by 32 bytes. Values below are bytes. The [SQL1 baseline](https://github.com/tasc-run/core/tree/336439482aaed656741fa38cb181428132cb20eb) used Calculator releases 3 and 4. SQL2 used releases 5 and 6. Each run began with two bundled Notes apps. Heap readings cover the whole firmware, including the different guest binaries.
 
@@ -92,6 +97,8 @@ The extended run performed 100 saves for each of four combinations of guest and 
 
 The [firmware container](../docker/firmware/Dockerfile) pins the [SQLite 3.55.0 amalgamation](https://sqlite.org/releaselog/3_55_0.html) by SHA-256. SQLite is [public domain](https://sqlite.org/copyright.html). The [engine](../firmware/main/app_db.c) opens one synchronous connection on the shell task, sets a 64 KiB SQLite heap limit and closes it after each operation. Filesystem opens, loadable extensions and WAL are disabled.
 
-The [store](../firmware/main/app_store.c) rotates two 16 KiB banks per app slot within the 256 KiB `appdb` partition. A single image may use the full 16 KiB bank. In a separate QEMU capacity test on each Core, four tables of 63, 63, 1 and 1 rows with four u8 fields each filled the 512-byte window. The resulting 9,216-byte SQLite file passed an independent integrity check. A typed query selected the last matching row after reboot. The [host regression](../firmware/test/app_db_test.c) covers this layout. When rows or the schema change, Core updates all affected tables in one transaction, stages the new image and verifies it before committing its reference in NVS. A failed or uncertain write stops further saving until restart. The [recovery tests](../firmware/test/db_store_test.c) cover interrupted migrations, failed commits and corruption. See [virtual flash migration](../firmware/README.md).
+The [store](../firmware/main/app_store.c) allocates two 96 KiB zones per slot in `appblocks`. Each checkpoint appends changed blocks, verifies their contents and commits a new block map and file digest in NVS. A rotation copies the live blocks into the other zone. Core confirms the new map before erasing the previous zone. A retry skips occupied positions left by an interrupted write. Restart after an uncertain commit.
+
+The previous `appdb` partition stays in place. Its two 16 KiB snapshots per slot remain readable. The first successful data or schema change promotes the file to the new format. Opening a legacy database or granting access without changes leaves it in place. See [virtual flash migration](../firmware/README.md) and the [failure tests](../firmware/test/db_store_test.c).
 
 Private means scoped to the installed app on a trusted device. Flash and recovery copies are unencrypted. This experiment provides neither publisher authentication nor protection from a compromised host. Validate power loss, write latency, erase endurance, heap fragmentation and stack margins on the physical T-Deck Pro before increasing limits or using high-frequency writes.

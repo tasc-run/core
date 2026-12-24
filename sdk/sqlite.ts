@@ -86,8 +86,8 @@ export function compileSchema(source: string) {
   const keys = ['version', 'tables', 'queries'];
   if (Object.hasOwn(input, 'pages')) keys.push('pages');
   const { version, tables: entries, queries, pages } = fields(input, keys);
-  if (pages !== undefined && (typeof pages !== 'number' || !Number.isInteger(pages) || pages < 2 || pages > 8))
-    throw Error('Specify 2–8 SQLite pages or omit pages for a single window');
+  if (pages !== undefined && (typeof pages !== 'number' || !Number.isInteger(pages) || pages < 2 || pages > 64))
+    throw Error('Specify 2–64 SQLite pages or omit pages for a single window');
   if (!Array.isArray(entries) || !entries.length || entries.length > 4)
     throw Error('Specify 1–4 SQLite tables');
   const tables: Table[] = [];

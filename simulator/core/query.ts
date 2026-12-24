@@ -11,7 +11,7 @@ function parse(descriptor: Uint8Array) {
   const magic = String.fromCharCode(...descriptor.subarray(0, 4));
   const pages = magic === 'SQL3' ? descriptor[6] : 1;
   if (descriptor.length !== 164 || !count || count > 4 || descriptor[7] ||
-      (magic === 'SQL3' ? pages < 2 || pages > 8 : magic !== 'SQL2' || descriptor[6])) fail();
+      (magic === 'SQL3' ? pages < 2 || pages > 64 : magic !== 'SQL2' || descriptor[6])) fail();
   let cursor = 8, start = 0, last = 0;
   const tables: Table[] = [];
   function name(seen: Set<string>) {

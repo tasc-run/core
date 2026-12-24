@@ -26,7 +26,7 @@ static int write_file(sqlite3_file *f, const void *src, int n, sqlite3_int64 at)
 {
     DbFile *file = ((Pager *)f)->file;
     if (!file->write) return SQLITE_READONLY;
-    if (at < 0 || n <= 0 || at > DB_LIMIT - n) return SQLITE_FULL;
+    if (at < 0 || n <= 0 || at > DB_FILE_BYTES - n) return SQLITE_FULL;
     if (!file->write(file->context, (unsigned)at, src, (unsigned)n)) return SQLITE_IOERR_WRITE;
     if ((size_t)(at+n) > file->length) file->length = (size_t)(at+n);
     return SQLITE_OK;
@@ -91,7 +91,7 @@ sqlite3 *db_open_pager(DbFile *file)
     static sqlite3_vfs vfs = {.iVersion = 1, .szOsFile = sizeof(Pager), .mxPathname = 32,
         .zName = "app-bank", .xOpen = open_file, .xFullPathname = full_path,
         .xAccess = access_file, .xDelete = delete_file};
-    if (!file || !file->read || file->length > DB_LIMIT || vfs.pAppData) return NULL;
+    if (!file || !file->read || file->length > DB_FILE_BYTES || vfs.pAppData) return NULL;
     sqlite3_hard_heap_limit64(65536);
     if (!sqlite3_vfs_find(vfs.zName)) {
         sqlite3_vfs *base = sqlite3_vfs_find(NULL);
@@ -107,7 +107,7 @@ sqlite3 *db_open_pager(DbFile *file)
     // The old bank remains immutable until NVS commit. No dirty spill before
     // COMMIT: each SQLite page is written to erased flash at most once.
     if (rc != SQLITE_OK || sqlite3_exec(db, "PRAGMA journal_mode=OFF;PRAGMA synchronous=OFF;"
-        "PRAGMA page_size=1024;PRAGMA cache_size=3;PRAGMA cache_spill=OFF;PRAGMA max_page_count=16",
+        "PRAGMA page_size=1024;PRAGMA cache_size=3;PRAGMA cache_spill=OFF;PRAGMA max_page_count=64",
         NULL, NULL, NULL) != SQLITE_OK) {
         sqlite3_close(db);
         return NULL;

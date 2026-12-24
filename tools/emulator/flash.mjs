@@ -37,13 +37,16 @@ export async function buildImage(core = selectCore(), screen = false) {
   return { core, build, image };
 }
 
-// ESP-IDF 6.1.1 factory, app-only and current partition-table.bin hashes.
-// Any other layout needs its own migration review.
-const legacyTable = '7f00b6c042a89b15b0cac534f82ed988caf29278ff5700b0c511eb1b5bb7c820';
-const appsTable = '266367bfa0a0a47629d273d2bc91f541a22dd463f73b9466d744bd8831efbca9';
-const appdbTable = '8ef5f94d38668854e5baf6424c5409bd8244975ebff5a7da128322f1c315c222';
+// ESP-IDF 6.1.1 partition-table.bin hashes. All supported upgrades append
+// partitions, leaving the old data and executable offsets unchanged.
+const blocksTable = '872dc36e59a70a3572b44c6c4e387603eb2db21e0137a3addb9e0659a62442c3';
 const nvsStart = 0x9000, nvsEnd = 0xf000;
-const appsStart = 0x110000, appsEnd = 0x220000, databasesEnd = 0x260000;
+const appsStart = 0x110000, blocksEnd = 0x3e0000;
+const upgrades = new Map([
+  ['7f00b6c042a89b15b0cac534f82ed988caf29278ff5700b0c511eb1b5bb7c820', { end: appsStart, backup: '.pre-apps' }],
+  ['266367bfa0a0a47629d273d2bc91f541a22dd463f73b9466d744bd8831efbca9', { end: 0x220000, backup: '.pre-appdb' }],
+  ['8ef5f94d38668854e5baf6424c5409bd8244975ebff5a7da128322f1c315c222', { end: 0x260000, backup: '.pre-appblocks' }],
+]);
 
 function partitionTable(image) {
   if (image.length !== 0x400000) throw new Error('Incompatible flash size. Expected 4 MiB.');
@@ -51,22 +54,21 @@ function partitionTable(image) {
 }
 
 export function prepareFlash({ image }, path) {
-  if (partitionTable(image) !== appdbTable) throw new Error('Incompatible flash layout in firmware build.');
+  if (partitionTable(image) !== blocksTable) throw new Error('Incompatible flash layout in firmware build.');
   const next = Buffer.from(image);
   if (existsSync(path)) {
     const previous = readFileSync(path);
     const table = partitionTable(previous);
-    if (table === appdbTable) {
-      previous.copy(next, appsStart, appsStart, databasesEnd);
+    if (table === blocksTable) {
+      previous.copy(next, appsStart, appsStart, blocksEnd);
     } else {
       // Upgrades can claim only erased space. The old device must stay intact
       // if the recovery copy cannot be made or its name is already in use.
-      const legacy = table === legacyTable;
-      const tail = legacy ? appsStart : appsEnd;
-      if ((!legacy && table !== appsTable) || !previous.subarray(tail).every(byte => byte === 0xff))
+      const upgrade = upgrades.get(table);
+      if (!upgrade || !previous.subarray(upgrade.end).every(byte => byte === 0xff))
         throw new Error('Incompatible flash layout. Back up the device before migration.');
-      writeFileSync(path + (legacy ? '.pre-apps' : '.pre-appdb'), previous, { flag: 'wx', mode: 0o600, flush: true });
-      if (!legacy) previous.copy(next, appsStart, appsStart, appsEnd);
+      writeFileSync(path + upgrade.backup, previous, { flag: 'wx', mode: 0o600, flush: true });
+      previous.copy(next, appsStart, appsStart, upgrade.end);
     }
     previous.copy(next, nvsStart, nvsStart, nvsEnd);
     if (previous.equals(next)) return;
@@ -80,15 +82,32 @@ export function prepareFlash({ image }, path) {
   }
 }
 
-export function qemuArgs(build, path) {
-  return ['-B', build, 'qemu', '--flash-file=' + resolve(path), '--qemu-extra-args=-nic none'];
+export function qemuCommand(build, path, frozen = process.env.TASC_FROZEN === '1') {
+  if (!frozen) return ['idf.py', '-B', build, 'qemu', '--flash-file=' + resolve(path), '--qemu-extra-args=-nic none'];
+  // ESP-IDF 6.1.1 makes the qemu action depend on the 'all' build target,
+  // even with --flash-file. Start the same emulator directly on frozen runs.
+  // Match qemu_ext.py's ESP32-S3 rev 0.3 eFuse defaults on disposable media.
+  const efuse = resolve(path) + '.efuse';
+  if (!existsSync(efuse)) {
+    const defaults = Buffer.alloc(1024);
+    defaults[38] = 0x0c;
+    writeFileSync(efuse, defaults, { flag: 'wx', mode: 0o600 });
+  }
+  const drive = name => 'file=' + name.replaceAll(',', ',,');
+  return ['qemu-system-xtensa', '-M', 'esp32s3', '-m', '32M',
+    '-drive', drive(resolve(path)) + ',if=mtd,format=raw',
+    '-drive', drive(efuse) + ',if=none,format=raw,id=efuse',
+    '-global', 'driver=nvram.esp32s3.efuse,property=drive,value=efuse',
+    '-global', 'driver=timer.esp32s3.timg,property=wdt_disable,value=true',
+    '-nographic', '-serial', 'mon:stdio', '-nic', 'none'];
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const path = '/data/terminal.bin';
   const layout = await buildImage();
   prepareFlash(layout, path);
-  const result = spawnSync('idf.py', qemuArgs(layout.build, path), { stdio: 'inherit' });
+  const [command, ...args] = qemuCommand(layout.build, path);
+  const result = spawnSync(command, args, { stdio: 'inherit' });
   if (result.error) throw result.error;
   process.exitCode = result.status ?? 1;
 }

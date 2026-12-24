@@ -3,42 +3,108 @@
 #include "esp_partition.h"
 #include "nvs.h"
 #include "psa/crypto.h"
-#include <stdlib.h>
 #include <string.h>
 
-static const esp_partition_t *partition, *databases;
+static const esp_partition_t *partition, *databases, *blocks;
 
-// Preserve the 72, 76 and 588 byte layouts. Format 4 stores just the common
-// header and DbRef in NVS. SQLite alone supplies its row data after reboot.
-static size_t record_size(const AppRecord *record)
+// Format 4 stores the database reference in place of the RAM data window.
+// Old 276-byte records remain readable. Zones 3 and 4 append a 64-byte map.
+static size_t record_size(const AppRecord *wire)
 {
-    if (record->format == RECORD_SQLITE) return offsetof(AppRecord, data) + sizeof(DbRef);
-    if (record->format == RECORD_PRIVATE) return offsetof(AppRecord, database);
-    return record->format == ABI_EVENTS ? offsetof(AppRecord, data) : offsetof(AppRecord, state);
+    if (wire->format == RECORD_SQLITE) {
+        bool mapped = wire->data[offsetof(DbRef, bank)] >= 3;
+        return offsetof(AppRecord, data) + (mapped ? sizeof(DbRef) : offsetof(DbRef, blocks));
+    }
+    if (wire->format == RECORD_PRIVATE) return offsetof(AppRecord, database);
+    return wire->format == ABI_EVENTS ? offsetof(AppRecord, data) : offsetof(AppRecord, state);
 }
 
-static size_t address(unsigned slot, unsigned bank)
+static unsigned legacy_base(unsigned slot, unsigned bank)
 {
     return (2 * slot + bank - 1) * DB_BANK_BYTES;
 }
 
-enum { BLOCK = 1024 };
-typedef struct {
-    unsigned source, destination, length, written;
-} Banks;
-
-// Read the immutable source until SQLite has supplied a replacement block.
-// The flash driver never holds a full file or a second app's data in memory.
-static bool bank_read(void *context, unsigned offset, void *bytes, unsigned size)
+static unsigned zone_base(unsigned slot, unsigned bank)
 {
-    Banks *b = context;
+    return (2 * slot + bank - 3) * DB_ZONE_BYTES;
+}
+
+static unsigned file_size(const DbRef *ref)
+{
+    return !ref ? 0 : ref->bank <= 2 ? ref->length : ref->length * DB_BLOCK;
+}
+
+static bool valid_ref(const DbRef *ref)
+{
+    if (!ref->bank || ref->bank > 4 || !ref->length || !db_valid(&ref->schema)) return false;
+    if (ref->bank <= 2) return !ref->cursor && ref->length <= DB_BANK_BYTES && !(ref->length % DB_BLOCK);
+    if (ref->length > DB_BLOCKS || ref->cursor > DB_ZONE_BLOCKS) return false;
+    bool seen[DB_ZONE_BLOCKS] = {false};
+    for (unsigned i = 0; i < DB_BLOCKS; i++) {
+        unsigned n = ref->blocks[i];
+        if (i >= ref->length) {
+            if (n) return false;
+        } else {
+            if (n >= ref->cursor || seen[n]) return false;
+            seen[n] = true;
+        }
+    }
+    return true;
+}
+
+static bool is_blank(const esp_partition_t *p, unsigned at, unsigned size, bool *blank)
+{
+    uint32_t chunk[64];
+    *blank = false;
+    for (unsigned i = 0; i < size; i += sizeof chunk) {
+        if (esp_partition_read(p, at+i, chunk, sizeof chunk) != ESP_OK) return false;
+        for (unsigned j = 0; j < sizeof chunk / sizeof *chunk; j++)
+            if (chunk[j] != UINT32_MAX) return true;
+    }
+    *blank = true;
+    return true;
+}
+
+static bool erase_used(const esp_partition_t *p, unsigned start, unsigned length)
+{
+    enum { SECTOR = 4096 };
+    for (unsigned at = start; at < start + length; at += SECTOR) {
+        bool blank;
+        if (!is_blank(p, at, SECTOR, &blank)) return false;
+        if (blank) continue;
+        if (esp_partition_erase_range(p, at, SECTOR) != ESP_OK) return false;
+        db_erased += SECTOR;
+    }
+    return true;
+}
+
+// The committed map remains immutable. 'changed' covers blocks appended by
+// this transaction, 'here' the subset already in the destination zone. They
+// differ only if a transaction crossed the end of a zone.
+typedef struct {
+    unsigned slot;
+    const DbRef *old;
+    DbRef *next;
+    uint64_t changed, here;
+} Transaction;
+
+static bool read_file(void *context, unsigned offset, void *bytes, unsigned size)
+{
+    const Transaction *tx = context;
+    if (offset > DB_FILE_BYTES || size > DB_FILE_BYTES - offset) return false;
     while (size) {
-        unsigned n = BLOCK - offset % BLOCK;
+        unsigned i = offset / DB_BLOCK, within = offset % DB_BLOCK;
+        uint64_t bit = UINT64_C(1) << i;
+        unsigned n = DB_BLOCK - within;
         if (n > size) n = size;
-        bool staged = (b->written >> (offset / BLOCK)) & 1u;
-        if (!staged && offset+n > b->length) return false;
-        unsigned start = staged ? b->destination : b->source;
-        if (esp_partition_read(databases, start + offset, bytes, n) != ESP_OK) return false;
+        bool staged = (tx->changed & bit) != 0;
+        if (!staged && offset+n > file_size(tx->old)) return false;
+        const DbRef *map = staged ? tx->next : tx->old;
+        unsigned bank = tx->here & bit ? tx->next->bank : tx->old->bank;
+        const esp_partition_t *part = bank <= 2 ? databases : blocks;
+        unsigned at = bank <= 2 ? legacy_base(tx->slot, bank) + offset :
+            zone_base(tx->slot, bank) + map->blocks[i] * DB_BLOCK + within;
+        if (esp_partition_read(part, at, bytes, n) != ESP_OK) return false;
         bytes = (uint8_t *)bytes + n;
         offset += n;
         size -= n;
@@ -46,31 +112,15 @@ static bool bank_read(void *context, unsigned offset, void *bytes, unsigned size
     return true;
 }
 
-static bool bank_write(void *context, unsigned offset, const void *bytes, unsigned size)
+static bool digest_file(unsigned slot, const DbRef *ref, uint8_t *digest)
 {
-    Banks *b = context;
-    if (offset % BLOCK || offset >= DB_LIMIT || size != BLOCK) return false;
-    unsigned bit = 1u << (offset / BLOCK);
-    if ((b->written & bit) || esp_partition_write(databases, b->destination + offset, bytes, size) != ESP_OK)
-        return false;
-    uint8_t check[128];
-    for (unsigned i = 0; i < size; i += sizeof check)
-        if (esp_partition_read(databases, b->destination + offset + i, check, sizeof check) != ESP_OK ||
-            memcmp(check, (const uint8_t *)bytes + i, sizeof check)) return false;
-    b->written |= bit;
-    return true;
-}
-
-// Hash in bounded chunks, both for cold verification and before publishing
-// the staged bank. Only changed blocks come from the SQLite pager.
-static bool digest_bank(unsigned start, unsigned length, uint8_t *digest)
-{
+    Transaction tx = {.slot = slot, .old = ref};
     psa_hash_operation_t op = PSA_HASH_OPERATION_INIT;
     if (psa_hash_setup(&op, PSA_ALG_SHA_256) != PSA_SUCCESS) return false;
     uint8_t chunk[256];
-    bool ok = length && !(length % BLOCK) && length <= DB_LIMIT;
-    for (unsigned at = 0; ok && at < length; at += sizeof chunk)
-        ok = esp_partition_read(databases, start+at, chunk, sizeof chunk) == ESP_OK &&
+    bool ok = true;
+    for (unsigned at = 0; ok && at < file_size(ref); at += sizeof chunk)
+        ok = read_file(&tx, at, chunk, sizeof chunk) &&
              psa_hash_update(&op, chunk, sizeof chunk) == PSA_SUCCESS;
     size_t n;
     ok = ok && psa_hash_finish(&op, digest, PACKAGE_DIGEST, &n) == PSA_SUCCESS && n == PACKAGE_DIGEST;
@@ -78,12 +128,17 @@ static bool digest_bank(unsigned start, unsigned length, uint8_t *digest)
     return ok;
 }
 
+static bool verified(unsigned slot, const DbRef *ref)
+{
+    uint8_t digest[PACKAGE_DIGEST];
+    return valid_ref(ref) && digest_file(slot, ref, digest) && !memcmp(digest, ref->digest, sizeof digest);
+}
+
 static bool load_page(unsigned slot, const DbRef *ref, unsigned page, uint8_t *rows)
 {
-    if (slot >= APP_COUNT || !ref->bank || ref->bank > 2 || !ref->length ||
-        ref->length > DB_LIMIT || ref->length % BLOCK) return false;
-    Banks b = {.source = address(slot, ref->bank), .length = ref->length};
-    DbFile file = {&b, b.length, bank_read, NULL};
+    if (slot >= APP_COUNT || !valid_ref(ref)) return false;
+    Transaction tx = {.slot = slot, .old = ref};
+    DbFile file = {&tx, file_size(ref), read_file, NULL};
     return db_read_page(&file, &ref->schema, page, rows);
 }
 
@@ -91,92 +146,87 @@ static bool load_database(unsigned slot, AppRecord *record)
 {
     DbRef *ref = &record->database;
     memcpy(ref, record->data, sizeof *ref);
-    if (slot >= APP_COUNT || !ref->bank || ref->bank > 2 || !ref->length ||
-        ref->length > DB_LIMIT || ref->reserved || !db_valid(&ref->schema)) return false;
-    if (db_pages(&ref->schema) > 1) {
-        uint8_t digest[PACKAGE_DIGEST];
-        return digest_bank(address(slot, ref->bank), ref->length, digest) &&
-               !memcmp(digest, ref->digest, sizeof digest) && load_page(slot, ref, 0, record->data);
-    }
-    uint8_t *image = calloc(1, ref->length + DB_PADDING);
-    if (!image) return false;
-    bool ok = esp_partition_read(databases, address(slot, ref->bank), image, ref->length) == ESP_OK &&
-              package_matches(image, ref->length, ref->digest) &&
-              db_decode(&ref->schema, record->data, image, ref->length);
-    free(image);
-    return ok;
+    return slot < APP_COUNT && verified(slot, ref) && load_page(slot, ref, 0, record->data);
 }
 
-// Skip blank flash and only erase occupied sectors. In the normal rotation
-// Calculator writes 2 KiB and retires a single 4 KiB sector per changed table.
-static bool erase_used(size_t start, size_t length)
+// Never reuse a programmed location. After an interrupted checkpoint there
+// may be unreferenced blocks past the last committed cursor. Skip them.
+static bool append(Transaction *tx, unsigned index, const uint8_t *bytes)
 {
-    enum { SECTOR = 4096 };
-    uint32_t chunk[64];
-    for (size_t at = start; at < start + length; at += SECTOR) {
-        bool blank = true;
-        for (size_t i = 0; blank && i < SECTOR; i += sizeof chunk) {
-            if (esp_partition_read(databases, at + i, chunk, sizeof chunk) != ESP_OK) return false;
-            for (unsigned j = 0; j < sizeof chunk / sizeof *chunk; j++)
-                if (chunk[j] != UINT32_MAX) { blank = false; break; }
+    DbRef *next = tx->next;
+    for (;;) {
+        if (next->cursor == DB_ZONE_BLOCKS) {
+            if (!tx->old || tx->old->bank != next->bank) return false;
+            next->bank = 7 - next->bank;
+            next->cursor = 0;
+            tx->here = 0;
+            if (!erase_used(blocks, zone_base(tx->slot, next->bank), DB_ZONE_BYTES)) return false;
+            db_rotations++;
         }
-        if (!blank && esp_partition_erase_range(databases, at, SECTOR) != ESP_OK) return false;
+        unsigned physical = next->cursor++;
+        unsigned at = zone_base(tx->slot, next->bank) + physical * DB_BLOCK;
+        bool blank;
+        if (!is_blank(blocks, at, DB_BLOCK, &blank)) return false;
+        if (!blank) continue;
+        if (esp_partition_write(blocks, at, bytes, DB_BLOCK) != ESP_OK) return false;
+        db_programmed += DB_BLOCK;
+        uint8_t check[256];
+        for (unsigned j = 0; j < DB_BLOCK; j += sizeof check)
+            if (esp_partition_read(blocks, at+j, check, sizeof check) != ESP_OK ||
+                memcmp(check, bytes+j, sizeof check)) return false;
+        next->blocks[index] = physical;
+        tx->changed |= UINT64_C(1) << index;
+        tx->here |= UINT64_C(1) << index;
+        return true;
     }
-    return true;
 }
 
-// Never overwrite the bank named by the committed NVS record. A failed
-// write, readback or interrupted update leaves that bank authoritative.
-static bool stage(unsigned slot, DbRef *ref, const uint8_t *rows)
+static bool write_file(void *context, unsigned offset, const void *bytes, unsigned size)
 {
-    if (slot >= APP_COUNT || ref->bank > 2) return false;
-    const unsigned bank = ref->bank == 1 ? 2 : 1;
-    const size_t start = address(slot, bank);
-    uint8_t *image = calloc(1, DB_LIMIT + DB_PADDING);
-    if (!image) return false;
-    size_t length = db_encode(&ref->schema, rows, image);
-    size_t hashed = 0;
-    bool ok = length && psa_hash_compute(PSA_ALG_SHA_256, image, length, ref->digest,
-                                          sizeof ref->digest, &hashed) == PSA_SUCCESS &&
-              hashed == sizeof ref->digest &&
-              erase_used(start, DB_LIMIT) &&
-              esp_partition_write(databases, start, image, length) == ESP_OK;
-    if (ok) {
-        memset(image, 0, length);
-        ok = esp_partition_read(databases, start, image, length) == ESP_OK &&
-             package_matches(image, length, ref->digest);
+    Transaction *tx = context;
+    if (offset % DB_BLOCK || offset >= DB_FILE_BYTES || size != DB_BLOCK) return false;
+    unsigned index = offset / DB_BLOCK;
+    if (tx->changed & (UINT64_C(1) << index)) return false;
+    if (offset < file_size(tx->old)) {
+        uint8_t chunk[256];
+        for (unsigned i = 0; i < DB_BLOCK; i += sizeof chunk) {
+            if (!read_file(tx, offset+i, chunk, sizeof chunk)) return false;
+            if (memcmp(chunk, (const uint8_t *)bytes+i, sizeof chunk)) return append(tx, index, bytes);
+        }
+        return true;
     }
-    free(image);
-    if (ok) { ref->bank = bank; ref->length = length; }
-    return ok;
+    return append(tx, index, bytes);
 }
 
 static bool stage_page(unsigned slot, const AppRecord *prior, DbRef *ref, unsigned page, const uint8_t *rows)
 {
     const DbRef *old = prior->format == RECORD_SQLITE ? &prior->database : NULL;
-    if (slot >= APP_COUNT || (old && (!old->bank || old->bank > 2 || !old->length ||
-                                     old->length > DB_LIMIT || old->length % BLOCK))) return false;
-    unsigned bank = old && old->bank == 1 ? 2 : 1;
-    Banks b = {.destination = address(slot, bank)};
-    if (old) {
-        b.source = address(slot, old->bank);
-        b.length = old->length;
-        uint8_t digest[PACKAGE_DIGEST];
-        if (!digest_bank(b.source, b.length, digest) || memcmp(digest, old->digest, sizeof digest)) return false;
+    if (slot >= APP_COUNT || (old && !verified(slot, old))) return false;
+    Transaction tx = {.slot = slot, .old = old, .next = ref};
+    if (old && old->bank >= 3) {
+        ref->bank = old->bank;
+        ref->cursor = old->cursor;
+        memcpy(ref->blocks, old->blocks, DB_BLOCKS);
+    } else {
+        ref->bank = 3;
+        ref->cursor = 0;
+        if (!erase_used(blocks, zone_base(slot, 3), DB_ZONE_BYTES)) return false;
     }
-    DbFile file = {&b, b.length, bank_read, bank_write};
-    if (!erase_used(b.destination, DB_LIMIT) ||
-        !db_write_page(&file, old ? &old->schema : NULL, &ref->schema, page, rows, prior->data) ||
-        !file.length || file.length % BLOCK) return false;
-    uint8_t block[BLOCK];
-    for (unsigned i = 0; i < file.length; i += BLOCK) {
-        if ((b.written >> (i / BLOCK)) & 1u) continue;
-        if (!bank_read(&b, i, block, BLOCK) || !bank_write(&b, i, block, BLOCK)) return false;
+    DbFile file = {&tx, file_size(old), read_file, write_file};
+    if (!db_write_page(&file, old ? &old->schema : NULL, &ref->schema, page, rows, prior->data) ||
+        !file.length || file.length > DB_FILE_BYTES || file.length % DB_BLOCK) return false;
+    ref->length = file.length / DB_BLOCK;
+    // On promotion or rotation pack only the live pages into the fresh zone.
+    // The usual append keeps the old offsets for every unchanged block.
+    if (!old || old->bank != ref->bank) {
+        uint8_t block[DB_BLOCK];
+        for (unsigned i = 0; i < ref->length; i++) {
+            if (tx.here & (UINT64_C(1) << i)) continue;
+            if (!read_file(&tx, i * DB_BLOCK, block, DB_BLOCK) || !append(&tx, i, block)) return false;
+        }
     }
-    if (!digest_bank(b.destination, file.length, ref->digest)) return false;
-    ref->bank = bank;
-    ref->length = file.length;
-    return true;
+    memset(ref->blocks + ref->length, 0, DB_BLOCKS - ref->length);
+    return valid_ref(ref) && digest_file(slot, ref, ref->digest);
 }
 
 static bool read_bytes(size_t offset, uint8_t *bytes, size_t size)
@@ -188,12 +238,21 @@ static bool raw_get(unsigned slot, AppRecord *record, bool *found)
 {
     char key[] = {'s', (char)('0' + slot), 0};
     nvs_handle_t handle;
+    if (slot >= APP_COUNT) return false;
     *record = (AppRecord){0};
     size_t size = sizeof *record;
     esp_err_t err = nvs_open("app_store", NVS_READONLY, &handle);
     if (err == ESP_OK) {
         err = nvs_get_blob(handle, key, record, &size);
         nvs_close(handle);
+    }
+    // A corrupted selector must quarantine just this slot. An inconsistent
+    // length may not grant access to either a legacy bank or a mapped zone.
+    if (err == ESP_OK && record->format == RECORD_SQLITE &&
+        size >= offsetof(AppRecord, data) && size != record_size(record)) {
+        record->data[offsetof(DbRef, bank)] = 0;
+        *found = true;
+        return true;
     }
     *found = err == ESP_OK && size == record_size(record);
     return *found || err == ESP_ERR_NVS_NOT_FOUND;
@@ -216,18 +275,25 @@ static bool put(unsigned slot, const AppRecord *record)
     char key[] = {'s', (char)('0' + slot), 0};
     nvs_handle_t handle;
     AppRecord wire = *record, saved;
-    if (record->format == RECORD_SQLITE)
+    unsigned previous = 0;
+    bool found;
+    if (record->format == RECORD_SQLITE) {
+        if (!valid_ref(&record->database) || !raw_get(slot, &saved, &found)) return false;
+        if (found && saved.format == RECORD_SQLITE) previous = saved.data[offsetof(DbRef, bank)];
         memcpy(wire.data, &record->database, sizeof record->database);
+    }
     if (nvs_open("app_store", NVS_READWRITE, &handle) != ESP_OK) return false;
-    size_t size = record_size(record);
+    size_t size = record_size(&wire);
     bool ok = nvs_set_blob(handle, key, &wire, size) == ESP_OK && nvs_commit(handle) == ESP_OK;
     nvs_close(handle);
-    bool found;
     if (!ok || !raw_get(slot, &saved, &found) || !found || memcmp(&saved, &wire, size)) return false;
     // The new reference or removal marker is durable. Retire old contents.
-    if (!record->bank) return erase_used(address(slot, 1), 2 * DB_BANK_BYTES);
-    if (record->format == RECORD_SQLITE)
-        return erase_used(address(slot, 3 - record->database.bank), DB_LIMIT);
+    if (!record->bank) return erase_used(databases, legacy_base(slot, 1), 2 * DB_BANK_BYTES) &&
+                              erase_used(blocks, zone_base(slot, 3), 2 * DB_ZONE_BYTES);
+    if (previous && previous != record->database.bank) {
+        if (previous <= 2) return erase_used(databases, legacy_base(slot, 1), 2 * DB_BANK_BYTES);
+        if (previous <= 4) return erase_used(blocks, zone_base(slot, previous), DB_ZONE_BYTES);
+    }
     return true;
 }
 
@@ -243,9 +309,10 @@ static bool write_bytes(size_t offset, const uint8_t *bytes, size_t size)
 
 const AppStore *app_store_init(void)
 {
-    static const AppStore store = {read_bytes, get, put, erase, write_bytes, stage, load_page, stage_page};
+    static const AppStore store = {read_bytes, get, put, erase, write_bytes, load_page, stage_page};
     partition = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, 0x40, "apps");
     databases = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, 0x41, "appdb");
-    return partition && partition->size == 2 * APP_COUNT * BANK_SIZE && databases &&
+    blocks = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, 0x42, "appblocks");
+    return blocks && blocks->size == 2 * APP_COUNT * DB_ZONE_BYTES && partition && partition->size == 2 * APP_COUNT * BANK_SIZE && databases &&
            databases->size == 2 * APP_COUNT * DB_BANK_BYTES ? &store : NULL;
 }

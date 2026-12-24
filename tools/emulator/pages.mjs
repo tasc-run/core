@@ -5,6 +5,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { assertNoWrites, databaseAreas, flashCounters, readDatabase } from './db-image.mjs';
 import { runDevice, inspect } from './console.mjs';
 import { buildImage, cores } from './flash.mjs';
 
@@ -12,22 +13,15 @@ assert.equal(process.env.TASC_FROZEN, '1', 'Mount read-only builds before testin
 const folder = mkdtempSync(join(tmpdir(), 'tasc-pages-'));
 const rust = readFileSync('/examples/ledger/dist/ledger.tasc');
 const go = readFileSync('/examples/ledger/dist/ledger-go.tasc');
-const bank = 16384, start = 0x220000 + 2 * bank * 2;
-const slot = path => readFileSync(path).subarray(start, start + 2 * bank);
+const slot = path => databaseAreas(path, 2);
 const balance = sequence => 10000000000 + 10 * sequence;
 
 // Open the actual image with an independent SQLite engine. Check every
 // column, including the 64-bit values and untouched rows on either side.
 function check(path, edits, count = 256) {
-  const bytes = slot(path);
-  const copies = [bytes.subarray(0, bank), bytes.subarray(bank)].filter(b => !b.every(x => x === 255));
-  assert.equal(copies.length, 1);
-  const [file] = copies;
-  assert.equal(file.readUInt16BE(16), 1024);
-  const length = file.readUInt32BE(28) * 1024;
-  assert.ok(length > 0 && length <= bank);
+  const file = readDatabase(path, 2);
   const filename = join(folder, 'check.sqlite');
-  writeFileSync(filename, file.subarray(0, length));
+  writeFileSync(filename, file);
   const db = new DatabaseSync(filename, { readOnly: true });
   try {
     assert.equal(db.prepare('PRAGMA integrity_check').get().integrity_check, 'ok');
@@ -41,7 +35,7 @@ function check(path, edits, count = 256) {
         balance: balance(sequence) + delta });
     });
   } finally { db.close(); }
-  return length;
+  return file.length;
 }
 
 async function test(core, lang, switchTo) {
@@ -61,14 +55,15 @@ async function test(core, lang, switchTo) {
         const log = (await d.snapshot('status')).output.join('\n');
         const free = Number(log.match(/Heap free: (\d+) bytes/)?.[1]);
         const line = log.split('\n').find(s => s.startsWith('SQLITE '));
+        const counters = flashCounters(line);
         const values = Object.fromEntries([...line.matchAll(/([a-z_]+)=(\d+)/g)].map(([, k, v]) => [k, Number(v)]));
         const { opens, writes, used, peak, image, floor, stack, queries, page_reads, page_writes } = values;
-        assert.ok(free > 0 && floor > 0 && stack > 0 && peak <= 65536 && image <= bank);
+        assert.ok(free > 0 && floor > 0 && stack > 0 && peak <= 65536 && image <= 65536);
         assert.equal(used, 0);
         assert.equal(writes, page_writes);
         assert.equal((await d.snapshot('timer')).event.id, 'ledger');
         console.log('PAGES', JSON.stringify({ core: target, guest: action === 'update' ? 'go-update' : lang,
-          phase, free, floor, stack, opens, writes, used, peak, image, queries, page_reads, page_writes }));
+          phase, free, floor, stack, opens, writes, used, peak, image, queries, page_reads, page_writes, ...counters }));
         return values;
       }
       async function verify(prefix = '') {
@@ -81,7 +76,7 @@ async function test(core, lang, switchTo) {
           await key('l', balance(p * 32), p);
         }
         const end = await measure(prefix + 'queried');
-        assert.equal(end.writes, initial.writes);
+        assertNoWrites(initial, end);
         assert.equal(end.queries - initial.queries, 16);
         assert.equal(end.page_reads - initial.page_reads, 7);
         assert.ok(before.equals(slot(path)), 'read-only navigation changed flash');

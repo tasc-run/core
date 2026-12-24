@@ -9,12 +9,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { createPackage, parsePackage } from '/project/apps/package.ts';
+import { assertNoWrites, databaseAreas, flashCounters, readDatabase } from './db-image.mjs';
 import { runDevice } from './console.mjs';
 import { buildImage, cores } from './flash.mjs';
 
 assert.equal(process.env.TASC_FROZEN, '1', 'Run with TASC_FROZEN=1 and read-only builds');
 const id = 'calculator';
-const bankSize = 0x4000;
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const folder = mkdtempSync(join(tmpdir(), 'tasc-sqlite-'));
 
@@ -27,28 +27,14 @@ function release(file, revision) {
   return { ...pkg, bytes };
 }
 
-function slotBytes(path, slot) {
-  const start = 0x220000 + slot * 2 * bankSize;
-  const bytes = readFileSync(path).subarray(start, start + 2 * bankSize);
-  assert.equal(bytes.length, 2 * bankSize);
-  return bytes;
-}
-
 function erased(path, slot) {
-  assert.ok(slotBytes(path, slot).every(b => b === 0xff), 'DB slot ' + slot + ' still contains data');
+  assert.ok(databaseAreas(path, slot).every(b => b === 0xff), 'DB slot ' + slot + ' still contains data');
 }
 
 function inspectHistory(path, slot, expected, completed = expected.length) {
-  const bytes = slotBytes(path, slot);
-  const banks = [bytes.subarray(0, bankSize), bytes.subarray(bankSize)].filter(bank => !bank.every(b => b === 0xff));
-  assert.equal(banks.length, 1, 'Expected exactly one committed database in slot ' + slot);
-  const [bank] = banks;
-  assert.equal(bank.toString('ascii', 0, 16), 'SQLite format 3\0');
-  const pageSize = bank.readUInt16BE(16);
-  const size = pageSize * bank.readUInt32BE(28);
-  assert.ok(pageSize >= 512 && !(pageSize & (pageSize - 1)) && size > 0 && size <= bankSize);
+  const bank = readDatabase(path, slot);
   const file = join(folder, 'slot-' + slot + '.sqlite');
-  writeFileSync(file, bank.subarray(0, size));
+  writeFileSync(file, bank);
   const db = new DatabaseSync(file, { readOnly: true });
   try {
     assert.equal(db.prepare('PRAGMA integrity_check').get().integrity_check, 'ok');
@@ -65,7 +51,7 @@ function inspectHistory(path, slot, expected, completed = expected.length) {
     assert.deepEqual(actual, expected.map(([op, a, b, result], index) =>
       [index, op.charCodeAt(0), a * 1e6, b * 1e6, result * 1e6]));
   } finally { db.close(); }
-  return size;
+  return bank.length;
 }
 
 async function withFlash(core, label, run) {
@@ -90,8 +76,8 @@ async function withFlash(core, label, run) {
       assert.ok(free && stats, 'Missing status telemetry at ' + label);
       const [opens, writes, used, peak, image, floor, stack, queries] = stats.slice(1).map(Number);
       assert.equal(used, 0, 'SQLite allocations retained at ' + label);
-      assert.ok(peak <= 65536 && image <= bankSize && floor > 0 && stack > 0, label);
-      phases[label] = { free: Number(free[1]), opens, writes, used, peak, image, floor, stack, queries };
+      assert.ok(peak <= 65536 && image <= 65536 && floor > 0 && stack > 0, label);
+      phases[label] = { free: Number(free[1]), opens, writes, used, peak, image, floor, stack, queries, ...flashCounters(report) };
       console.log('MEMORY', core, label, JSON.stringify(phases[label]));
       if (resume) assert.equal((await snapshot('timer')).event.id, id);
     }
@@ -128,7 +114,7 @@ async function verify(core, rust, go, legacy, sql1) {
     assert.equal(phases.rustSaved.image, bytes);
     await manage('update', go.bytes);
     await measure('goUpdate');
-    assert.equal(phases.goUpdate.writes, phases.rustSaved.writes);
+    assertNoWrites(phases.rustSaved, phases.goUpdate);
     await older(product);
     await snapshot('newer');
     await grant();
@@ -140,11 +126,13 @@ async function verify(core, rust, go, legacy, sql1) {
     await measure('reboot', false);
     assert.equal((await device.manage('launch', id)).event.access, 'write');
     await measure('goLaunch');
+    const before = databaseAreas(path, 2);
     await older(sum);
     await older(product);
     await measure('goQuery');
     assert.ok(phases.goQuery.queries > phases.goLaunch.queries, 'Expected a database query on history access');
-    assert.equal(phases.goQuery.writes, phases.goLaunch.writes);
+    assertNoWrites(phases.goLaunch, phases.goQuery);
+    assert.ok(databaseAreas(path, 2).equals(before), 'History queries changed flash');
     await device.manage('remove', id);
     await measure('remove', false);
     erased(path, 2);
@@ -171,17 +159,17 @@ async function verify(core, rust, go, legacy, sql1) {
     await grant();
     await compute(product);
     inspectHistory(path, 2, [product], null);
-    const original = slotBytes(path, 2);
+    const original = databaseAreas(path, 2);
     const updated = await manage('update', rust.bytes);
     assert.equal(updated.event.access, 'read');
     assert.equal(updated.apps.find(app => app.id === id).revision, rust.manifest.revision);
     await older(product);
-    assert.ok(slotBytes(path, 2).equals(original));
+    assert.ok(databaseAreas(path, 2).equals(original));
     await snapshot('reboot');
     assert.equal((await device.manage('launch', id)).event.access, 'read');
     await older(product);
     await snapshot('newer');
-    assert.ok(slotBytes(path, 2).equals(original));
+    assert.ok(databaseAreas(path, 2).equals(original));
     await grant();
     inspectHistory(path, 2, [product], 0);
     await compute(sum);
@@ -191,11 +179,11 @@ async function verify(core, rust, go, legacy, sql1) {
     const offset = rust.wasm.indexOf('SQL2');
     assert.ok(offset >= 0 && offset === rust.wasm.lastIndexOf('SQL2'));
     assert.equal(rust.wasm.toString('ascii', offset + 11, offset + 18), 'history');
-    const saved = slotBytes(path, 2);
+    const saved = databaseAreas(path, 2);
     async function rejectUpdate(wasm) {
       const replacement = createPackage({ ...rust.manifest, revision: go.manifest.revision + 1 }, wasm);
       await assert.rejects(manage('update', replacement), /incompatible|schema|sqlite|database|migration/i);
-      assert.ok(slotBytes(path, 2).equals(saved));
+      assert.ok(databaseAreas(path, 2).equals(saved));
       const frame = await snapshot('frame');
       assert.equal(frame.apps.find(app => app.id === id).revision, rust.manifest.revision);
       assert.equal(frame.event.access, 'write');
@@ -215,7 +203,7 @@ async function verify(core, rust, go, legacy, sql1) {
     await grant();
     await compute(difference);
     inspectHistory(path, 3, [difference]);
-    assert.ok(slotBytes(path, 2).equals(saved));
+    assert.ok(databaseAreas(path, 2).equals(saved));
     await snapshot('reboot');
     await device.manage('launch', id);
     await older(sum);
@@ -274,9 +262,11 @@ async function stress(core, guest) {
     await snapshot('reboot');
     await device.manage('launch', id);
     await measure(label + '-reboot');
+    const before = databaseAreas(path, 2);
     for (const row of recent) await older(row);
     await measure(label + '-queries');
-    assert.equal(phases[label + '-queries'].writes, phases[label + '-reboot'].writes);
+    assertNoWrites(phases[label + '-reboot'], phases[label + '-queries']);
+    assert.ok(databaseAreas(path, 2).equals(before), 'History queries changed flash');
     assert.ok(phases[label + '-queries'].queries > phases[label + '-reboot'].queries);
     inspectHistory(path, 2, recent, 100);
     await device.manage('remove', id);

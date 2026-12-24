@@ -109,6 +109,30 @@ test('SQL3 switches only clean pages and resets the four-change budget per event
   assert.equal(host.page(0), -1);
 });
 
+test('SQL3 keeps the 64th page separate from page zero and rejects a 65th page', () => {
+  let saved: string | null = null;
+  const storage = {
+    getItem: () => saved,
+    setItem: (_: string, value: string) => { saved = value; },
+  };
+  const writer = paged(64);
+  writer.host.open(true, 'app', storage);
+  writer.host.run(() => {
+    assert.equal(writer.host.page(64), -1);
+    assert.equal(writer.host.page(63), 63);
+    writer.window.setBigInt64(24, 42n, true);
+    return 0;
+  });
+  const reader = paged(64);
+  reader.host.open(false, 'app', storage);
+  assert.equal(reader.window.getBigInt64(24, true), 0n);
+  assert.equal(reader.host.run(() => reader.host.page(63)), 63);
+  assert.equal(reader.window.getBigInt64(24, true), 42n);
+  const invalid = paged(64);
+  invalid.sql[6] = 65;
+  assert.throws(() => invalid.host.open(true), /Invalid/);
+});
+
 test('SQL3 promotes legacy rows on a writable checkpoint and verifies every stored schema', () => {
   const legacy = Buffer.alloc(512);
   legacy.writeBigInt64LE(123n);
