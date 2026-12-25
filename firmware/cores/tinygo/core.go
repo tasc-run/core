@@ -2,6 +2,7 @@
 package main
 
 import (
+	_ "embed"
 	"unicode/utf8"
 	"unsafe"
 )
@@ -186,39 +187,57 @@ func coreStamp(utc uint32, out *byte) uint32 {
 	return 1
 }
 
-// Only the six small test areas are mapped. Never guess a nearby time zone.
+// A shared, immutable table. See docs/time-zones.md for layout and limits.
 //
+//go:embed zones.bin
+var zones string
+
+func zoneShort(pos int) int {
+	return int(zones[pos]) | int(zones[pos+1])<<8
+}
+
+func zoneWord(pos int) uint32 {
+	return uint32(zoneShort(pos)) | uint32(zoneShort(pos+2))<<16
+}
+
 //export tasc_zone
 func coreZone(lat, lon int32, utc uint32) int32 {
 	year, ok := utcYear(utc)
-	if !ok {
+	if !ok || lat < -90000000 || lat > 90000000 || lon < -180000000 || lon > 180000000 {
 		return 1440
 	}
-	near := func(y, x int32) bool { return lat >= y-250000 && lat <= y+250000 && lon >= x-250000 && lon <= x+250000 }
-	var base int32
-	switch {
-	case near(35676200, 139650300):
-		return 540
-	case near(51507400, -127800):
-		base = 0
-	case near(41902800, 12496400), near(45464200, 9190000), near(48856600, 2352200), near(52520000, 13405000):
-		base = 60
-	default:
-		return 1440
-	}
-	// Apply the European rule at 01:00 UTC on the last Sundays of
-	// March and October. Day zero (1970-01-01) was a Thursday.
-	transition := func(ordinal uint32) uint32 {
-		day := startDay(year) + ordinal
-		if year%4 == 0 {
-			day++
+	block := year / 20
+	minute := utc - startDay(block*20)*1440
+	count := zoneShort(0)
+	offset := int32(1440)
+	for i := 0; i < count; i++ {
+		pos := 2 + i*18
+		y := int32(zoneWord(pos))
+		if y > lat+250000 {
+			break
 		}
-		return (day-(day+4)%7)*1440 + 60
+		x := int32(zoneWord(pos + 4))
+		if y < lat-250000 || x < lon-250000 || x > lon+250000 {
+			continue
+		}
+		// The first sample covers minute zero. Find the last sample <= minute.
+		start := zoneShort(pos + 8 + 2*int(block))
+		lo, hi := 0, int(zones[start])
+		for lo+1 < hi {
+			mid := (lo + hi) / 2
+			if zoneWord(start+1+4*mid)>>8 <= minute {
+				lo = mid
+			} else {
+				hi = mid
+			}
+		}
+		next := (int32(zones[start+1+4*lo]) - 64) * 15
+		if offset != 1440 && offset != next {
+			return 1440
+		}
+		offset = next
 	}
-	if utc >= transition(89) && utc < transition(303) {
-		return base + 60
-	}
-	return base
+	return offset
 }
 
 const badAgenda = 20
@@ -527,10 +546,10 @@ func dispatch(state *coreState, line []byte, draft *byte) uint32 {
 func settingsCommand(state *coreState, line []byte) uint32 {
 	switch {
 	case is(line, "up"):
-		state.selection = (state.selection + 4) % 5
+		state.selection = (state.selection + 5) % 6
 		return show
 	case is(line, "down"):
-		state.selection = (state.selection + 1) % 5
+		state.selection = (state.selection + 1) % 6
 		return show
 	case is(line, "text-prev"):
 		state.selection = 0
@@ -564,6 +583,8 @@ func settingsCommand(state *coreState, line []byte) uint32 {
 			state.page, state.selection = power, 0
 		case 4:
 			state.page, state.selection = clock, 0
+		case 5:
+			state.page = calendar
 		default:
 			return unknown
 		}

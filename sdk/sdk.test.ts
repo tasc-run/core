@@ -102,3 +102,25 @@ test('monitor installation inspects the exact bytes before install or update and
   assert.deepEqual(calls, ['frame', 'inspect', 'install', 'frame', 'frame', 'inspect', 'update']);
   assert.equal(installed, parsePackage(upgrade).manifest.revision);
 });
+
+test('service install verifies the selected event package on the Organizer page', async t => {
+  const pkg = read('../examples/calendar/dist/calendar.tasc');
+  const { manifest: { id, revision }, digest } = parsePackage(pkg);
+  const event = { id, access: 'read' };
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    switch (url.split('/').pop()) {
+      case 'frame': return Response.json({ revision: 'old', apps: [], device: { enabled: ['display', 'storage'] } });
+      case 'inspect': return Response.json({ id, revision, digest, events: true });
+      case 'install': return Response.json({
+        revision: 'new', runtime: { page: 'Calendar' }, apps: [{ id, revision, events: true }], event,
+      });
+      default: throw Error('Unexpected request');
+    }
+  });
+  await install(pkg, 4188);
+  event.id = 'other';
+  await assert.rejects(install(pkg, 4188), /Unconfirmed/);
+  event.id = id;
+  event.access = 'write';
+  await assert.rejects(install(pkg, 4188), /Unconfirmed/);
+});

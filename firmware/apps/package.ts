@@ -58,7 +58,7 @@ function checkManifest(value: unknown): asserts value is AppManifest {
   }
 }
 
-function checkModule(wasm: Buffer<ArrayBuffer>, version: number, abi: number) {
+function checkModule(wasm: Buffer<ArrayBuffer>, version: number, abi: number, access: number) {
   // Compilation validates bytecode. Never instantiate modules while inspecting packages.
   const module = new WebAssembly.Module(wasm);
   const imports = new Set<string>(abi === 2 ? [] : ['note_read', 'note_write']);
@@ -80,6 +80,14 @@ function checkModule(wasm: Buffer<ArrayBuffer>, version: number, abi: number) {
   const optional = new Set(['_initialize', 'fminimum', 'fminimumf', 'fmaximum', 'fmaximumf']);
   if (abi === 2) for (const name of ['tasc_ui', 'tasc_data', 'tasc_clipboard', 'tasc_sqlite']) optional.add(name);
   const exports = WebAssembly.Module.exports(module);
+  const services = ['tasc_services', 'tasc_step_service', 'tasc_service_kind'];
+  if (abi === 2 && exports.some(item => services.includes(item.name))) {
+    if (access !== 3 || usesDatabase || exports.some(item => ['tasc_sqlite', 'tasc_data', 'tasc_clipboard'].includes(item.name))) {
+      throw Error('Service apps require data.read and data.write, without private data windows');
+    }
+    for (const name of services) required.add(name);
+    required.add('tasc_ui');
+  }
   if (usesDatabase) required.add('tasc_sqlite');
   if (exports.some(item => item.name === 'tasc_sqlite')) {
     required.add('tasc_data');
@@ -115,7 +123,7 @@ export function createPackage(manifest: unknown, wasm: Uint8Array): Buffer {
   body.writeUInt32LE(manifest.revision, 12);
   body.write(manifest.id, 16, 'ascii');
   body.set(wasm, headerBytes);
-  checkModule(body.subarray(headerBytes), body[4], body[5]);
+  checkModule(body.subarray(headerBytes), body[4], body[5], body[6]);
   return Buffer.concat([body, digest(body)]);
 }
 
@@ -156,6 +164,6 @@ export function parsePackage(input: Uint8Array) {
   const hash = digest(body);
   if (!hash.equals(bytes.subarray(-digestBytes))) throw new Error('Package digest mismatch');
   const wasm = body.subarray(headerBytes);
-  checkModule(wasm, body[4], body[5]);
+  checkModule(wasm, body[4], body[5], body[6]);
   return { manifest, required, optional, wasm, digest: hash.toString('hex') };
 }

@@ -16,6 +16,8 @@ const assets = new Map([
   ['/ledger-go.tasc', ['application/octet-stream', readFileSync('/examples/ledger/dist/ledger-go.tasc')]],
   ['/contacts.tasc', ['application/octet-stream', readFileSync('/examples/contacts/dist/contacts.tasc')]],
   ['/contacts-go.tasc', ['application/octet-stream', readFileSync('/examples/contacts/dist/contacts-go.tasc')]],
+  ...['calendar', 'clock', 'tasks'].map(id => ['/examples/' + id + '.tasc',
+    ['application/octet-stream', readFileSync('/examples/' + id + '/dist/' + id + '.tasc')]]),
   ['/timer.tasc', ['application/octet-stream', readFileSync('/project/apps/timer.tasc')]],
   ['/timer-go.tasc', ['application/octet-stream', readFileSync('/project/apps/timer-go.tasc')]],
   ['/', ['text/html', read('index.html').replace('{{panel}}', panel.panel).replace('{{touch}}', panel.touch)
@@ -137,9 +139,10 @@ async function serve() {
       } catch { return reply(400); }
     } else if (command === 'cal-type' || command === 'clk-type') {
       try {
-        const bytes = await readBody(request, 14);
-        if (!bytes || bytes.some(c => c < 32 || c > 126)) return reply(400);
-        payload = bytes.toString('ascii');
+        const bytes = await readBody(request, command === 'cal-type' ? 79 : 14);
+        if (!bytes || !bytes.length) return reply(400);
+        payload = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+        if (/[\x00-\x1f\x7f-\x9f]/.test(payload) || (command === 'clk-type' && /[^ -~]/.test(payload))) return reply(400);
       } catch { return reply(400); }
     } else if (command === 'paste' && request.headers['content-length'] !== '0') {
       try {

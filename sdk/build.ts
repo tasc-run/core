@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { createPackage, parsePackage } from '../firmware/apps/package.ts';
 import { compileSchema, sqliteBindings } from './sqlite.ts';
+import { serviceBindings } from './services.ts';
 import { bindings, compileUI, type Language } from './tsx.ts';
 
 export type Options = { language?: Language; revision?: number; output?: string };
@@ -54,14 +55,17 @@ export function build(folder: string, options: Options = {}) {
   const main = source('main.' + extension);
   const ui = compileUI(source('ui.tsx'));
   const schema = existsSync(join(folder, 'sqlite.json')) ? compileSchema(source('sqlite.json')) : undefined;
+  const service = existsSync(join(folder, 'services.json')) ? serviceBindings(JSON.parse(source('services.json')), language) : '';
+  if (service && schema) throw Error('Choose either services.json or sqlite.json for this release');
   const temp = mkdtempSync(join(tmpdir(), 'tasc-build-'));
   try {
     writeFileSync(join(temp, 'main.' + extension), main);
-    writeFileSync(join(temp, 'ui.' + extension), bindings(ui, language) + (schema ? sqliteBindings(schema, language) : ''));
+    writeFileSync(join(temp, 'ui.' + extension), bindings(ui, language) + service + (schema ? sqliteBindings(schema, language) : ''));
     const wasm = compile(temp, language);
     const bytes = createPackage(manifest, wasm);
     const info = parsePackage(bytes);
     const names = new Set(WebAssembly.Module.exports(new WebAssembly.Module(info.wasm)).map(item => item.name));
+    if (service && !names.has('tasc_services')) throw Error('Missing tasc_services export. Include the generated UI bindings.');
     if (schema && !names.has('tasc_sqlite')) throw Error('Missing tasc_sqlite export. Include the generated UI bindings.');
     if (!names.has('tasc_ui'))
       throw Error('Missing tasc_ui export. Include mod ui; in main.rs.');

@@ -4,8 +4,8 @@ import { connectDisplay } from './display.ts';
 import { startCore, type CoreKind } from '../wasm/driver.ts';
 import { attachKeyboard } from '../keyboard.ts';
 import { capabilities, showFeatures, storageReady } from '../profile.ts';
-import { attachController, calendarHit, navigate } from '../input.ts';
-import { openCalendar, type CalendarView } from './calendar.ts';
+import { attachController, navigate } from '../input.ts';
+import { organizer, type OrganizerView } from './organizer.ts';
 import { openClock, type ClockView } from './clock.ts';
 import { power, powerSettings } from './power.ts';
 import { attachLab, samples } from '../lab.ts';
@@ -23,7 +23,7 @@ const calendarInput = element('calendar-input') as HTMLInputElement;
 const clockInput = element('clock-input') as HTMLInputElement;
 const clockKeys = [...document.querySelectorAll<HTMLButtonElement>('[data-clock]')];
 const reminder = button('reminder');
-let calendar: ReturnType<typeof openCalendar> | undefined;
+let calendar: Awaited<ReturnType<typeof organizer>> | undefined;
 let clock: ReturnType<typeof openClock> | undefined;
 let display: Awaited<ReturnType<typeof connectDisplay>> | undefined;
 const resetKeyboard = attachKeyboard(editor, line => {
@@ -78,8 +78,14 @@ function currentTime() {
 }
 let lastMinute = '';
 function tickClock() {
-  if (!device || loading || device.state.page === 'Sleep') return;
-  if (currentTime() !== lastMinute) feedback();
+  if (!device || loading || !calendar) return;
+  const stamp = currentTime();
+  calendar.tick(stamp);
+  if (device.state.page === 'Sleep' && calendar.wake) return send('wake');
+  if (device.state.page === 'Calendar') {
+    calendar.refresh();
+    feedback();
+  } else if (stamp !== lastMinute) feedback();
 }
 window.setInterval(tickClock, 1000);
 document.addEventListener('visibilitychange', tickClock);
@@ -131,43 +137,57 @@ clockInput.onbeforeinput = event => {
 
 function calendarAction(command: string, text = '') {
   if (!calendar || loading || device?.state.page !== 'Calendar') return;
-  calendar.action(command, currentTime(), profile().enabled.includes('storage'), text);
-  render(true);
+  calendar.tick(currentTime());
+  if (calendar.action(command, text)) {
+    device.command('back');
+    render(true);
+  } else feedback();
 }
-const calendarButtons = Array.from({ length: 6 }, (_, index) => {
+const calendarButtons = ['org-left', 'open', 'org-right'].map(command => {
   const key = document.createElement('button');
-  key.style.gridArea = (1 + Math.floor(index / 3)) + ' / ' + (index % 3 + 1);
-  key.onclick = () => calendarAction(key.dataset.calendar!);
+  key.onclick = () => {
+    calendarAction(command);
+    if (!calendarInput.hidden) calendarInput.focus({ preventScroll: true });
+    else element('page').focus({ preventScroll: true });
+  };
   element('calendar-keys').append(key);
   return key;
 });
-const calendarLabels: Record<string, string> = {
-  'cal-new': 'New', 'cal-edit': 'Edit', 'cal-del': 'Delete', 'cal-ack': 'Acknowledge',
-  'cal-prev': 'Previous', 'cal-next': 'Next', 'cal-inc': 'Next reminder', 'cal-dec': 'Previous reminder',
-  'cal-cancel': 'Cancel', 'cal-bk': 'Backspace', 'cal-ok': 'Next',
-};
-function showCalendar(view: CalendarView) {
-  const { mode, title, stamp, hint, lead, canAck, slot } = view;
-  const alarm = canAck ? 'Due' : lead & 256 ? 'Acknowledged' : lead === 255 ? 'Off'
-    : lead ? lead + ' minutes before' : 'At time';
-  const step = ['Appointment', 'Title', 'Date', 'Time', 'Reminder', 'Delete?'][mode];
-  const description = stamp ? [step, title, stamp, alarm, hint].filter(Boolean).join(' ') : 'No appointments ' + hint;
-  if (element('calendar-output').textContent !== description) element('calendar-output').textContent = description;
+function showCalendar(view: OrganizerView) {
+  const { labels, mode } = view;
+  const output = element('calendar-output');
+  const description = labels.slice(0,9).filter(Boolean).join(' · ');
+  if (description !== output.textContent) output.textContent = description;
   for (const [i, key] of calendarButtons.entries()) {
-    const command = calendarHit((i % 3) * 80 + 40, i < 3 ? 250 : 290, mode);
-    key.hidden = !command || (!mode && !slot && command !== 'cal-new') || (command === 'cal-ack' && !canAck);
-    if (key.hidden) { delete key.dataset.calendar; continue; }
-    key.dataset.calendar = command;
-    key.textContent = command === 'cal-ok' && mode >= 4 ? mode === 4 ? 'Save' : 'Confirm deletion'
-      : command === 'cal-prev' && mode ? 'Back' : calendarLabels[command!];
+    key.textContent = labels[i+9];
+    key.disabled = !labels[i+9];
   }
-  calendarInput.hidden = mode < 1 || mode > 3;
-  if (!calendarInput.hidden) {
-    calendarInput.setAttribute('aria-label', 'Calendar · ' + step);
+  calendarInput.hidden = !mode;
+  if (mode) {
+    calendarInput.setAttribute('aria-label', labels.slice(0,2).join(' · '));
     calendarInput.inputMode = mode === 1 ? 'text' : 'numeric';
     calendarInput.enterKeyHint = 'next';
   }
 }
+for (const el of document.querySelectorAll<HTMLButtonElement>('[data-organizer]')) {
+  el.onclick = () => calendarAction(el.dataset.organizer!);
+}
+const packages = [...document.querySelectorAll<HTMLButtonElement>('[data-package]')];
+function packageControls() {
+  for (const el of packages) {
+    const id = el.dataset.package!;
+    el.disabled = loading || !calendar;
+    el.textContent = (calendar?.installed(id) ? 'Remove ' : 'Install ') + id[0].toUpperCase() + id.slice(1);
+  }
+}
+for (const el of packages) el.onclick = () => {
+  if (!calendar || loading || !discard()) return;
+  const id = el.dataset.package!;
+  if (calendar.installed(id) && !confirm('Remove ' + id + '? System records and reminders will stay on this device.')) return;
+  if (!calendar.toggle(id)) { status.textContent = 'Package change was not saved. Restart Core and check storage.'; return; }
+  packageControls();
+  if (device?.state.page === 'Calendar') render(true);
+};
 calendarInput.oninput = event => {
   if (event instanceof InputEvent && event.isComposing) return;
   const text = calendarInput.value;
@@ -180,7 +200,7 @@ calendarInput.onbeforeinput = event => {
     calendarAction('cal-bk');
   }
 };
-reminder.onclick = () => send('calendar');
+reminder.onclick = () => send('notifications');
 
 const sections: [string, Feature[]][] = [
   ['Display', ['display', 'epaper', 'monochrome', 'grayscale', 'color', 'partial-refresh']],
@@ -287,12 +307,12 @@ function widgetKey(key: string) {
       calendarAction('cal-type', key);
       return true;
     }
-    const command = key === 'Escape' && mode ? 'cal-cancel'
+    const command = key === 'Escape' ? 'back'
       : key === 'Backspace' && mode ? 'cal-bk'
-      : key === 'Enter' || key === '\n' ? mode ? 'cal-ok' : 'cal-new'
-      : key === 'ArrowLeft' || key === 'ArrowUp' ? mode === 4 ? 'cal-dec' : 'cal-prev'
-      : key === 'ArrowRight' || key === 'ArrowDown' ? mode === 4 ? 'cal-inc' : 'cal-next'
-      : !mode ? new Map([['n', 'cal-new'], ['e', 'cal-edit'], ['d', 'cal-del'], ['f', 'cal-ack']]).get(key.toLowerCase()) : undefined;
+      : key === 'Enter' || key === '\n' ? 'open'
+      : key === 'ArrowLeft' ? 'left' : key === 'ArrowRight' ? 'right'
+      : key === 'ArrowUp' ? 'up' : key === 'ArrowDown' ? 'down'
+      : !mode ? new Map([['n', 'org-left'], ['[', 'org-left'], [']', 'org-right']]).get(key.toLowerCase()) : undefined;
     if (!command) return false;
     calendarAction(command);
     return true;
@@ -464,7 +484,8 @@ function feedback() {
     button('timer-access').setAttribute('aria-pressed', String(timer.writable));
   }
   lastMinute = currentTime();
-  const agenda = !loading && state && calendar ? calendar.view(lastMinute) : undefined;
+  if (!loading) calendar?.tick(lastMinute);
+  const agenda = !loading && state ? calendar?.view() : undefined;
   const time = !loading && state?.page === 'Clock' ? clock?.view() : undefined;
   if (time) showClock(time);
   else clockInput.hidden = true;
@@ -486,6 +507,7 @@ function render(focus = false) {
     item.setAttribute('aria-pressed', String(active));
     item.disabled = loading || active;
   }
+  packageControls();
   menu[4].textContent = widget?.app.title ?? 'Timer';
   builds.hidden = !!widget;
   element('widget-releases').hidden = !widget;
@@ -519,7 +541,7 @@ function render(focus = false) {
   for (const item of menu) item.disabled = loading || !home;
   if (!state || loading) { feedback(); return; }
   element('active').textContent = name;
-  element('page').textContent = state.page === 'Timer' && widget ? widget.app.title : state.page;
+  element('page').textContent = state.page === 'Timer' && widget ? widget.app.title : state.page === 'Calendar' ? 'Organizer' : state.page;
   element('menu').hidden = !home;
   element('notes').hidden = state.page !== 'Notes';
   element('calendar-app').hidden = element('calendar-help').hidden = state.page !== 'Calendar';
@@ -544,7 +566,7 @@ function render(focus = false) {
     editor.setSelectionRange(state.note.length, state.note.length);
   }
   status.textContent = state.page === 'Sleep' ? 'Asleep. Press a key or tap the display to wake.' :
-    state.page === 'Calendar' ? 'Calendar · Up to 16 appointments in this browser. Storage is unencrypted.' :
+    state.page === 'Calendar' ? 'Organizer · 32 shared records. Use sample data only. Browser storage is unencrypted.' :
     state.page === 'Power' ? 'Auto saver starts at 10% or less when unplugged. Saver suspends sensor access.' :
     state.page === 'Device' ? 'Use Prev and Next to inspect all five groups. Virtual inputs and services are listed in Hardware lab.' :
     state.page === 'Timer' && widget ? widget.app.title + ' · ' + versions[widgetLanguage === 'go' ? 1 : 0].replace(' · ', ' ') +
@@ -562,10 +584,12 @@ function render(focus = false) {
     (home ? menu[state.selection] : state.page === 'Notes' ? editor : element('page')).focus({ preventScroll: true });
 }
 
-async function start(kind: CoreKind, appName: string | null = device?.state.page === 'Calendar' ? 'calendar' : widget?.name ?? null) {
+async function start(kind: CoreKind, appName: string | null = device?.state.page === 'Calendar' ? calendar?.active ?? 'organizer' : widget?.name ?? null) {
   if (loading || !discard()) return;
   suspend();
   guest = undefined;
+  calendar = undefined;
+  clock = undefined;
   loading = true;
   status.textContent = 'Starting WebAssembly…';
   render();
@@ -577,7 +601,7 @@ async function start(kind: CoreKind, appName: string | null = device?.state.page
     device = await startCore(kind, store);
     clock = openClock(device, store, () => profile().enabled.includes('gnss')
       ? samples(lab, Math.floor(Date.now() / 60000)).gnss?.fix ?? null : null);
-    calendar = openCalendar(device, store, clock);
+    calendar = await organizer(device, store, clock, () => lab.storage === 'ready');
     prefs = powerSettings(storage);
   } catch {
     loading = false;
@@ -586,7 +610,8 @@ async function start(kind: CoreKind, appName: string | null = device?.state.page
     return;
   }
   loading = false;
-  if (appName === 'calendar') return send('calendar');
+  if (appName === 'clock') return send('alarms');
+  if (appName && ['organizer','calendar','tasks','notifications','preferences'].includes(appName)) return send(appName);
   if (appName === 'calculator' || appName === 'ledger' || appName === 'contacts') return selectApp(appName, widgetLanguage);
   render();
 }
@@ -595,12 +620,10 @@ function send(line: string) {
   if (!device || loading) return;
   if (device.state.page === 'Clock' && ['up', 'down', 'left', 'right', 'open'].includes(line))
     return clockAction(line);
-  if (device.state.page === 'Calendar') {
-    if (line === 'back' && calendar?.mode) return calendarAction('cal-cancel');
-    if (line === 'open') return calendarAction(calendar?.mode ? 'cal-ok' : 'cal-new');
-    if (line === 'up' || line === 'left') return calendarAction(calendar?.mode === 4 ? 'cal-dec' : 'cal-prev');
-    if (line === 'down' || line === 'right') return calendarAction(calendar?.mode === 4 ? 'cal-inc' : 'cal-next');
-  }
+  if (device.state.page === 'Calendar' && ['open','up','down','right','left','back'].includes(line))
+    return calendarAction(line);
+  const target = ['organizer','calendar','alarms','tasks','notifications','preferences'].includes(line) ? line : '';
+  const settings = device.state.page === 'Settings';
   if (!discard()) return;
   if (device.state.page === 'Timer' && widget) {
     if (line === 'open') return pressWidget(widget.focus);
@@ -617,11 +640,14 @@ function send(line: string) {
   }
   if (['up', 'down', 'open', 'left', 'right'].includes(line) &&
       !['Home', 'Settings', 'Power', 'Device', 'Sleep'].includes(device.state.page)) return;
-  device.command(line, action => {
+  device.command(target ? 'calendar' : line, action => {
     if (action === 13 || action === 14) prefs.toggle(action, lab.storage === 'ready');
     else display?.adjust(action);
   });
-  if (device.state.page === 'Calendar') calendar?.enter(currentTime());
+  if (device.state.page === 'Calendar') {
+    calendar?.tick(currentTime());
+    calendar?.enter(target || (settings ? 'preferences' : 'organizer'));
+  }
   if (device.state.page === 'Clock') clock?.enter();
   if (device.state.page === 'Timer') {
     if (!widget) return void launchTimer();

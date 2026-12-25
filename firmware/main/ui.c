@@ -183,6 +183,7 @@ void ui_button(const Layout *layout, UiRect box, const char *name, bool primary,
             rectangle(x + width - inset - stroke, y + row, stroke, 1, true);
         }
     }
+    if (measure(name, face) > box.w - 6) face = MINI;
     ui_text(box, name, face, UI_CENTER, !(primary && enabled));
 }
 
@@ -341,9 +342,38 @@ void ui_widgets(const WidgetLayout *keys, const char *value, const char *caption
     }
 }
 
+static bool italian;
+void ui_language(unsigned it) { italian = it != 0; }
+
+void ui_sheet(const char *lines, unsigned size)
+{
+    const Layout *layout = ui_begin(size);
+    navigation(layout);
+    Face head = measure(lines, layout->title) <= 144 ? layout->title : MINI;
+    ui_text((UiRect){44, 0, 152, layout->header}, lines, head, UI_CENTER, true);
+    rectangle(12, layout->header-1, TEXT_WIDTH, 1, true);
+    for (unsigned n = 1; n <= 8; ++n) {
+        const char *line = lines + n * 64;
+        bool active = line[0] == '>' && line[1] == ' ';
+        Face face = n == 8 ? layout->caption : layout->body;
+        if (measure(line, face) > TEXT_WIDTH) face = MINI;
+        UiRect box = {12, 50 + 27 * ((int)n-1), TEXT_WIDTH, 26};
+        if (active) rectangle(8, box.y, TEXT_WIDTH+8, box.h, true);
+        ui_text(box, line, face, UI_LEFT, !active);
+    }
+    for (unsigned i = 0; i < 3; ++i) {
+        const char *key = lines + 64 * (9 + i);
+        if (!*key) continue;
+        UiRect cell = {3 + (int)i*79, 271, 76, 43};
+        ui_button(layout, cell, key, i == 1, true);
+    }
+}
+
 static void launcher(const Layout *layout, unsigned selection, const char *app)
 {
-    const char *names[] = {"Status", "About", "Notes", "Settings", app ? app : "Timer", "Calendar"};
+    const char *names[] = {italian ? "Stato" : "Status", italian ? "Info" : "About",
+        italian ? "Note" : "Notes", italian ? "Impostazioni" : "Settings", app ? app : "Timer",
+        italian ? "Agenda" : "Organizer"};
     static const char *positions[] = {"1 / 6", "2 / 6", "3 / 6", "4 / 6", "5 / 6", "6 / 6"};
     enum { count = sizeof names / sizeof names[0] };
     if (selection >= count) selection = 0;
@@ -462,7 +492,19 @@ void ui_reminder(const char *title, const char *stamp, unsigned size)
 {
     const Layout *layout = layout_for(size);
     rectangle(0, HEIGHT - 48, WIDTH, 48, true);
-    ui_text((UiRect){12, HEIGHT - 48, TEXT_WIDTH, 24}, title, layout->body, UI_LEFT, false);
+    // Bound a UTF-8 preview by actual cell width and keep complete code points.
+    char preview[84];
+    int width = 0;
+    const char *end = title;
+    while (*end) {
+        const char *start = end;
+        width += font_glyph(note_next(&end), layout->body)->advance;
+        if (width > TEXT_WIDTH || end-title > 79) { end = start; break; }
+    }
+    unsigned n = (unsigned)(end-title);
+    for (unsigned i = 0; i < n; ++i) preview[i] = title[i];
+    preview[n] = 0;
+    ui_text((UiRect){12, HEIGHT - 48, TEXT_WIDTH, 24}, preview, layout->body, UI_LEFT, false);
     ui_text((UiRect){12, HEIGHT - 24, 60, 24}, calendar_time(stamp), layout->caption, UI_LEFT, false);
     ui_text((UiRect){142, HEIGHT - 24, 86, 24}, "Open >", layout->caption, UI_RIGHT, false);
 }
@@ -486,13 +528,14 @@ void ui_settings(unsigned selection, unsigned size, unsigned theme, bool error)
     const char *scale = layout->size == 12 ? "12 px" : layout->size == 14 ? "14 px" :
                         layout->size == 17 ? "17 px" : "15 px";
     const char *palette = theme == UI_DARK ? "Dark" : theme == UI_LIGHT ? "Light" : "System";
-    toolbar(layout, "Settings", true);
-    UiRect list = {12, 56, TEXT_WIDTH, 206};
-    ui_select(layout, ui_stack(list, 5, 4, 0), "Size", scale, selection == 0);
-    ui_select(layout, ui_stack(list, 5, 4, 1), "Theme", palette, selection == 1);
-    static const char *names[] = {"Device", "Power", "Date & time"};
-    for (unsigned i = 2; i < 5; ++i) {
-        UiRect row = ui_stack(list, 5, 4, i);
+    toolbar(layout, italian ? "Impostazioni" : "Settings", true);
+    UiRect list = {12, 54, TEXT_WIDTH, 214};
+    ui_select(layout, ui_stack(list, 6, 2, 0), italian ? "Corpo" : "Size", scale, selection == 0);
+    ui_select(layout, ui_stack(list, 6, 2, 1), italian ? "Tema" : "Theme", palette, selection == 1);
+    const char *names[] = {italian ? "Dispositivo" : "Device", italian ? "Energia" : "Power",
+        italian ? "Data e ora" : "Date & time", italian ? "Preferenze" : "Preferences"};
+    for (unsigned i = 2; i < 6; ++i) {
+        UiRect row = ui_stack(list, 6, 2, i);
         row_frame(row, selection == i);
         link_row(layout, row, names[i - 2], selection == i);
     }
@@ -751,7 +794,7 @@ unsigned ui_input_field(const Layout *layout, const char *text, unsigned start, 
 }
 
 #ifdef __wasm__
-static char input[513];
+static char input[768];
 char *ui_input(void) { return input; }
 uint8_t *ui_frame(void) { return pixels[0]; }
 #endif

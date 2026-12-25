@@ -150,6 +150,7 @@ fn command(state: &mut CoreState, line: &[u8]) -> u32 {
         b"open" | b"right" if state.page == SETTINGS && state.selection == 2 => DEVICE,
         b"open" | b"right" if state.page == SETTINGS && state.selection == 3 => POWER,
         b"open" | b"right" if state.page == SETTINGS && state.selection == 4 => CLOCK,
+        b"open" | b"right" if state.page == SETTINGS && state.selection == 5 => CALENDAR,
         _ if state.page == SETTINGS => return settings_command(state, line),
         b"left" | b"up" if state.page == DEVICE => {
             state.selection = (state.selection + 4) % 5;
@@ -171,8 +172,8 @@ fn command(state: &mut CoreState, line: &[u8]) -> u32 {
 
 fn settings_command(state: &mut CoreState, line: &[u8]) -> u32 {
     let (row, action) = match line {
-        b"up" => ((state.selection + 4) % 5, SHOW),
-        b"down" => ((state.selection + 1) % 5, SHOW),
+        b"up" => ((state.selection + 5) % 6, SHOW),
+        b"down" => ((state.selection + 1) % 6, SHOW),
         b"text-prev" => (0, TEXT_PREV),
         b"text-next" => (0, TEXT_NEXT),
         b"theme-prev" => (1, THEME_PREV),
@@ -426,38 +427,53 @@ pub unsafe extern "C" fn tasc_stamp(utc: u32, out: *mut u8) -> u32 {
     1
 }
 
-// Only the six small test areas are mapped. Never guess a nearby time zone.
+// A shared, immutable table. See docs/time-zones.md for layout and limits.
+const ZONES: &[u8] = include_bytes!("../tinygo/zones.bin");
+
+fn zone_word(pos: usize) -> u32 {
+    u32::from_le_bytes(ZONES[pos..pos + 4].try_into().unwrap())
+}
+
 #[no_mangle]
 pub extern "C" fn tasc_zone(lat: i32, lon: i32, utc: u32) -> i32 {
     let Some(year) = utc_year(utc) else {
         return 1440;
     };
-    let near = |y: i32, x: i32| lat.abs_diff(y) <= 250000 && lon.abs_diff(x) <= 250000;
-    if near(35676200, 139650300) {
-        return 540;
-    }
-    let base = if near(51507400, -127800) {
-        0
-    } else if near(41902800, 12496400)
-        || near(45464200, 9190000)
-        || near(48856600, 2352200)
-        || near(52520000, 13405000)
-    {
-        60
-    } else {
+    if lat.unsigned_abs() > 90000000 || lon.unsigned_abs() > 180000000 {
         return 1440;
-    };
-    // Apply the European rule at 01:00 UTC on the last Sundays of
-    // March and October. Day zero (1970-01-01) was a Thursday.
-    let transition = |ordinal: u32| {
-        let day = start_day(year) + ordinal + u32::from(year % 4 == 0);
-        (day - (day + 4) % 7) * 1440 + 60
-    };
-    if (transition(89)..transition(303)).contains(&utc) {
-        base + 60
-    } else {
-        base
     }
+    let block = year / 20;
+    let minute = utc - start_day(block * 20) * 1440;
+    let count = u16::from_le_bytes([ZONES[0], ZONES[1]]) as usize;
+    let mut offset = 1440;
+    for i in 0..count {
+        let pos = 2 + i * 18;
+        let y = zone_word(pos) as i32;
+        if y > lat + 250000 {
+            break;
+        }
+        if y < lat - 250000 || lon.abs_diff(zone_word(pos + 4) as i32) > 250000 {
+            continue;
+        }
+        // The first sample covers minute zero. Find the last sample <= minute.
+        let ptr = pos + 8 + 2 * block as usize;
+        let start = u16::from_le_bytes([ZONES[ptr], ZONES[ptr + 1]]) as usize;
+        let (mut lo, mut hi) = (0, ZONES[start] as usize);
+        while lo + 1 < hi {
+            let mid = (lo + hi) / 2;
+            if zone_word(start + 1 + 4 * mid) >> 8 <= minute {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        let next = (i32::from(ZONES[start + 1 + 4 * lo]) - 64) * 15;
+        if offset != 1440 && offset != next {
+            return 1440;
+        }
+        offset = next;
+    }
+    offset
 }
 
 type Appointment = [u8; 32];

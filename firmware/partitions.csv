@@ -8,3 +8,5 @@ apps,     data, 0x40,    0x110000, 0x110000,
 appdb,    data, 0x41,    0x220000, 0x40000,
 # Private database blocks. Two 96 KiB zones per application slot.
 appblocks,data, 0x42,    0x260000, 0x180000,
+# System agenda, tasks and alarms. Eight rotating SQLite snapshots.
+organizer,data, 0x43,    0x3e0000, 0x20000,

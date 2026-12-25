@@ -47,7 +47,7 @@ export function settingsHit(page: string, size: number, x: number, y: number) {
   if (y < top || (y - top) % step >= height) return;
   const row = Math.floor((y - top) / step);
   if (page === 'Power') return ['saver-toggle', 'sensors-toggle', 'sleep'][row];
-  if (row > 1) return ['device', 'power', 'clock'][row - 2];
+  if (row > 1) return ['device', 'power', 'clock', 'preferences'][row - 2];
   return (row === 0 ? 'text' : 'theme') + (x < 120 ? '-prev' : '-next');
 }
 

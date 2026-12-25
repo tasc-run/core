@@ -27,11 +27,13 @@
               <button id="home" disabled aria-label="Home" title="Home · Alt + Enter"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11 12 3 21 11V21H15V14H9V21H3Z"/></svg></button>
             </div>
             <h1 id="page" aria-live="polite" tabindex="-1">Home</h1>
-            <div id="menu"><button>Status</button><button>About</button><button>Notes</button><button>Settings</button><button>Timer</button><button>Calendar</button></div>
+            <div id="menu"><button>Status</button><button>About</button><button>Notes</button><button>Settings</button><button>Timer</button><button>Organizer</button></div>
             <section id="calendar-app" hidden data-navigation aria-labelledby="page">
               <output id="calendar-output" aria-live="polite"></output>
               <input id="calendar-input" hidden aria-label="Appointment" aria-describedby="calendar-output"
                 type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+              <button data-organizer="up" aria-label="Previous item"></button>
+              <button data-organizer="down" aria-label="Next item"></button>
               <div id="calendar-keys"></div>
             </section>
             <section hidden id="display-settings" aria-label="Settings">
@@ -42,6 +44,7 @@
               <button data-setting="device">Device</button>
               <button data-setting="power">Power</button>
               <button data-setting="clock">Date &amp; time</button>
+              <button data-setting="preferences">Preferences and permissions</button>
               <output id="display-values" aria-live="polite"></output>
             </section>
             <section id="clock-app" hidden data-navigation aria-labelledby="page">
@@ -119,7 +122,13 @@
       </section>
       <p id="ledger-help" hidden>Choose page 1–8. Set fills it with 32 sample entries. +1 edits the first entry. Use 1st and 32 to query the first and last balances.</p>
       <p id="contacts-help" hidden>Use sample data only. Choose New (N), then type or tap the field to open your keyboard. On the device keyboard, tap Alt before each digit. Use up to 16 ASCII characters per field, digits and an optional leading + for phone numbers. OK or Enter advances and saves. F searches, E edits and D asks before deleting. Browse with ← and →. Backspace corrects, Esc cancels.</p>
-      <p id="calendar-help" hidden>Use sample appointments only. Choose New (N), enter a title of up to 14 ASCII characters, then enter the date (YYYYMMDD) and local time (HHMM). Tap a field for your phone keyboard or use Alt before each digit on the device. Press Enter to advance. Choose a reminder with the arrows and Save. E edits, D asks before deleting and Esc cancels. Tap a reminder on Home, then choose Ack (F) to dismiss it. Reminders stay inside this simulator.</p>
+      <details class="hardware-lab" id="organizer-packages">
+        <summary>Organizer packages</summary>
+        <p>These reviewed .tasc releases are installed by default. Removing one keeps your system records and reminders.</p>
+        <div><button data-package="calendar">Calendar</button><button data-package="clock">Clock</button><button data-package="tasks">Tasks</button></div>
+        <p>Download for local QEMU · <a href="/calendar.tasc" download>Calendar</a> · <a href="/clock.tasc" download>Clock</a> · <a href="/tasks.tasc" download>Tasks</a></p>
+      </details>
+      <p id="calendar-help" hidden>Choose a soft key below the list or use [, Enter and ]. Use ↑ and ↓ to browse, ← and → to move between dates. Tap the field to type. Dates use YYYYMMDD and times use HHMM. Settings → Preferences controls language, permissions and alerts.</p>
       <p id="clock-help" hidden>GPS auto uses the computer’s UTC clock and a simulated position from Hardware lab. Without a known fix, set a fallback UTC offset in 15-minute steps. Select Manual to enter a date (YYYYMMDD) and time (HHMM). Save to change the device clock. Your computer’s settings stay unchanged.</p>
       <p id="storage" role="status">Loading the Core…</p>
       <button id="restart">Restart Core</button>
@@ -150,7 +159,7 @@
       </details>
       <details class="hardware-lab" id="hardware-lab"><summary>Hardware lab</summary></details>
       <h3>Try it</h3>
-      <p class="key-help">Open <strong>Calendar</strong> from Home to schedule an appointment. In <strong>Settings</strong>, choose <strong>Date &amp; time</strong> to adjust the clock or <strong>Device</strong> to inspect the panel, inputs and services. Under <strong>Power</strong>, try battery saver or put the device to sleep. Tap or press a key to wake it.</p>
+      <p class="key-help">Open <strong>Home → Organizer → Calendar</strong> to schedule an appointment. In <strong>Settings</strong>, choose <strong>Date &amp; time</strong> to adjust the clock or <strong>Device</strong> to inspect the panel, inputs and services. Under <strong>Power</strong>, try battery saver or put the device to sleep. Tap or press a key to wake it.</p>
       <dl>
         <div><dt>Back</dt><dd><kbd>Alt</kbd> + <kbd>⌫</kbd></dd></div>
         <div><dt>Home</dt><dd><kbd>Alt</kbd> + <kbd>Enter</kbd></dd></div>

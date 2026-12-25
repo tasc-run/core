@@ -32,9 +32,9 @@ test('only explicit core names can be used as build paths', () => {
   }
 });
 
-// The four ESP-IDF tables, including their checksum records. These fixtures
+// The five ESP-IDF tables, including their checksum records. These fixtures
 // contain no firmware or user data and need no SDK to run.
-function image(layout = 'appblocks') {
+function image(layout = 'organizer') {
   const flash = Buffer.alloc(0x400000, 0xff);
   const common = [
     'aa50010200900000006000006e76730000000000000000000000000000000000',
@@ -42,14 +42,17 @@ function image(layout = 'appblocks') {
     'aa5000000000010000001000666163746f727900000000000000000000000000',
   ];
   if (layout !== 'factory') common.push('aa50014000001100000011006170707300000000000000000000000000000000');
-  if (layout === 'appdb' || layout === 'appblocks')
+  if (['appdb', 'appblocks', 'organizer'].includes(layout))
     common.push('aa50014100002200000004006170706462000000000000000000000000000000');
-  if (layout === 'appblocks') common.push('aa5001420000260000001800617070626c6f636b730000000000000000000000');
+  if (layout === 'appblocks' || layout === 'organizer')
+    common.push('aa5001420000260000001800617070626c6f636b730000000000000000000000');
+  if (layout === 'organizer') common.push('aa50014300003e00000002006f7267616e697a65720000000000000000000000');
   const checksum = {
     factory: 'f4ad4f4538564b5d7435b62c75b69524',
     apps: 'eff8a121ec3fea19ac809ea6aaf3ca9e',
     appdb: '5392af66a5a8a74e9d8323a8946109a9',
     appblocks: 'e3415b2bcd59f9561305722153161b35',
+    organizer: 'e69fbdd35c3a4f27d6fb17d829f302ac',
   };
   common.push('ebebffffffffffffffffffffffffffff', checksum[layout]);
   Buffer.from(common.join(''), 'hex').copy(flash, 0x8000);
@@ -72,12 +75,13 @@ test('preserve NVS, all package banks, legacy snapshots and database zones acros
   previous.fill(0x55, 0x110000, 0x220000);
   previous.fill(0x99, 0x220000, 0x260000);
   previous.fill(0x7e, 0x260000, 0x3e0000);
+  previous.fill(0x12, 0x3e0000);
   writeFileSync(path, previous);
   const inode = statSync(path).ino;
   prepareFlash(layout, path);
   assert.equal(statSync(path).ino, inode);
   const next = image();
-  for (const index of [0, 0x8fff, 0xf000, 0x10ffff, 0x3e0000]) {
+  for (const index of [0, 0x8fff, 0xf000, 0x10ffff]) {
     next[index] = previous[index] = 0x21;
   }
   prepareFlash({ image: next }, path);
@@ -86,6 +90,8 @@ test('preserve NVS, all package banks, legacy snapshots and database zones acros
   assert.equal(next[0x110000], 0xff);
   assert.equal(next[0x220000], 0xff);
   assert.equal(next[0x260000], 0xff);
+  assert.equal(next[0x3e0000], 0xff);
+  assert.equal(existsSync(path + '.pre-organizer'), false);
   assert.equal(existsSync(path + '.pre-appblocks'), false);
   assert.equal(existsSync(path + '.pre-appdb'), false);
   assert.equal(existsSync(path + '.pre-apps'), false);
@@ -203,7 +209,34 @@ test('refuse an unknown table, wrong flash size or legacy data outside the facto
     assert.equal(existsSync(path + '.pre-apps'), false);
   }
   writeFileSync(path, layout.image);
-  for (const old of ['appdb', 'apps', 'factory'])
+  for (const old of ['appblocks', 'appdb', 'apps', 'factory'])
     assert.throws(() => prepareFlash({ image: image(old) }, path), /Incompatible flash/);
   assert.ok(readFileSync(path).equals(layout.image));
+});
+
+test('upgrade an appblocks device only into erased organizer space and preserve its backup', t => {
+  const { path, layout } = fixture(t);
+  const old = image('appblocks');
+  old.fill(0x25, 0x9000, 0xf000);
+  old.fill(0x65, 0x110000, 0x3e0000);
+  for (const index of [0x3e0000, 0x3fffff]) {
+    old[index] = 0;
+    writeFileSync(path, old);
+    assert.throws(() => prepareFlash(layout, path), /Incompatible flash/);
+    assert.ok(readFileSync(path).equals(old));
+    assert.equal(existsSync(path + '.pre-organizer'), false);
+    old[index] = 0xff;
+  }
+  writeFileSync(path, old);
+  prepareFlash(layout, path);
+  const expected = image();
+  old.copy(expected, 0x9000, 0x9000, 0xf000);
+  old.copy(expected, 0x110000, 0x110000, 0x3e0000);
+  assert.ok(readFileSync(path).equals(expected));
+  assert.equal(statSync(path + '.pre-organizer').mode & 0o777, 0o600);
+  prepareFlash(layout, path);
+  assert.ok(readFileSync(path + '.pre-organizer').equals(old));
+  writeFileSync(path, old);
+  assert.throws(() => prepareFlash(layout, path), { code: 'EEXIST' });
+  assert.ok(readFileSync(path).equals(old));
 });

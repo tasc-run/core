@@ -26,10 +26,10 @@
   padding:0; border:0; background:transparent; color:transparent; caret-color:transparent; font-size:16px;
 }
 #contact-input:focus-visible, #calendar-input:focus-visible { outline:2px solid var(--accent); outline-offset:-2px }
-#running.raster #calendar-input { height:calc(75% - var(--toolbar)) }
+#running.raster #calendar-input { height:calc(84% - var(--toolbar)); z-index:2 }
 #running.raster #calendar-keys {
-  position:absolute; inset:75% 0 1.25%;
-  display:grid; grid-template-columns:repeat(3,1fr); grid-template-rows:repeat(2,1fr);
+  position:absolute; inset:84.375% 0 1.25%;
+  display:grid; grid-template-columns:repeat(3,1fr); grid-template-rows:1fr;
 }
 #running.raster #calendar-keys button { position:static; overflow:hidden }
 #running.raster #reminder { left:0; bottom:0; width:100%; height:15%; overflow:hidden }
@@ -50,3 +50,7 @@
 #widget-actions div { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:5px; margin-top:6px }
 #widget-actions button { padding:7px 2px; font-size:14px }
 #widget-actions p { font-size:14px }
+#running.raster [data-organizer] { left:0; width:100%; height:33%; top:17% }
+#running.raster [data-organizer="down"] { top:50% }
+#organizer-packages div { display:flex; flex-wrap:wrap; gap:.4rem }
+#organizer-packages button { padding:.35rem .5rem; font-size:.875rem }

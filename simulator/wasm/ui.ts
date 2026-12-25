@@ -10,6 +10,8 @@ type Ui = {
   ui_input(): number;
   ui_widgets(layout: number, value: number, caption: number, focus: number, size: number): void;
   ui_launcher(selection: number, size: number, title: number): void;
+  ui_sheet(lines: number, size: number): void;
+  ui_language(it: number): void;
   ui_calendar(now: number, stamp: number, title: number, hint: number, mode: number, lead: number, size: number): void;
   ui_pending(size: number, due: number): void;
   ui_reminder(title: number, stamp: number, size: number): void;
@@ -113,6 +115,13 @@ export async function createUI(binary: ArrayBuffer) {
     ui.ui_launcher(selection, size, input.byteOffset);
     return pixels;
   }
+  function sheet(lines: Uint8Array, size: number) {
+    if (lines.length !== 768) throw Error('Invalid sheet');
+    new Uint8Array(ui.memory.buffer, ui.ui_input(), lines.length).set(lines);
+    ui.ui_sheet(ui.ui_input(), size);
+    return pixels;
+  }
+  function language(it: boolean) { ui.ui_language(+it); }
   function calendarText(offset: number, value: string, limit: number) {
     if (value.length > limit || /[^ -~]/.test(value)) throw Error('Invalid calendar field');
     input.set(encoder.encode(value + '\0'), offset);
@@ -128,14 +137,16 @@ export async function createUI(binary: ArrayBuffer) {
     return pixels;
   }
   function reminder(title: string, stamp: string, size: number) {
-    ui.ui_reminder(calendarText(0, title, 14), calendarText(15, stamp, 16), size);
+    input.fill(0, 0, 80);
+    encoder.encodeInto(title, input.subarray(0, 79));
+    ui.ui_reminder(input.byteOffset, calendarText(80, stamp, 16), size);
     return pixels;
   }
   function clock(stamp: string, zone: string, hint: string, mode: number, automatic: boolean, size: number) {
     ui.ui_clock(calendarText(0, stamp, 16), calendarText(17, zone, 9), calendarText(27, hint, 19), mode, +automatic, size);
     return pixels;
   }
-  return Object.assign(notes, { widgets, launcher, system, adjust, timer, device, power, sleep, calendar, pending, reminder, clock });
+  return Object.assign(notes, { widgets, launcher, system, sheet, language, adjust, timer, device, power, sleep, calendar, pending, reminder, clock });
 }
 
 export type TimerView = {

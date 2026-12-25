@@ -1,9 +1,9 @@
 idf_component_register(SRCS "main.c" "calendar.c" "shell.c" "screen.c" "ui.c" "panel.c" "notes_vm.c" "package.c"
-                            "app_manager.c" "app_store.c" "capabilities.c" "app_db.c" "app_pager.c" "sqlite_build.c"
+                            "app_manager.c" "app_store.c" "capabilities.c" "app_db.c" "organizer_store.c" "organizer.c" "app_pager.c" "sqlite_build.c"
                        INCLUDE_DIRS "."
                        PRIV_REQUIRES esp_driver_uart esp_timer nvs_flash esp_app_format esp_system mbedtls esp_partition)
 
-if(CONFIG_ESP_MAIN_TASK_STACK_SIZE LESS 24576)
+if(CONFIG_ESP_MAIN_TASK_STACK_SIZE LESS 40960)
     message(FATAL_ERROR "WebAssembly needs the new stack defaults. Regenerate this build directory's sdkconfig.")
 endif()
 
@@ -21,7 +21,7 @@ endif()
 add_subdirectory("${vm}" "${CMAKE_BINARY_DIR}/wasm3")
 # Use the embedded defaults, with normal flash placement for interpreter code.
 target_compile_definitions(m3 PUBLIC ESP32 M3_IN_IRAM M3_HAS_TAIL_CALL=0
-    d_m3MaxNativeStack=20480 d_m3HasGasMetering=1)
+    d_m3MaxNativeStack=32768 d_m3HasGasMetering=1)
 target_compile_options(m3 PRIVATE -O2 -freorder-blocks)
 target_link_libraries(${COMPONENT_LIB} PRIVATE m3)
 
@@ -65,7 +65,7 @@ else()
 endif()
 add_custom_command(OUTPUT "${archive}"
     COMMAND node "${cores}/build.mjs" "${TASC_CORE}" "${archive}"
-    DEPENDS "${cores}/build.mjs" "${CMAKE_CURRENT_LIST_DIR}/core.h" ${inputs}
+    DEPENDS "${cores}/build.mjs" "${cores}/tinygo/zones.bin" "${CMAKE_CURRENT_LIST_DIR}/core.h" ${inputs}
     COMMENT "Compiling Tasc Core (${TASC_CORE}) for ESP32-S3"
     VERBATIM)
 add_custom_target(tasc_native DEPENDS "${archive}")

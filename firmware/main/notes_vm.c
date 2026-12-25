@@ -23,7 +23,9 @@ struct Vm {
     IM3Environment env;
     IM3Runtime runtime;
     IM3Module module;
-    IM3Function load, save, event, view, layout;
+    IM3Function load, save, event, view, layout, service;
+    uint8_t *mail;
+    uint32_t kind;
     uint8_t *data, *clipboard;
     // Freeze the schema before the first event. A guest may change its own memory.
     DbSchema *schema;
@@ -38,7 +40,7 @@ struct Vm {
 static Vm *active;
 static const NotesStorage *storage;
 
-enum { PAGE_BYTES = 65536, GAS = 2000000000, EVENT_GAS = 1000000 };
+enum { PAGE_BYTES = 65536, GAS = 2000000000, EVENT_GAS = 1000000, SERVICE_GAS = 20000000 };
 
 static uint8_t *buffer(Vm *vm)
 {
@@ -277,6 +279,21 @@ static bool link_app(Vm *vm)
         }
         if (!widget_buffer(vm, "tasc_data", EVENT_DATA_BYTES, &vm->data) ||
             !widget_buffer(vm, "tasc_clipboard", EVENT_CLIP_BYTES, &vm->clipboard)) return false;
+        if (!widget_buffer(vm, "tasc_services", ORG_MAIL, &vm->mail)) return false;
+        if (vm->mail) {
+            IM3Function kind;
+            if (vm->data || vm->clipboard || queries || pages ||
+                !(vm->package.requested & DATA_WRITE) ||
+                m3_FindFunctionIn(&kind, vm->module, "tasc_service_kind") ||
+                m3_FindFunctionIn(&vm->service, vm->module, "tasc_step_service")) return false;
+            IM3Function pair[] = {kind, vm->service};
+            for (unsigned i = 0; i < 2; ++i)
+                if (m3_GetArgCount(pair[i]) != i || m3_GetRetCount(pair[i]) != 1 ||
+                    m3_GetRetType(pair[i], 0) != c_m3Type_i32) return false;
+            const void *value[] = {&vm->kind};
+            if (m3_GetArgType(vm->service, 0) != c_m3Type_i32 || m3_Call(kind, 0, NULL) ||
+                m3_GetResults(kind, 1, value) || vm->kind < 1 || vm->kind > 3) return false;
+        }
         uint8_t *descriptor = NULL;
         if (!widget_buffer(vm, "tasc_sqlite", sizeof(DbSchema), &descriptor)) return false;
         if (queries && (!descriptor || (memcmp(descriptor, "SQL2", 4) && memcmp(descriptor, "SQL3", 4)))) return false;
@@ -441,6 +458,28 @@ bool event_vm_step(Vm *vm, uint32_t event, uint32_t value, uint32_t state, Event
                        !(declared & device_enabled() & FEATURE_TIMER)))) return false;
     *out = (EventFrame){.state = next, .remaining = fields[0], .duration = fields[1], .running = fields[2] != 0};
     return true;
+}
+
+unsigned service_kind(const Vm *vm) { return vm ? vm->kind : 0; }
+
+int service_step(Vm *vm, unsigned action, uint8_t *mail)
+{
+    if (!vm || !vm->kind || device_missing(vm->package.required)) return -1;
+    uint32_t op = 0;
+    const void *args[] = {&action}, *results[] = {&op};
+    memcpy(vm->mail, mail, ORG_MAIL);
+    M3Result status = m3_SetResourceLimit(vm->runtime, c_m3Limit_GasUnits, SERVICE_GAS);
+    if (!status) status = m3_Call(vm->service, 1, args);
+    if (!status) status = m3_GetResults(vm->service, 1, results);
+    if (status) {
+        memset(vm->mail, 0, ORG_MAIL);
+        printf("Service VM: %s\n", status);
+        return -1;
+    }
+    // Ignore any attempt to modify system inputs, including the grant mask.
+    memcpy(mail + 3200, vm->mail + 3200, ORG_MAIL - 3200);
+    memset(vm->mail, 0, ORG_MAIL);
+    return (int)op;
 }
 
 const DbSchema *event_vm_schema(const Vm *vm) { return vm->schema; }

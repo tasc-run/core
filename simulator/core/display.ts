@@ -7,7 +7,7 @@ import { board } from '../../firmware/drivers/device.ts';
 import { createPanel } from '../wasm/panel.ts';
 import type { WidgetApp } from './widgets.ts';
 import { unknownBattery } from './power.ts';
-import type { CalendarView } from './calendar.ts';
+import type { OrganizerView } from './organizer.ts';
 import type { ClockView } from './clock.ts';
 
 type Hardware = { supported: number; ready: number; enabled: number; flags: number };
@@ -72,7 +72,7 @@ export async function connectDisplay(canvas: HTMLCanvasElement, editor: HTMLText
   const render = await createUI(await response.arrayBuffer());
   let timer: TimerView | undefined;
   let widget: { app: WidgetApp; focus: number } | undefined;
-  let calendar: CalendarView | undefined;
+  let calendar: OrganizerView | undefined;
   let clock: ClockView | undefined;
   let pending: number | undefined;
   paint();
@@ -87,16 +87,16 @@ export async function connectDisplay(canvas: HTMLCanvasElement, editor: HTMLText
   }
   function draw() {
     pending = undefined;
+    render.language(!!calendar?.it);
     const display = { theme, saved: sizeSaved && themeSaved };
     if (state.page === 'Settings') {
       const current = 'Text size ' + size + ' px. Theme ' + display.theme + '. ' +
-        (display.saved ? 'Auto-save.' : 'Not saved.') + ' ' + ['Text size', 'Theme', 'Device', 'Power', 'Date & time'][state.selection] + ' selected.';
+        (display.saved ? 'Auto-save.' : 'Not saved.') + ' ' + ['Text size', 'Theme', 'Device', 'Power', 'Date & time', 'Preferences'][state.selection] + ' selected.';
       if (values.textContent !== current) values.textContent = current;
     }
     const view = state.page === 'Timer' && widget ? widget.app.view() : undefined;
     const pixels = widget && view ? render.widgets(widget.app.descriptor, view.value, view.caption, widget.focus, size)
-      : calendar && state.page === 'Calendar' ? render.calendar(calendar.now, calendar.stamp, calendar.title,
-        calendar.hint, calendar.mode, calendar.lead, size)
+      : calendar && state.page === 'Calendar' ? render.sheet(calendar.lines, size)
       : clock && state.page === 'Clock' ? render.clock(clock.stamp, clock.zone, clock.hint, clock.mode, clock.automatic, size)
       : widget && state.page === 'Home' ? render.launcher(state.selection, size, widget.app.title)
       : state.page === 'Device' ? render.device(state.selection, size, hardware.supported, hardware.ready, hardware.enabled)
@@ -113,7 +113,8 @@ export async function connectDisplay(canvas: HTMLCanvasElement, editor: HTMLText
     if (calendar?.reminder) {
       if (['Home', 'Status', 'About', 'Device'].includes(state.page))
         render.reminder(calendar.reminder.title, calendar.reminder.stamp, size);
-      else if (['Timer', 'Notes', 'Settings', 'Power', 'Clock'].includes(state.page)) render.pending(size);
+      else if (['Timer', 'Notes', 'Settings', 'Power', 'Clock'].includes(state.page) ||
+               (state.page === 'Calendar' && calendar.page !== 3)) render.pending(size);
     }
     const ink = color('--ink'), paper = color('--paper');
     const palette = [ink, paper, lab.partial].join('/');
@@ -179,7 +180,7 @@ export async function connectDisplay(canvas: HTMLCanvasElement, editor: HTMLText
         } catch { themeSaved = false; }
       }
     },
-    update(next: CoreState | undefined, view: TimerView | undefined, services: Hardware, active?: typeof widget, agenda?: CalendarView, time?: ClockView) {
+    update(next: CoreState | undefined, view: TimerView | undefined, services: Hardware, active?: typeof widget, agenda?: OrganizerView, time?: ClockView) {
       hardware = services;
       force ||= state.page === 'Sleep' && next?.page !== 'Sleep';
       widget = active;

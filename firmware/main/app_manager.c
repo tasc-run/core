@@ -153,6 +153,20 @@ static bool compatible_database(const AppRecord *record, const Vm *vm)
     return schema && db_compatible(&record->database.schema, schema);
 }
 
+// Only one foreground service VM fits beside Notes. Keep the durable
+// bank selected until its replacement has passed every check. A failed
+// replacement can reload that bank; no volatile guest gets its permissions.
+static int release_foreground(const Package *next)
+{
+    // A small event replacement can retain the previous volatile session.
+    // Larger modules also require compiled code space beside their 64 KiB page.
+    enum { SMALL_MODULE = 12 * 1024 };
+    if (guest.slot < 0 || (!service_kind(guest.vm) && next->size <= SMALL_MODULE)) return -1;
+    int previous = guest.slot;
+    activate_event(-1, NULL, NULL, (EventFrame){0});
+    return previous;
+}
+
 static bool launch_event(int slot)
 {
     App *app = &apps[slot];
@@ -162,15 +176,36 @@ static bool launch_event(int slot)
     Package package;
     uint8_t *owned;
     if (!open_package(slot, app, &package, &owned)) return false;
+    int previous = release_foreground(&package);
     EventFrame frame;
     Vm *vm = event_vm_new(&package, app->record.state, app->record.data, &frame, slot, read_page);
     if (!vm || !compatible_database(&app->record, vm)) {
         vm_free(vm);
         free(owned);
+        if (previous >= 0) launch_event(previous);
         return false;
     }
     activate_event(slot, vm, owned, frame);
     return true;
+}
+
+unsigned manager_service(void) { return service_kind(guest.vm); }
+
+int org_launch(unsigned kind, uint8_t *pin)
+{
+    static const char *names[] = {"calendar", "clock", "tasks"};
+    if (kind >= 1 && kind <= 3) {
+        int slot = find(names[kind-1]);
+        if (slot < 0 || !launch_event(slot)) return 0;
+    }
+    if (guest.slot < 0 || uncertain || !service_kind(guest.vm)) return 0;
+    memcpy(pin, apps[guest.slot].record.pin, PACKAGE_DIGEST);
+    return (int)service_kind(guest.vm);
+}
+
+int org_dispatch(unsigned action, uint8_t *mail)
+{
+    return uncertain ? -1 : service_step(guest.vm, action, mail);
 }
 
 bool event_selected(void)
@@ -589,15 +624,29 @@ static const char *finish(const char *current, char *restored)
         app.record.database = apps[slot].record.database;
         memcpy(app.record.data, apps[slot].record.data, sizeof app.record.data);
     }
+    int previous = app.abi == ABI_EVENTS ? release_foreground(&package) : -1;
+    // Two large Notes modules, their 64 KiB linear memories and the native
+    // service stack cannot fit concurrently. At this point the new bank has
+    // passed integrity checks. Its NVS selector is still the old one.
+    int old_notes = -1;
+    if (app.abi == ABI_NOTES && running >= 0 &&
+        apps[running].record.length + app.record.length > 65536) {
+        old_notes = running;
+        activate(-1, NULL, NULL);
+    }
     Vm *candidate = app.abi == ABI_EVENTS ? event_vm_new(&package, app.record.state, app.record.data, &frame, slot, read_page)
                                          : vm_prepare(&package, NOTES_READ, current, restored);
     if (!candidate) {
         free(owned);
+        if (previous >= 0) launch_event(previous);
+        if (old_notes >= 0 && !launch(old_notes, current, restored))
+            return "Cannot restore Notes. Restart firmware";
         return app.abi == ABI_EVENTS ? "Incompatible event app" : "Incompatible Notes app";
     }
     if (!compatible_database(&app.record, candidate)) {
         vm_free(candidate);
         free(owned);
+        if (previous >= 0) launch_event(previous);
         return "Incompatible SQLite schema";
     }
     if (app.abi == ABI_EVENTS && event_vm_data(candidate) && app.record.format != RECORD_SQLITE)

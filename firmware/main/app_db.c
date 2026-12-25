@@ -256,7 +256,7 @@ static bool read_rows(sqlite3 *db, const DbSchema *s, uint8_t *rows, int page)
 }
 
 static unsigned opens, writes, image_bytes, queries;
-static sqlite3 *open_image(uint8_t *image, size_t length)
+sqlite3 *db_open_image(uint8_t *image, size_t length)
 {
     sqlite3 *db = NULL;
     // One short-lived connection at a time, plus the caller's fixed image.
@@ -295,7 +295,7 @@ size_t db_encode(const DbSchema *s, const uint8_t *rows, uint8_t *image)
 {
     Layout layout;
     if (!image || !rows || !parse(s, &layout) || db_pages(s) > 1 || !zero(rows + layout.bytes, DB_VIEW - layout.bytes)) return 0;
-    sqlite3 *db = open_image(image, 0);
+    sqlite3 *db = db_open_image(image, 0);
     if (!db) return 0;
     sqlite3_int64 length = 0;
     if (!write_all(db, &layout, rows, s->magic[3] == '2') ||
@@ -323,7 +323,7 @@ bool db_decode(const DbSchema *s, uint8_t *rows, uint8_t *image, size_t length)
     Layout layout;
     if (!rows || !image || !parse(s, &layout) || db_pages(s) > 1 || length < 512 || length > DB_LIMIT ||
         memcmp(image, "SQLite format 3", 16)) return false;
-    sqlite3 *db = open_image(image, length);
+    sqlite3 *db = db_open_image(image, length);
     if (!db) return false;
     memset(rows, 0, DB_VIEW);
     bool ok = matches(db, "PRAGMA user_version", s->magic[3] == '2' ? layout.version : 0) &&
@@ -426,7 +426,7 @@ int db_query(const DbSchema *s, const uint8_t *rows, int table, int column, int 
 
     // Query the live window, including unsaved edits. Materialize only the
     // requested table in a short-lived memory database with no flash writes.
-    sqlite3 *db = open_image(NULL, 0);
+    sqlite3 *db = db_open_image(NULL, 0);
     if (!db) return -1;
     const char *name = column == 255 ? "position" : t->columns[column].name;
     char sql[128];

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "shell.h"
+#include "organizer.h"
 #include "capabilities.h"
 #include "screen.h"
 #include "ui.h"
@@ -8,6 +9,33 @@
 #include <string.h>
 
 enum { DISPLAY_VERSION = 1 };
+
+static void apply_power(Shell *shell);
+static const Calendar *device_calendar;
+int org_offset(unsigned utc) { return clock_offset(device_calendar, utc); }
+int org_world(unsigned index, unsigned utc)
+{
+    static const int32_t points[][2] = {{41902800,12496400},{51507400,-127800},{35676200,139650300},
+        {40712800,-74006000},{-33868800,151209300}};
+    int offset = tasc_zone(points[index][0], points[index][1], utc);
+    return offset == 1440 ? 0 : offset;
+}
+
+static void service_time(Shell *shell)
+{
+    if (!shell->platform->load_organizer) return;
+    unsigned seconds = shell->platform->events->millis() / 1000;
+    org_time(shell->calendar.now, seconds);
+    shell->calendar.due = org_due();
+    if (org_wake() && shell->core.page == SLEEP) {
+        tasc_step(COMMAND, &shell->core, (const uint8_t *)"wake", 4, shell->draft);
+        apply_power(shell);
+        // Waking re-enables eligible sensors. Re-evaluate the UTC source and
+        // offset before drawing any reminder or opening the notification list.
+        org_time(shell->calendar.now, seconds);
+        shell->calendar.due = org_due();
+    }
+}
 
 static bool valid_size(unsigned size)
 {
@@ -82,10 +110,10 @@ static void show(Shell *shell)
             snprintf(item, sizeof item, "%c %s", shell->core.selection == 4 ? '>' : ' ', widget->layout.title);
             p->line(item);
         } else p->line(shell->core.selection == 4 ? "> Timer" : "  Timer");
-        p->line(shell->core.selection == 5 ? "> Calendar" : "  Calendar");
+        p->line(shell->core.selection == 5 ? "> Organizer" : "  Organizer");
         break;
     case CALENDAR:
-        p->line("Calendar");
+        p->line("Organizer");
         break;
     case CLOCK_PAGE:
         p->line("Date & time");
@@ -100,6 +128,7 @@ static void show(Shell *shell)
         p->line(shell->core.selection == 2 ? "> Device" : "  Device");
         p->line(shell->core.selection == 3 ? "> Power" : "  Power");
         p->line(shell->core.selection == 4 ? "> Date & time" : "  Date & time");
+        p->line(shell->core.selection == 5 ? "> Preferences" : "  Preferences");
         break;
     case DEVICE:
         p->line("Device");
@@ -148,7 +177,12 @@ void shell_boot(Shell *shell, const Platform *platform)
         shell->power_error = true;
         power = POWER_BLOCK_SENSORS;
     }
-    calendar_load(&shell->calendar, ready ? platform->load_agenda : NULL);
+    device_calendar = &shell->calendar;
+    if (platform->load_organizer) {
+        memset(org_preferences(), 0, ORG_PREFS);
+        memset(org_records(), 0, ORG_BYTES);
+        if (!org_reset(ready && platform->load_organizer())) platform->line("Organizer storage unavailable");
+    } else calendar_load(&shell->calendar, ready ? platform->load_agenda : NULL);
     TimePrefs time = {.version = 1};
     SystemClock *clock = &shell->calendar.clock;
     clock->writable = ready && platform->load_clock && platform->load_clock(&time) &&
@@ -242,6 +276,9 @@ static void adjust_display(Shell *shell, unsigned action)
 
 static void refresh_clock(Shell *shell)
 {
+    service_time(shell);
+    if (shell->core.page == CALENDAR && shell->platform->load_organizer &&
+        (org_page() == ORG_APP || org_page() == ORG_INBOX)) org_action(0);
     // Keep an unsaved Notes preview intact when a reminder becomes due.
     if (shell->core.page == NOTES) ui_pending(shell->text_size, shell->calendar.due);
     else screen_draw(shell);
@@ -252,7 +289,9 @@ static void refresh_clock(Shell *shell)
 void shell_poll(Shell *shell)
 {
     const EventDriver *e = shell->platform->events;
-    if (e && calendar_poll(&shell->calendar, e->millis())) refresh_clock(shell);
+    if (e && (calendar_poll(&shell->calendar, e->millis()) ||
+        (shell->platform->load_organizer && shell->core.page == CALENDAR && org_page() == ORG_APP &&
+         org_time(shell->calendar.now, e->millis()/1000)))) refresh_clock(shell);
     if (!e || shell->core.page != TIMER) return;
     uint32_t seconds = (e->millis() - shell->tick) / 1000;
     if (!seconds) return;
@@ -309,7 +348,16 @@ static bool execute(Shell *shell)
         return false;
     }
     if (!strcmp(shell->input, "runtime")) {
-        calendar_report(c, shell->core.page == CLOCK_PAGE, p->line);
+        if (p->load_organizer) {
+            char info[112];
+            const SystemClock *s = &c->clock;
+            snprintf(info, sizeof info, "AGENDA %u %u %u %u %lu %d %u %u %u %u %u",
+                org_count(), org_page(), org_mode(), org_due(), (unsigned long)c->now,
+                clock_offset(c, c->now), s->saved.manual, s->field,
+                shell->core.page == CLOCK_PAGE ? s->edit.manual : s->saved.manual,
+                s->fix && s->allowed, !!s->error);
+            p->line(info);
+        } else calendar_report(c, shell->core.page == CLOCK_PAGE, p->line);
         char line[72];
         snprintf(line, sizeof line, "RUNTIME %u %u %lu %08lx %s", (unsigned)shell->core.page,
                  (unsigned)shell->core.selection, (unsigned long)shell->power,
@@ -337,13 +385,40 @@ static bool execute(Shell *shell)
             return false;
         }
     }
-    if (shell->core.page == CALENDAR && !strncmp(shell->input, "cal-", 4)) {
+    if (p->load_organizer) {
+        static const char *names[] = {"organizer", "calendar", "alarms", "tasks", "notifications", "preferences"};
+        for (unsigned i = 0; i < sizeof names / sizeof names[0]; ++i) {
+            if (strcmp(shell->input, names[i])) continue;
+            tasc_step(COMMAND, &shell->core, (const uint8_t *)"calendar", 8, shell->draft);
+            service_time(shell);
+            org_open(i);
+            show(shell);
+            return false;
+        }
+        if (shell->core.page == CALENDAR) {
+            static const char *actions[] = {"org-left", "open", "org-right", "up", "down", "back",
+                                            "cal-type", "cal-bk", "right", "left"};
+            for (unsigned i = 0; i < sizeof actions / sizeof actions[0]; ++i) {
+                if (i == 6) {
+                    if (strncmp(shell->input, "cal-type ", 9)) continue;
+                    memset(org_text(), 0, 80);
+                    memcpy(org_text(), shell->input+9, shell->used-9);
+                } else if (strcmp(shell->input, actions[i])) continue;
+                service_time(shell);
+                if (org_action(i+2)) tasc_step(COMMAND, &shell->core, (const uint8_t *)"back", 4, shell->draft);
+                c->due = org_due();
+                show(shell);
+                return false;
+            }
+        }
+    } else if (shell->core.page == CALENDAR && !strncmp(shell->input, "cal-", 4)) {
         calendar_input(c, shell->input, p->load_agenda, p->save_agenda);
         show(shell);
         return false;
     }
     if (shell->core.page == CLOCK_PAGE && !strncmp(shell->input, "clk-", 4)) {
         clock_input(c, shell->input, p->save_clock);
+        service_time(shell);
         if (!strcmp(shell->input, "clk-cancel") || (!strcmp(shell->input, "clk-save") && !c->clock.error))
             tasc_step(COMMAND, &shell->core, (const uint8_t *)"back", 4, shell->draft);
         show(shell);
@@ -352,7 +427,7 @@ static bool execute(Shell *shell)
     const bool timer = shell->core.page == TIMER;
     if (timer && strcmp(shell->input, "frame")) shell_poll(shell);
     if (!strcmp(shell->input, "event-status")) {
-        if (timer && e) {
+        if ((timer || (shell->core.page == CALENDAR && p->service_kind && p->service_kind())) && e) {
             e->report();
             if (shell->event_error) p->line("EVENT ERROR");
         } else p->line("NO EVENT");
@@ -413,7 +488,11 @@ static bool execute(Shell *shell)
             tasc_step(BOOT, &shell->core, (const uint8_t *)restored, strlen(restored), shell->draft);
             if (!shell->core.storage) device_disable(FEATURE_STORAGE);
             if (e && e->selected() && shell->core.storage) {
-                tasc_step(COMMAND, &shell->core, (const uint8_t *)"timer", 5, shell->draft);
+                if (p->service_kind && p->service_kind()) {
+                    tasc_step(COMMAND, &shell->core, (const uint8_t *)"calendar", 8, shell->draft);
+                    service_time(shell);
+                    org_open(6);
+                } else tasc_step(COMMAND, &shell->core, (const uint8_t *)"timer", 5, shell->draft);
                 shell->tick = e->millis();
                 shell->event_error = false;
             } else if (p->available() && shell->core.storage)
@@ -481,12 +560,20 @@ static bool execute(Shell *shell)
         break;
     case SHOW:
         apply_power(shell);
-        if (last_page != CALENDAR && shell->core.page == CALENDAR) calendar_open(c);
+        service_time(shell);
+        if (last_page != CALENDAR && shell->core.page == CALENDAR) {
+            if (p->load_organizer) org_open(last_page == SETTINGS ? 5 : 0);
+            else calendar_open(c);
+        }
         if (last_page != CLOCK_PAGE && shell->core.page == CLOCK_PAGE) clock_open(c);
         if (shell->core.page == TIMER && e) {
             shell->tick = e->millis();
             shell->event_error = false;
             if (!e->open()) p->line("Install Timer in App Manager.");
+            else if (p->service_kind && p->service_kind()) {
+                tasc_step(COMMAND, &shell->core, (const uint8_t *)"calendar", 8, shell->draft);
+                org_open(6);
+            }
         }
         show(shell);
         break;
@@ -495,7 +582,7 @@ static bool execute(Shell *shell)
         p->line("Power: power | saver-toggle | sensors-toggle | sleep | wake");
         p->line("Timer: timer | up/down | open | reset | event-read | event-write | event-status");
         p->line("Commands: help status home up down open back splash frame reboot notes");
-        p->line("Calendar: calendar | cal-new | cal-type <text> | cal-ok | cal-next | cal-edit | cal-del | cal-ack");
+        p->line("Organizer: calendar | tasks | alarms | notifications | preferences | org-left | open | org-right | cal-type <text>");
         p->line("Clock: sync YYYY-MM-DD HH:MM (UTC) | clock | clk-source | clk-date | clk-time | clk-type <digits> | clk-save");
         p->line("Notes: write <text> | note set <UTF-8 hex> | note clear");
         p->line("Settings: settings | up/down | left/right/open | text-prev | text-next | theme-prev | theme-next");
@@ -528,6 +615,7 @@ bool shell_receive(Shell *shell, unsigned char byte)
         bool restart = false;
         shell->input[shell->used] = '\0';
         bool note = strncmp(shell->input, "note ", 5) == 0 || strncmp(shell->input, "write ", 6) == 0;
+        bool typing = shell->used <= 88 && !strncmp(shell->input, "cal-type ", 9);
         bool manager = shell->platform->manage && !strncmp(shell->input, "pm ", 3);
         if (!strncmp(shell->input, "ui ", 3) || !strcmp(shell->input, "ui")) {
             bool ok = shell->core.page != SLEEP && !shell->invalid && shell->used > 3 && preview(shell);
@@ -537,7 +625,7 @@ bool shell_receive(Shell *shell, unsigned char byte)
             if (shell->core.storage) shell->platform->manage("", NULL, NULL);
             else shell->platform->line("PM ERROR Storage unavailable");
             shell->platform->line("PM END");
-        } else if (shell->invalid || (!note && !manager && shell->used >= 24)) {
+        } else if (shell->invalid || (!note && !manager && !typing && shell->used >= 24)) {
             shell->platform->line(note ? "NOTE ERROR" : "Invalid input.");
         } else if (shell->used > 0) {
             restart = execute(shell);
@@ -553,7 +641,8 @@ bool shell_receive(Shell *shell, unsigned char byte)
         if (shell->used > 0) {
             while (--shell->used && ((unsigned char)shell->input[shell->used] & 0xc0) == 0x80) {}
         }
-    } else if (byte < 32 || (byte > 126 && (shell->used < 6 || memcmp(shell->input, "write ", 6))) ||
+    } else if (byte < 32 || (byte > 126 && (shell->used < 6 || memcmp(shell->input, "write ", 6)) &&
+               (shell->used < 9 || memcmp(shell->input, "cal-type ", 9))) ||
                shell->used == sizeof shell->input - 1) {
         // Discard the whole line, including any valid-looking suffix.
         shell->invalid = true;

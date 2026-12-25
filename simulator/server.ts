@@ -7,7 +7,7 @@ import metrics from '../src/ui/components.json' with { type: 'json' };
 import { board, describeDisplay } from '../firmware/drivers/device.ts';
 
 // Serve only the prototype and its public assets, even when Core is mounted in full.
-const files = ['index.html', 'style.css', 'cartridge.css', 'app.ts', 'lab.ts', 'core/calendar.ts', 'core/clock.ts', 'core/events.ts', 'core/query.ts', 'core/widgets.ts', 'model.ts', 'keyboard.ts', 'wordmark.svg', 'symbol.svg', 'profile.ts',
+const files = ['index.html', 'style.css', 'cartridge.css', 'app.ts', 'lab.ts', 'core/calendar.ts', 'core/organizer.ts', 'wasm/organizer.wasm', 'core/clock.ts', 'core/events.ts', 'core/query.ts', 'core/widgets.ts', 'model.ts', 'keyboard.ts', 'wordmark.svg', 'symbol.svg', 'profile.ts',
   'core/index.html', 'input.ts', 'core/power.ts', 'wasm/panel.ts', 'wasm/panel.wasm', 'core/timer.css', 'core/screen.ts', 'core/display.ts', 'core/scale.ts', 'caret.ts', 'wasm/ui.ts', 'wasm/ui.wasm', 'wasm/driver.ts', 'wasm/rust.wasm', 'wasm/tinygo.wasm'];
 
 function palette(mode: Mode) {
@@ -37,6 +37,10 @@ export function simulatorAssets() {
   const driver = readFileSync(new URL('../firmware/drivers/device.ts', import.meta.url), 'utf8');
   for (const file of ['timer.tasc', 'timer-go.tasc']) {
     assets.set('/' + file, ['application/octet-stream', readFileSync(new URL('../firmware/apps/' + file, import.meta.url))]);
+  }
+  for (const app of ['calendar', 'clock', 'tasks']) {
+    const file = app + '.tasc';
+    assets.set('/' + file, ['application/octet-stream', readFileSync(new URL('../examples/' + app + '/dist/' + file, import.meta.url))]);
   }
   for (const app of ['calculator', 'ledger', 'contacts']) {
     for (const file of [app + '.tasc', app + '-go.tasc']) {

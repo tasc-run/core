@@ -39,13 +39,14 @@ export async function buildImage(core = selectCore(), screen = false) {
 
 // ESP-IDF 6.1.1 partition-table.bin hashes. All supported upgrades append
 // partitions, leaving the old data and executable offsets unchanged.
-const blocksTable = '872dc36e59a70a3572b44c6c4e387603eb2db21e0137a3addb9e0659a62442c3';
+const organizerTable = '1e0a9d6a2a81d16cb76a16e0912360ab7e3e0aa7a8d8bf194c8df2adb028d915';
 const nvsStart = 0x9000, nvsEnd = 0xf000;
-const appsStart = 0x110000, blocksEnd = 0x3e0000;
+const appsStart = 0x110000;
 const upgrades = new Map([
   ['7f00b6c042a89b15b0cac534f82ed988caf29278ff5700b0c511eb1b5bb7c820', { end: appsStart, backup: '.pre-apps' }],
   ['266367bfa0a0a47629d273d2bc91f541a22dd463f73b9466d744bd8831efbca9', { end: 0x220000, backup: '.pre-appdb' }],
   ['8ef5f94d38668854e5baf6424c5409bd8244975ebff5a7da128322f1c315c222', { end: 0x260000, backup: '.pre-appblocks' }],
+  ['872dc36e59a70a3572b44c6c4e387603eb2db21e0137a3addb9e0659a62442c3', { end: 0x3e0000, backup: '.pre-organizer' }],
 ]);
 
 function partitionTable(image) {
@@ -54,13 +55,13 @@ function partitionTable(image) {
 }
 
 export function prepareFlash({ image }, path) {
-  if (partitionTable(image) !== blocksTable) throw new Error('Incompatible flash layout in firmware build.');
+  if (partitionTable(image) !== organizerTable) throw new Error('Incompatible flash layout in firmware build.');
   const next = Buffer.from(image);
   if (existsSync(path)) {
     const previous = readFileSync(path);
     const table = partitionTable(previous);
-    if (table === blocksTable) {
-      previous.copy(next, appsStart, appsStart, blocksEnd);
+    if (table === organizerTable) {
+      previous.copy(next, appsStart, appsStart);
     } else {
       // Upgrades can claim only erased space. The old device must stay intact
       // if the recovery copy cannot be made or its name is already in use.

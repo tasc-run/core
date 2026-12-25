@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "shell.h"
+#include "organizer_store.h"
 #include "app_manager.h"
 #include "capabilities.h"
 
@@ -200,6 +201,37 @@ static bool save_clock(const TimePrefs *prefs)
     return ok && load_clock(&stored) && !memcmp(&stored, prefs, sizeof stored);
 }
 
+static bool load_organizer(void)
+{
+    if (!organizer_load(org_records())) return false;
+    // Keep pending legacy reminders visible before a guest has been approved.
+    for (unsigned i = 0; i < ORG_SLOTS; ++i)
+        if (org_records()[i * ORG_RECORD + 4] == 1) org_preferences()[8] = 4;
+    nvs_handle_t handle;
+    esp_err_t rc = nvs_open("calendar", NVS_READONLY, &handle);
+    if (rc == ESP_ERR_NVS_NOT_FOUND) return true;
+    if (rc != ESP_OK) return false;
+    size_t n = ORG_PREFS;
+    rc = nvs_get_blob(handle, "services_v1", org_preferences(), &n);
+    nvs_close(handle);
+    return rc == ESP_ERR_NVS_NOT_FOUND || (rc == ESP_OK && n == ORG_PREFS);
+}
+
+int org_commit(unsigned preferences)
+{
+    if (!preferences) return organizer_save(org_records());
+    nvs_handle_t handle;
+    if (nvs_open("calendar", NVS_READWRITE, &handle) != ESP_OK) return 0;
+    bool ok = nvs_set_blob(handle, "services_v1", org_preferences(), ORG_PREFS) == ESP_OK &&
+              nvs_commit(handle) == ESP_OK;
+    uint8_t stored[ORG_PREFS];
+    size_t length = ORG_PREFS;
+    ok = ok && nvs_get_blob(handle, "services_v1", stored, &length) == ESP_OK &&
+         length == ORG_PREFS && !memcmp(stored, org_preferences(), length);
+    nvs_close(handle);
+    return ok;
+}
+
 static void console_line(const char *text)
 {
     puts(text);
@@ -239,6 +271,8 @@ void app_main(void)
         .save_agenda = save_agenda,
         .load_clock = load_clock,
         .save_clock = save_clock,
+        .load_organizer = load_organizer,
+        .service_kind = manager_service,
     };
     ESP_ERROR_CHECK(uart_driver_install(UART_NUM_0, 2048, 0, 0, NULL, 0));
     static Shell shell;

@@ -54,7 +54,9 @@ func TestABIAndNavigation(t *testing.T) {
 		{"right", textNext, settings, 0}, {"open", textNext, settings, 0},
 		{"down", show, settings, 1}, {"left", themePrev, settings, 1},
 		{"right", themeNext, settings, 1}, {"open", themeNext, settings, 1},
-		{"up", show, settings, 0}, {"up", show, settings, 4}, {"open", show, clock, 0},
+		{"up", show, settings, 0}, {"up", show, settings, 5}, {"right", show, calendar, 5},
+		{"back", show, home, 5}, {"settings", show, settings, 0}, {"up", show, settings, 5},
+		{"up", show, settings, 4}, {"open", show, clock, 0},
 		{"back", show, settings, 4}, {"up", show, settings, 3},
 		{"up", show, settings, 2}, {"right", show, device, 0},
 		{"left", show, device, 4}, {"open", show, device, 0},
@@ -64,7 +66,8 @@ func TestABIAndNavigation(t *testing.T) {
 		{"down", show, power, 1}, {"left", sensorsToggle, power, 1},
 		{"back", show, settings, 3}, {"down", show, settings, 4}, {"clock", show, clock, 0},
 		{"home", show, home, 3}, {"settings", show, settings, 0},
-		{"up", show, settings, 4}, {"down", show, settings, 0},
+		{"up", show, settings, 5}, {"open", show, calendar, 5}, {"settings", show, settings, 0},
+		{"up", show, settings, 5}, {"down", show, settings, 0},
 		{"theme-prev", themePrev, settings, 1},
 		{"text-next", textNext, settings, 0}, {"theme-next", themeNext, settings, 1},
 		{"text-prev", textPrev, settings, 0}, {"back", show, home, 3},
@@ -362,5 +365,27 @@ func TestOfflineZoneCoverageAndSummerTime(t *testing.T) {
 		coreZone(41902800+250001, 12496400, spring) != 1440 ||
 		coreZone(0, 0, spring) != 1440 || coreZone(-1<<31, 1<<31-1, spring) != 1440 {
 		t.Error("incorrect zone coverage")
+	}
+}
+
+func TestInternationalTransitionsAndFractionalOffsets(t *testing.T) {
+	for _, v := range []struct {
+		lat, lon       int32
+		before         uint32
+		previous, next int32
+	}{
+		{40712800, -74006000, 30607619, -300, -240},  // New York
+		{-33868800, 151209300, 30636959, 660, 600},   // Sydney, April
+		{-33868800, 151209300, 30899039, 600, 660},   // Sydney, October
+		{47566667, -52716667, 15910770, -210, -150},  // St John's, 03:31 UTC
+		{-13833333, -171733333, 22087319, -600, 840}, // Apia, 2011 date line
+	} {
+		if coreZone(v.lat, v.lon, v.before) != v.previous || coreZone(v.lat, v.lon, v.before+1) != v.next {
+			t.Errorf("incorrect transition at %+v", v)
+		}
+	}
+	if coreZone(27717400, 85324000, 15778080) != 345 || coreZone(-43950000, -176550000, 68374079) != 825 ||
+		coreZone(41051389, -86603056, 30607619) != 1440 {
+		t.Error("wrong fractional offset or ambiguous mapping")
 	}
 }

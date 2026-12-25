@@ -38,6 +38,7 @@ typedef bool (*ClockSave)(const TimePrefs *);
 void clock_open(Calendar *c);
 void clock_input(Calendar *c, const char *key, ClockSave save);
 void clock_screen(const Calendar *c, unsigned size);
+int clock_offset(const Calendar *c, unsigned utc);
 void calendar_refresh(Calendar *c);
 bool calendar_sync(Calendar *c, const char *stamp, uint32_t tick);
 bool calendar_poll(Calendar *c, uint32_t tick);

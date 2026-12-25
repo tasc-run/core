@@ -1,22 +1,27 @@
 // SPDX-License-Identifier: MPL-2.0
-// Test the two firmware builds against the browser driver, using only
-// synthetic samples, in-memory browser storage and disposable QEMU flash.
+// Exercise the reviewed .tasc files through App Manager, with synthetic records
+// on disposable flash. No network, real coordinates or owner data are required.
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { runDevice } from './console.mjs';
+import { inspect, runDevice } from './console.mjs';
 import { buildImage, cores } from './flash.mjs';
+import { createPackage, parsePackage } from '/project/apps/package.ts';
 import { startCore } from '../../simulator/wasm/driver.ts';
 import { createUI } from '../../simulator/wasm/ui.ts';
 import { openClock } from '../../simulator/core/clock.ts';
-import { openCalendar } from '../../simulator/core/calendar.ts';
+import { organizer } from '../../simulator/core/organizer.ts';
 
 assert.equal(process.env.TASC_FROZEN, '1');
 const binary = name => Uint8Array.from(readFileSync('/simulator/wasm/' + name + '.wasm')).buffer;
 const render = await createUI(binary('ui'));
-const directory = mkdtempSync(join(tmpdir(), 'tasc-calendar-'));
+const directory = mkdtempSync(join(tmpdir(), 'tasc-organizer-'));
 const minute = stamp => Date.parse(stamp.replace(' ', 'T') + ':00Z') / 60000;
+const ids = ['calendar', 'clock', 'tasks'];
+const apps = ids.map(id => readFileSync('/examples/' + id + '/dist/' + id + '.tasc'));
+const sources = { service: binary('organizer'), apps: apps.map(b => Uint8Array.from(b).buffer) };
 
 async function test(primary) {
   const path = join(directory, primary + '.bin');
@@ -25,35 +30,58 @@ async function test(primary) {
   let frames = 0;
   let utc = minute('2028-02-29 08:00');
   let fix = null;
-  const engine = await startCore(primary, storage, binary(primary));
-  const clock = openClock(engine, storage, () => fix, () => utc);
-  const app = openCalendar(engine, storage, clock);
+  let engine, clock, app;
+  async function start(kind) {
+    engine = await startCore(kind, storage, binary(kind));
+    clock = openClock(engine, storage, () => fix, () => utc);
+    app = await organizer(engine, storage, clock, () => true, sources);
+  }
+  await start(primary);
   function compare(frame, pixels, label) {
     const actual = Buffer.from(frame.pixels, 'hex');
     assert.equal(actual.length, 9600);
     assert.ok(actual.equals(pixels), primary + ' differs from simulator on ' + label +
-      ' at byte ' + actual.findIndex((b, i) => b !== pixels[i]));
+      ' at byte ' + actual.findIndex((b, i) => b !== pixels[i]) + ' (frame ' + frames + ')');
     frames++;
+  }
+  function check(frame, key) {
+    const v = app.view();
+    assert.equal(frame.runtime.page, 'Calendar');
+    assert.equal(frame.calendar.slot, app.page, key + ' page, frame ' + frames);
+    assert.equal(frame.calendar.mode, app.mode, key + ' mode');
+    assert.equal(frame.calendar.count, app.count, key + ' record count');
+    assert.equal(frame.calendar.due, app.due, key + ' due');
+    const sheet = render.sheet(v.lines, 15);
+    if (app.due && app.page !== 3) render.pending(15);
+    compare(frame, sheet, key);
+    return v.labels;
   }
   await runDevice(await buildImage(primary), path, async d => {
     const send = (command, text) => d.snapshot(command, text);
     function sync(stamp) {
       utc = minute(stamp);
       d.send('sync ' + stamp);
+      app.tick(clock.now(), 0);
     }
-    function checkCalendar(frame, command) {
-      const v = app.view(clock.now());
-      assert.equal(frame.runtime.page, 'Calendar');
-      assert.equal(frame.calendar.slot, v.slot);
-      assert.equal(frame.calendar.mode, v.mode);
-      compare(frame, render.calendar(v.now, v.stamp, v.title, v.hint, v.mode, v.lead, 15), command);
+    const direct = ['calendar','alarms','tasks','notifications','preferences','organizer'];
+    async function keys(...sequence) {
+      let last;
+      for (const key of sequence) {
+        const [command, text] = typeof key === 'string' ? [key] : ['cal-type', key[0]];
+        app.tick(clock.now(), 0);
+        if (direct.includes(command)) app.enter(command);
+        else app.action(command, text);
+        last = check(await send(command, text), command);
+      }
+      return last;
     }
-    async function cal(key, text) {
-      if (key === 'calendar') app.enter(clock.now());
-      else app.action(key, clock.now(), true, text);
-      const frame = await send(key, text);
-      checkCalendar(frame, key);
-      return frame.calendar;
+    async function install(i) {
+      const file = apps[i];
+      const frame = await d.manage('install', file, inspect(file).digest);
+      assert.equal(frame.event.id, ids[i]);
+      app.tick(clock.now(), 0);
+      app.enter(direct[i]);
+      check(frame, 'install ' + ids[i]);
     }
     async function time(key, text) {
       if (key === 'clock') clock.enter();
@@ -68,6 +96,7 @@ async function test(primary) {
     assert.equal((await send('home')).calendar.now, 0);
     sync('2028-02-29 08:00');
     await send('settings');
+    assert.equal((await send('up')).runtime.selection, 5);
     assert.equal((await send('up')).runtime.selection, 4);
     assert.equal((await send('open')).runtime.page, 'Clock');
     await time('clock');
@@ -108,92 +137,127 @@ async function test(primary) {
     sync('2028-03-26 01:00');
     assert.equal((await send('home')).calendar.offset, 120);
     sync('2028-02-29 08:00');
-    await cal('calendar');
-    await cal('cal-new');
-    assert.equal((await cal('cal-ok')).error, true);
-    await cal('cal-type', 'Review');
-    await cal('cal-ok');
-    await cal('cal-type', '20270229');
-    assert.equal((await cal('cal-ok')).error, true);
-    await cal('cal-bk');
-    await cal('cal-type', '8');
-    await cal('cal-ok');
-    await cal('cal-type', '2460');
-    assert.equal((await cal('cal-ok')).error, true);
-    await cal('cal-cancel');
-    await cal('cal-new');
-    await cal('cal-type', 'Review');
-    await cal('cal-ok');
-    await cal('cal-type', '2028-02-29');
-    await cal('cal-ok');
-    await cal('cal-type', '09:30');
-    await cal('cal-ok');
-    await cal('cal-inc');
-    assert.equal((await cal('cal-ok')).count, 1);
-    await cal('cal-edit');
-    await cal('cal-type', 'Review 2');
-    // Losing the fix during a title-only edit must not move the UTC appointment.
-    await send('gps-off');
-    fix = null;
-    for (let i = 0; i < 4; i++) await cal('cal-ok');
-    assert.equal(app.view(clock.now()).stamp, '2028-02-29 08:30');
-    await send('gps-rome');
-    fix = { latitude: 41.9028, longitude: 12.4964 };
-    await cal('cal-del');
-    await cal('cal-cancel');
+    await install(0);
+    assert.equal(app.page, 4);
+    await keys('open', 'org-left', ['Caffè e tè'], 'open', ['20280229'], 'open', ['0930'], 'open',
+      'org-right', 'open', 'org-right', 'open');
+    assert.equal(app.count, 1);
+    assert.match((await keys('org-right')).join(' '), /29\*/);
+    assert.match((await keys('org-right')).join(' '), /Caffè/);
+    await keys('org-right');
     const prior = await send('home');
     assert.equal(prior.calendar.due, 0);
     sync('2028-02-29 08:19');
     assert.equal((await send('frame')).calendar.due, 0);
     await send('notes');
-    const edit = { text: 'Unsaved', start: 7, end: 7, size: 15 };
-    const draft = await send('preview', edit);
+    const draft = await send('preview', {text:'Unsaved',start:7,end:7,size:15});
     sync('2028-02-29 08:20');
     const pending = await send('frame');
-    const bitmap = Buffer.from(draft.pixels, 'hex');
     const buffer = render({ text: 'Unsaved', saved: '', start: 7, end: 7, size: 15, writable: true });
-    assert.ok(bitmap.equals(buffer));
+    assert.ok(Buffer.from(draft.pixels, 'hex').equals(buffer));
     compare(pending, render.pending(15), 'Notes draft under a pending alarm');
     const alarm = await send('home');
     assert.equal(alarm.calendar.due, 1);
-    assert.notEqual(alarm.pixels, prior.pixels);
-    render.launcher(alarm.runtime.selection, 15, 'Timer');
-    compare(alarm, render.reminder('Review 2', '2028-02-29 09:30', 15), 'Home reminder');
-    await send('reboot');
-    sync('2028-02-29 08:45');
-    fix = null;
-    assert.equal((await send('home')).calendar.due, 1);
-    assert.equal((await send('gps-tokyo')).calendar.offset, 540);
-    fix = { latitude: 35.6762, longitude: 139.6503 };
-    await cal('calendar');
-    assert.equal(app.view(clock.now()).stamp, '2028-02-29 17:30');
-    assert.equal((await cal('cal-ack')).due, 0);
-    await cal('cal-edit');
-    for (let i = 0; i < 3; i++) await cal('cal-ok');
-    await cal('cal-inc');
-    assert.equal(app.view(clock.now()).lead, 60);
-    await cal('cal-cancel');
-    await send('reboot');
-    sync('2028-02-29 08:50');
-    fix = null;
-    assert.equal((await cal('calendar')).due, 0);
+    render.launcher(alarm.runtime.selection, 15, alarm.launcher);
+    compare(alarm, render.reminder('Caffè e tè', '2028-02-29 09:30', 15), 'Home reminder');
+    await keys('notifications', 'open', 'org-right');
+    assert.equal(app.due, 0);
+    assert.match((await keys('calendar')).join(' '), /03\/01\/2028/);
+    await install(2);
+    const task = await keys('open', 'org-left', ['Comprare il tè'], 'open', 'org-left', 'org-right');
+    assert.match(task.join(' '), /\[x\]Comprare/);
+    assert.doesNotMatch(task.join(' '), /Caffè/);
+    await install(1);
+    await keys('open', 'org-left', ['Sveglia'], 'open', 'open', 'open', 'open', 'open');
+    assert.equal(app.count, 3);
+    await keys('org-right');
+    await send('open');
+    await new Promise(resolve => setTimeout(resolve, 1250));
+    const elapsed = await send('open');
+    assert.notEqual(elapsed.pixels, (await send('org-left')).pixels);
+    await keys('org-right', ['2'], 'open');
+    assert.equal(app.count, 4);
+    const world = await keys('org-right', 'org-right', 'org-right');
+    assert.match(world.join(' '), /Sydney/);
+    // Quiet suppresses banners, but does not drop an overdue deadline.
+    await keys('preferences','down','down','down','down','open');
+    sync('2028-02-29 08:22');
+    assert.equal((await send('home')).calendar.due, 0);
+    await keys('preferences','down','down','down','down','open');
+    assert.ok(app.due);
+    await keys('notifications','open');
+    await keys('preferences','down','down','down','down','down','open');
+    await send('home');
+    assert.equal((await send('sleep')).runtime.page, 'Sleep');
+    sync('2028-02-29 08:25');
+    const awake = await send('frame');
+    assert.equal(awake.runtime.page, 'Home');
+    assert.ok(awake.calendar.due);
+    await keys('notifications','open');
+    // Revoke calendar write, keep read access and try to edit a stored item.
+    await keys('preferences','up','open','down','open');
+    await keys('calendar','open','org-left',['Rejected'],'open','open','open','open','open');
+    assert.match(app.view().labels.join(' '), /denied/);
+    await keys('preferences','up','open','down','open');
+    const prefs = await keys('preferences','open','down','open','down','open','down','open');
+    assert.match(prefs.join(' '), /Lingua/);
+    const localized = await keys('calendar');
+    assert.match(localized.join(' '), /Calendario/);
+    assert.match(localized.join(' '), /01\/03\/2028/);
+    const status = (await send('status')).output.join('\n');
+    const free = status.match(/Heap free: (\d+)/)?.[1];
+    const perf = status.match(/peak=(\d+).*floor=(\d+) stack=(\d+)/);
+    assert.ok(+free > 0 && +perf?.[1] > 0 && +perf[3] > 0);
+    console.log('MEMORY', primary, 'heap', free, 'sqlite peak', perf[1], 'floor', perf[2], 'stack remaining', perf[3]);
+    const pkg = parsePackage(apps[0]);
+    const update = createPackage({...pkg.manifest, revision: 2}, pkg.wasm);
+    const changed = await d.manage('update', update, inspect(update).digest);
+    assert.equal(changed.calendar.slot, 4, 'fresh approval on upgrade');
+    assert.equal((await send('open')).calendar.count, 4);
+    await d.manage('remove','calendar');
+    assert.equal((await send('calendar')).calendar.slot, 5);
+    await d.manage('install',apps[0],inspect(apps[0]).digest);
+    await send('open');
+    assert.equal((await send('reboot')).calendar.count, 4);
   });
-
-  const other = cores.find(name => name !== primary);
-  await runDevice(await buildImage(other), path, async d => {
-    d.send('sync 2028-02-29 09:00');
-    const frame = await d.snapshot('calendar');
-    assert.equal(frame.calendar.count, 1);
-    assert.equal(frame.calendar.due, 0);
-    compare(frame, render.calendar('2028-02-29 09:00', '2028-02-29 08:30', 'Review 2', '1 saved', 0, 266, 15), 'cross boot');
-    await d.snapshot('cal-del');
-    assert.equal((await d.snapshot('cal-ok')).calendar.count, 0);
-    await d.snapshot('reboot');
-    assert.equal((await d.snapshot('calendar')).calendar.count, 0);
+  const alternate = cores.find(name => name !== primary);
+  fix = null;
+  await start(alternate);
+  await runDevice(await buildImage(alternate), path, async d => {
+    d.send('sync 2028-02-29 08:25');
+    for (const name of ['calendar','tasks','alarms']) {
+      app.tick(clock.now(), 0);
+      app.enter(name);
+      const frame = await d.snapshot(name);
+      assert.equal(frame.calendar.count, 4);
+      assert.equal(frame.calendar.due, 0);
+      check(frame, 'cross boot ' + name);
+    }
   });
-  console.log('PASS', primary, 'Calendar →', other, frames, 'identical frames, UTC, manual and GPS clock, DST, reminders, edits, restart, acknowledgement and removal');
+  const flash = readFileSync(path);
+  const filename = path + '.sqlite';
+  let verified = false;
+  for (let bank = 0x3e0000; bank < 0x400000; bank += 16384) {
+    if (flash.toString('latin1', bank, bank+15) !== 'SQLite format 3') continue;
+    const n = flash.readUInt32BE(bank + 28) * flash.readUInt16BE(bank+16);
+    assert.ok(n > 0 && n <= 16384);
+    writeFileSync(filename, flash.subarray(bank, bank+n));
+    const db = new DatabaseSync(filename, {readOnly:true});
+    try {
+      assert.equal(db.prepare('PRAGMA integrity_check').get().integrity_check, 'ok');
+      const rows = db.prepare('SELECT kind,flags,title FROM organizer ORDER BY slot').all();
+      if (rows.length === 4 && rows[2].flags === 1 && rows[3].flags === 1) {
+        assert.deepEqual(rows.map(row => row.kind), [1,3,2,4]);
+        assert.equal(rows[0].title, 'Caffè e tè');
+        assert.equal(rows[1].title, 'Comprare il tè');
+        assert.equal(rows[1].flags, 2);
+        verified = true;
+      }
+    } finally { db.close(); }
+  }
+  assert.ok(verified, 'Missing committed SQLite snapshot');
+  console.log('PASS', primary, frames, 'identical frames, app lifecycle, Unicode, recurrence, reminders, wake, SQLite and cross-Core restart');
 }
-
 try {
-  for (const core of cores) await test(core);
-} finally { rmSync(directory, { recursive: true, force: true }); }
+  for (const primary of cores) await test(primary);
+} finally { rmSync(directory, { recursive:true, force:true }); }

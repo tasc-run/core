@@ -90,6 +90,11 @@ fn identity_layout_and_navigation() {
         ("right", THEME_NEXT, SETTINGS, 1),
         ("open", THEME_NEXT, SETTINGS, 1),
         ("up", SHOW, SETTINGS, 0),
+        ("up", SHOW, SETTINGS, 5),
+        ("right", SHOW, CALENDAR, 5),
+        ("back", SHOW, HOME, 5),
+        ("settings", SHOW, SETTINGS, 0),
+        ("up", SHOW, SETTINGS, 5),
         ("up", SHOW, SETTINGS, 4),
         ("open", SHOW, CLOCK, 0),
         ("back", SHOW, SETTINGS, 4),
@@ -111,7 +116,10 @@ fn identity_layout_and_navigation() {
         ("clock", SHOW, CLOCK, 0),
         ("home", SHOW, HOME, 3),
         ("settings", SHOW, SETTINGS, 0),
-        ("up", SHOW, SETTINGS, 4),
+        ("up", SHOW, SETTINGS, 5),
+        ("open", SHOW, CALENDAR, 5),
+        ("settings", SHOW, SETTINGS, 0),
+        ("up", SHOW, SETTINGS, 5),
         ("down", SHOW, SETTINGS, 0),
         ("theme-prev", THEME_PREV, SETTINGS, 1),
         ("text-next", TEXT_NEXT, SETTINGS, 0),
@@ -441,4 +449,21 @@ fn offline_zone_coverage_and_summer_time() {
     assert_eq!(tasc_zone(41902800 + 250001, 12496400, spring), 1440);
     assert_eq!(tasc_zone(0, 0, spring), 1440);
     assert_eq!(tasc_zone(i32::MIN, i32::MAX, spring), 1440);
+}
+
+#[test]
+fn international_transitions_and_fractional_offsets() {
+    for (lat, lon, before, previous, next) in [
+        (40712800, -74006000, 30607619, -300, -240),  // New York
+        (-33868800, 151209300, 30636959, 660, 600),   // Sydney, April
+        (-33868800, 151209300, 30899039, 600, 660),   // Sydney, October
+        (47566667, -52716667, 15910770, -210, -150),  // St John's, 03:31 UTC
+        (-13833333, -171733333, 22087319, -600, 840), // Apia, 2011 date line
+    ] {
+        assert_eq!(tasc_zone(lat, lon, before), previous);
+        assert_eq!(tasc_zone(lat, lon, before + 1), next);
+    }
+    assert_eq!(tasc_zone(27717400, 85324000, 15778080), 345);
+    assert_eq!(tasc_zone(-43950000, -176550000, 68374079), 825);
+    assert_eq!(tasc_zone(41051389, -86603056, 30607619), 1440); // Conflicting areas
 }

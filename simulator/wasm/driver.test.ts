@@ -28,6 +28,7 @@ function store() {
 test('the browser binaries track both firmware sources and the compiler recipe', () => {
   const hashes = JSON.parse(read('sha256.json').toString());
   const files = ['../../firmware/cores/rust/lib.rs', '../../firmware/cores/tinygo/core.go',
+    '../../firmware/cores/tinygo/zones.bin',
     'build.mjs', 'rust.wasm', 'tinygo.wasm'];
   assert.deepEqual(Object.keys(hashes), files);
   for (const file of files) assert.equal(createHash('sha256').update(read(file)).digest('hex'), hashes[file], file);
@@ -92,6 +93,11 @@ for (const kind of ['rust', 'tinygo'] as const) {
       assert.equal(state.note, 'Keep this');
     }
     expect('settings', 'Settings', 0);
+    expect('up', 'Settings', 5);
+    expect('right', 'Calendar', 5);
+    expect('home', 'Home', 5);
+    expect('settings', 'Settings', 0);
+    expect('up', 'Settings', 5);
     expect('up', 'Settings', 4);
     expect('open', 'Clock', 0);
     expect('back', 'Settings', 4);
@@ -115,6 +121,7 @@ for (const kind of ['rust', 'tinygo'] as const) {
     expect('down', 'Power', 0);
     expect('back', 'Settings', 3);
     expect('down', 'Settings', 4);
+    expect('down', 'Settings', 5);
     expect('down', 'Settings', 0);
     expect('device', 'Device', 0);
     expect('home', 'Home', 3);

@@ -64,7 +64,11 @@ From Workspace, run `pnpm firmware:widgets` with both compatible images already 
 
 ### Calendar and Date & time
 
-Open **Calendar** on Home. This system view is available alongside the installed app. Set the virtual clock through **Settings → Date & time**. The monitor supplies a UTC sample and offers synthetic GPS fixes. Use `pnpm firmware:calendar` in Workspace after building both images. [Clock inputs, reminders, limits and tests](../docs/calendar.md).
+Open the [local monitor](http://127.0.0.1:4178/), choose **App Manager → Organizer** and install Calendar, Clock and Tasks. You can also download the packages from the running monitor at [calendar.tasc](http://127.0.0.1:4178/examples/calendar.tasc), [clock.tasc](http://127.0.0.1:4178/examples/clock.tasc) and [tasks.tasc](http://127.0.0.1:4178/examples/tasks.tasc). Check each release before installing it.
+
+Open **Home → Organizer**. Each new release asks for category access. Choose **Allow** to edit records and receive reminders or **Read** to browse. **Settings → Preferences → App permissions** controls read, write and notification grants. Core keeps 32 shared records in a [system SQLite database](../docs/organizer-storage.md) even after a guest is removed. Use sample data only.
+
+Set the virtual clock through **Settings → Date & time**. The monitor supplies a UTC sample and offers synthetic GPS fixes. Use `pnpm firmware:calendar` in Workspace after building both images. See the [Organizer guide](../docs/calendar.md) for scheduling, clock inputs, limits and tests.
 
 ### Contacts
 
@@ -101,7 +105,7 @@ idf.py -B build/rust -DTASC_CORE=rust build
 idf.py -B build/rust qemu --qemu-extra-args='-nic none' monitor
 ```
 
-Use `build/tinygo` and `-DTASC_CORE=tinygo` for TinyGo. Each build directory has its own generated configuration, `tasc.elf`, `tasc.bin`, bootloader and partition table. The GUI builds under `build/screen/<core>/`. Generated configurations with the previous 6 or 32 KiB main stack are backed up as `sdkconfig.pre-sqlite` and updated to 24 KiB. Use `CONFIG_ESP_MAIN_TASK_STACK_SIZE=24576` for the tested balance between stack space and heap during a maximum-size app update. Exit IDF Monitor with Ctrl+].
+Use `build/tinygo` and `-DTASC_CORE=tinygo` for TinyGo. Each build directory has its own generated configuration, `tasc.elf`, `tasc.bin`, bootloader and partition table. The GUI builds under `build/screen/<core>/`. Generated configurations with the previous 6, 24 or 32 KiB main stack are backed up as `sdkconfig.pre-organizer` and updated to 40 KiB. The native wasm3 call limit is 32 KiB. The interpreter stack remains 8 KiB. Service actions have a separate 20 million unit fuel cap. Exit IDF Monitor with Ctrl+].
 
 The UART0 console prints the first eight hexadecimal characters of the application ELF digest, `tasc.`, the firmware version, the target, free heap in bytes and the NVS initialization result. Successful initialization leads to Home and `System ready.`. If NVS initialization fails the shell remains available with `System degraded.` and the error code. It does not erase the partition to recover.
 
@@ -129,7 +133,7 @@ Open [the monitor](http://127.0.0.1:4178), choose **Open Notes**, type a note an
 
 The firmware stores a single note in namespace `notes`, key `text`, on the NVS data partition. It accepts up to 512 UTF-8 bytes including LF line breaks. The [Tasc UI renderer](main/ui.c) draws mixed case, accents, word wrapping, a caret, selections, state and controls. The view follows the caret. The [Tasc Terminal size table](fonts/) describes its four layouts. Changing the size or moving the caret only previews a draft. Save writes to flash. Clear removes the key logically. Flash is unencrypted and deletion does not securely wipe previous bytes.
 
-The [Node launcher](../tools/emulator/flash.mjs) supplies a private writable image. Frozen sessions boot QEMU directly to prevent ESP-IDF from rebuilding the firmware on restart. Workspace keeps `.qemu/screen.bin` and `.qemu/terminal.bin` separate from build products, the browser simulator and automated tests. The launcher preserves NVS and the [apps partition](partitions.csv) across compatible changes. Upgrading from `appdb` adds `appblocks` in the erased 1.5 MiB tail and creates a private `.pre-appblocks` backup before changing the layout. Older layouts use `.pre-appdb` or `.pre-apps`. The first successful database write moves a legacy file into the [new store](../docs/sqlite.md#flash-and-recovery). Unexpected layouts, occupied spare space and an existing backup during migration block the change. Stop the corresponding process before backing up these files. Never commit or distribute them.
+The [Node launcher](../tools/emulator/flash.mjs) supplies a private writable image. Frozen sessions boot QEMU directly to prevent ESP-IDF from rebuilding the firmware on restart. Workspace keeps `.qemu/screen.bin` and `.qemu/terminal.bin` separate from build products, the browser simulator and automated tests. The launcher preserves NVS, packages and [database partitions](partitions.csv) across compatible changes. Upgrading from `appblocks` adds `organizer` in the final 128 KiB and saves a private `.pre-organizer` backup. Older layouts use `.pre-appblocks`, `.pre-appdb` or `.pre-apps` according to the original partition table. The first successful database write moves a legacy file into the [new store](../docs/sqlite.md#flash-and-recovery). Unexpected layouts, occupied spare space and an existing backup during migration block the change. Stop the corresponding process before backing up these files. Never commit or distribute them.
 
 The [manager](main/app_manager.c) uses eight slots, including the two factory defaults. Each has two 68 KiB banks. A transfer writes only the inactive bank. The firmware rereads it, verifies the complete package, validates a candidate VM and restores the current note before committing and reading back one NVS record. A restart before commit keeps the prior selection. An unreadable installed package retains its slot for explicit removal. Removing an app writes a tombstone so factory defaults stay removed across boots. Removal is logical and does not securely erase old bytes.
 
@@ -140,7 +144,7 @@ Send lowercase commands followed by CR, LF or CRLF. Input is not echoed. Backspa
 | Command | Result |
 | --- | --- |
 | `help` | List commands |
-| `up`, `down` | Cycle through Status, About, Notes, Settings, the event app and Calendar on Home. Move between Settings rows or change a paused Timer preset |
+| `up`, `down` | Cycle through Status, About, Notes, Settings, the event app and Organizer on Home. Move between Settings rows or change a paused Timer preset |
 | `open` | Open the selected Home page, advance a setting, activate a focused button or start and pause Timer |
 | `left`, `right`, `up`, `down` in a grid | Move focus with wraparound |
 | `key-54` | Send a declared button action by decimal ASCII code, here the digit 6 |
@@ -151,7 +155,11 @@ Send lowercase commands followed by CR, LF or CRLF. Input is not echoed. Backspa
 | `event-status` | Read the active event app, its view and access state |
 | `event-read`, `event-write` | Disable or enable auto-save if the current release requests write access |
 | `settings` | Open Settings with Text size selected |
-| `calendar`, `clock` | Open Calendar or Date & time. See [time sources and test inputs](../docs/calendar.md#verify-locally). |
+| `organizer`, `calendar`, `alarms`, `tasks` | Open the launcher, Calendar, Clock or Tasks. The last three require the corresponding package. |
+| `notifications`, `preferences` | Review due reminders and history or change system preferences and app access |
+| `org-left`, `open`, `org-right` | Activate the left, center or right Organizer action |
+| `cal-type <text>`, `cal-bk` | Type into the current Organizer field or remove one character |
+| `clock` | Open Date & time. See [time sources and test inputs](../docs/calendar.md#verify-locally). |
 | `sync YYYY-MM-DD HH:MM`, `fixutc YYYY-MM-DD HH:MM` | Supply host or receiver UTC. The latter requires an enabled virtual fix. |
 | `gps-rome`, `gps-london`, `gps-tokyo`, `gps-unknown`, `gps-off` | Choose a simulated position or withdraw the fix. |
 | `left`, `right` | Adjust Settings, switch Device pages or activate a Power row |

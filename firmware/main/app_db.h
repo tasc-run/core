@@ -34,6 +34,9 @@ bool db_compatible(const DbSchema *old, const DbSchema *next);
 // Return position + 1, 0 for no match, or -1 for an invalid query or DB error.
 int db_query(const DbSchema *schema, const uint8_t *rows, int table, int column,
              int op, int64_t value, int offset);
+// All image users share a bounded SQLite connection and caller-owned buffer.
+struct sqlite3;
+struct sqlite3 *db_open_image(uint8_t *image, size_t length);
 // Encode into DB_LIMIT + DB_PADDING bytes. Decode only needs length + DB_PADDING.
 // Keep padding zero. A successful write returns the stored image size.
 size_t db_encode(const DbSchema *schema, const uint8_t *rows, uint8_t *image);

@@ -20,6 +20,10 @@ canvas.interactive{cursor:pointer}
 /* The firmware owns every visible pixel. Native controls supply touch targets and accessible names. */
 .panel button,.panel button:enabled:hover{position:absolute;overflow:hidden;background:transparent;color:transparent;min-height:0;border:0;padding:0;touch-action:manipulation}
 #reminder{bottom:0;left:0;width:100%;height:15%}
+#organizer-nav,.organizer-examples{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:8px}
+#organizer-nav button,#manager .organizer-examples button{padding-inline:3px;font-size:14px}
+#manager .organizer-heading{margin-top:20px}
+#manager a{color:inherit;text-underline-offset:3px}
 #agenda-status,#gps-status{display:block;font:14px/1.45 ui-monospace,monospace;overflow-wrap:anywhere}
 #gps-lab .core-hint,#gps-status{margin:12px 0 0}
 canvas:focus-visible{outline:2px solid #ff5626;outline-offset:3px}
@@ -94,6 +98,8 @@ dialog p{margin:14px 0;font-size:15px}
   #manager .core-hint{margin-bottom:0}
 }
 @media(max-width:720px){header{gap:12px;font-size:15px;padding:14px 0}main{display:flex;flex-direction:column;gap:28px;padding:26px 0}section{max-width:410px;width:100%}figure{width:min(65vw,260px)}small{font-size:10px;text-align:right}header strong{width:60px}button{font-size:15px;padding:0 9px}.screen-spec{font-size:10px}}
+/* Below 240 / .65 CSS pixels, nearest-neighbor downsampling drops thin strokes. */
+@media(max-width:370px){canvas{image-rendering:auto}}
 #guest-actions { margin-top:10px }
 #guest-actions .core-hint { margin-top:12px }
 #guest-actions #data-access, #guest-actions .shortcuts:last-of-type button:last-child { grid-column:1/-1; width:100% }

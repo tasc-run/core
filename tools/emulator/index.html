@@ -18,11 +18,15 @@
           autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
         <div id="calendar-keys" hidden></div>
         <div id="clock-keys" hidden></div>
-        <input id="calendar-input" hidden type="text" aria-label="Appointment" aria-describedby="agenda-status"
+        <input id="calendar-input" hidden type="text" aria-label="Organizer field" aria-describedby="agenda-status"
           autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
         <input id="clock-input" hidden type="text" inputmode="numeric" aria-label="Local time"
           aria-describedby="agenda-status" autocomplete="off">
-        <button id="reminder" hidden>Open due appointment</button>
+        <button id="reminder" hidden>Open notifications</button>
+      </div>
+      <div id="organizer-nav" role="group" aria-label="Organizer navigation" hidden>
+        <button data-nav="left">Left</button><button data-nav="up">Up</button><button data-nav="right">Right</button>
+        <button data-nav="back">Back</button><button data-nav="down">Down</button><button data-nav="home">Home</button>
       </div>
       <figcaption>
         <div class="screen-spec">240 × 320 <span>1 bit per pixel · Tasc Terminal</span></div>
@@ -88,7 +92,7 @@
       </div>
       <div id="navigation">
         <h1>Device console</h1>
-        <p id="navigation-help">Tap a row or use Up, Down and Enter. Press N on Home for Notes and Escape to go back. In Settings, choose Date &amp; time to set the clock, Device to inspect capabilities or Power to manage sensors and sleep.</p>
+        <p id="navigation-help">Tap a row or use Up, Down and Enter. Press N on Home for Notes and Escape to go back. In Settings, choose Date &amp; time to set the clock, Preferences to manage language and permissions, Device to inspect capabilities or Power to manage sensors and sleep.</p>
         <div class="keys">
           <button data-key="up">Up</button><button data-key="down">Down</button>
           <button data-key="wake" hidden>Wake</button><button data-key="open">Open</button><button data-key="home">Home</button>
@@ -97,7 +101,7 @@
           <button data-key="notes">Open Notes</button>
           <button data-key="settings">Settings</button>
           <button data-key="timer">Timer</button>
-          <button data-key="calendar">Calendar</button>
+          <button data-key="organizer">Organizer</button>
         </div>
       </div>
       <div id="editor" hidden>
@@ -135,6 +139,16 @@
     <p>Choose a trusted local .tasc file to install an app or update it to a newer revision.</p>
     <input id="package-file" type="file" accept=".tasc" hidden>
     <button id="choose-package">Choose .tasc file</button>
+    <h3 class="organizer-heading">Organizer</h3>
+    <p>Inspect a local package below. To keep a copy, download
+      <a href="/examples/calendar.tasc" download>Calendar</a>,
+      <a href="/examples/clock.tasc" download>Clock</a> or
+      <a href="/examples/tasks.tasc" download>Tasks</a>.</p>
+    <div class="organizer-examples">
+      <button data-example="examples/calendar.tasc">Calendar</button>
+      <button data-example="examples/clock.tasc">Clock</button>
+      <button data-example="examples/tasks.tasc">Tasks</button>
+    </div>
     <div class="shortcuts">
       <button data-example="calculator.tasc">Calculator · Rust v5</button>
       <button data-example="calculator-go.tasc">Calculator · Go v6</button>
@@ -155,7 +169,7 @@
         <summary>SHA-256</summary>
         <code id="digest"></code>
       </details>
-      <p><b>Permission</b> <span id="package-permission"></span> Write access needs a separate grant.</p>
+      <p><b>Permission</b> <span id="package-permission"></span></p>
       <button id="apply-package">Install</button>
     </div>
     <div class="manager-bar">
@@ -163,7 +177,7 @@
       <span id="app-count"></span>
     </div>
     <ul id="installed"></ul>
-    <p class="core-hint">Removing an app keeps your saved note.</p>
+    <p class="core-hint">Removing an app keeps your shared note, Organizer records and pending alerts.</p>
   </dialog>
 </body>
 </html>

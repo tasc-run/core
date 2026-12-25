@@ -16,6 +16,8 @@ static int zone(const SystemClock *clock, const TimePrefs *prefs, uint32_t utc)
     return prefs->offset;
 }
 
+int clock_offset(const Calendar *c, unsigned utc) { return zone(&c->clock, &c->clock.saved, utc); }
+
 static uint32_t instant(const SystemClock *clock, const TimePrefs *prefs)
 {
     if (!prefs->manual && clock->fix && clock->allowed && clock->gps_utc) return clock->gps_utc;

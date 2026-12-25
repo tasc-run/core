@@ -6,8 +6,11 @@ out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 run_suite() {
     "${CC:-cc}" -std=c17 -Wall -Wextra -Werror -pedantic -Imain -DEXPECTED_ID="$1" \
-        main/shell.c main/calendar.c main/screen.c main/ui.c main/panel.c main/capabilities.c test/shell_test.c "$out/$2.a" -lpthread -ldl -lm -o "$out/check"
+        main/shell.c main/organizer.c test/organizer_stubs.c main/calendar.c main/screen.c main/ui.c main/panel.c main/capabilities.c test/shell_test.c "$out/$2.a" -lpthread -ldl -lm -o "$out/check"
     "$out/check"
+    "${CC:-cc}" -std=c17 -Wall -Wextra -Werror -pedantic -Imain \
+        main/organizer.c test/organizer_test.c "$out/$2.a" -lpthread -ldl -lm -o "$out/organizer"
+    "$out/organizer"
 }
 rustc --edition 2021 --test cores/rust/lib.rs -o "$out/rust-tests"
 "$out/rust-tests"
@@ -15,7 +18,7 @@ cargo build --manifest-path cores/rust/Cargo.toml --release --locked --offline -
 cp "$out/release/libtasc_core.a" "$out/rust.a"
 run_suite 1 rust
 (cd cores/tinygo && go test ./...)
-cp cores/tinygo/core.go test/host_go.go "$out/"
+cp cores/tinygo/core.go cores/tinygo/zones.bin test/host_go.go "$out/"
 (cd "$out" && CGO_ENABLED=1 go build -buildmode=c-archive -o tinygo.a core.go host_go.go)
 run_suite 2 tinygo
 
@@ -23,6 +26,7 @@ run_suite 2 tinygo
 # same module bytes against fake storage to exercise I/O failures off device.
 if [ -n "${WASM3_ROOT:-}" ]; then
     sh test/ui-wasm.sh
+    sh test/organizer-wasm.sh
     sh test/panel-wasm.sh
     node apps/pack.mjs bundle "$out"
     (cd "$out" && ld -r -b binary rust.tasc go.tasc -o guests.o)
@@ -35,8 +39,14 @@ if [ -n "${WASM3_ROOT:-}" ]; then
     "${CC:-cc}" -std=gnu17 -Wall -Wextra -Werror -Itest/stubs -Imain \
         main/app_store.c test/db_store_test.c "$out/db.o" "$out/pager.o" "$out/sqlite.o" -lm -o "$out/db-store"
     "$out/db-store"
+    for core in rust tinygo; do
+        "${CC:-cc}" -std=gnu17 -Wall -Wextra -Werror -Itest/stubs -Imain -I"$SQLITE_ROOT" \
+            main/organizer_store.c test/organizer_store_test.c "$out/db.o" "$out/pager.o" "$out/sqlite.o" \
+            "$out/$core.a" -Wl,-z,noexecstack -lpthread -ldl -lm -o "$out/organizer-$core"
+        "$out/organizer-$core"
+    done
     "${CC:-cc}" -std=gnu17 -O2 -Imain -I"$src" -I"$out" -DESP32 -DM3_IN_IRAM -DM3_HAS_TAIL_CALL=0 \
-        -Dd_m3HasGasMetering=1 -Dd_m3MaxNativeStack=20480 \
+        -Dd_m3HasGasMetering=1 -Dd_m3MaxNativeStack=32768 \
         test/notes_vm_test.c main/app_manager.c main/notes_vm.c main/package.c "$out/guests.o" "$src"/m3_*.c \
         main/capabilities.c "$out/db.o" "$out/pager.o" "$out/sqlite.o" "$out/rust.a" -Wl,-z,noexecstack -lpthread -ldl -lm -o "$out/notes-vm"
     "$out/notes-vm"

@@ -35,6 +35,7 @@ test('native hit areas respect layout rows, margins and gaps at every size', () 
     assert.equal(hit(200, top + step * 2), 'device');
     assert.equal(hit(13, top + step * 3), 'power');
     assert.equal(hit(13, top + step * 4), 'clock');
+    assert.equal(hit(13, top + step * 5), 'preferences');
     assert.equal(hit(228, top + step * 3), undefined);
     assert.equal(settingsHit('Device', size, 90, button), 'left');
     assert.equal(settingsHit('Device', size, 170, button), 'right');

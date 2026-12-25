@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "screen.h"
+#include "organizer.h"
 #include "ui.h"
 #include "capabilities.h"
 #include "panel.h"
@@ -24,6 +25,11 @@ static void draw_page(const Shell *shell)
 {
     const CoreState *state = &shell->core;
     dark = shell->theme == UI_DARK;
+    ui_language(org_language());
+    if (state->page == CALENDAR && shell->platform->load_organizer) {
+        ui_sheet((const char *)org_mail() + ORG_LINES, shell->text_size);
+        return;
+    }
     if (state->page == CALENDAR) {
         calendar_draw(&shell->calendar, shell->text_size);
         return;
@@ -83,9 +89,15 @@ void screen_draw(const Shell *shell)
 {
     draw_page(shell);
     unsigned page = shell->core.page;
-    if (page == HOME || page == STATUS || page == ABOUT || page == DEVICE)
-        calendar_banner(&shell->calendar, shell->text_size);
-    else if (shell->calendar.due && (page == TIMER || page == SETTINGS || page == POWER || page == CLOCK_PAGE))
+    if (page == HOME || page == STATUS || page == ABOUT || page == DEVICE) {
+        if (shell->platform->load_organizer) {
+            uint8_t stamp[17] = {0};
+            if (org_due() && tasc_stamp(org_stamp(), stamp))
+                ui_reminder(org_title(), (const char *)stamp, shell->text_size);
+        } else calendar_banner(&shell->calendar, shell->text_size);
+    }
+    else if (shell->calendar.due && (page == TIMER || page == SETTINGS || page == POWER || page == CLOCK_PAGE ||
+             (page == CALENDAR && org_page() != ORG_INBOX)))
         ui_pending(shell->text_size, 1);
 }
 

@@ -9,7 +9,7 @@ const here = import.meta.dirname;
 const source = '../../firmware/cores/';
 const rust = source + 'rust/lib.rs';
 const tinygo = source + 'tinygo/core.go';
-const files = [rust, tinygo, 'build.mjs', 'rust.wasm', 'tinygo.wasm'];
+const files = [rust, tinygo, source + 'tinygo/zones.bin', 'build.mjs', 'rust.wasm', 'tinygo.wasm'];
 const digest = data => createHash('sha256').update(data).digest('hex');
 const read = file => readFileSync(join(here, file));
 

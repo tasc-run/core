@@ -41,7 +41,7 @@ export function inspect(bytes) {
 
 // Open also advances the selected preference when Settings is on screen.
 export const displayWrites = new Set(['older', 'newer', 'recall', 'erase-history', 'copy', 'paste', 'open', 'left', 'right', 'saver-toggle', 'sensors-toggle', 'sleep', 'wake', 'text-prev', 'text-next', 'theme-prev', 'theme-next']);
-for (const key of ['cal-new', 'cal-edit', 'cal-del', 'cal-next', 'cal-prev', 'cal-cancel',
+for (const key of ['org-left', 'org-right', 'organizer', 'notifications', 'preferences', 'tasks', 'alarms', 'cal-new', 'cal-edit', 'cal-del', 'cal-next', 'cal-prev', 'cal-cancel',
   'cal-bk', 'cal-inc', 'cal-dec', 'cal-ack', 'cal-ok', 'cal-type', 'clk-up', 'clk-down',
   'clk-date', 'clk-time', 'clk-source', 'clk-plus', 'clk-minus', 'clk-bk', 'clk-save',
   'clk-cancel', 'clk-type', 'gps-rome', 'gps-london', 'gps-tokyo', 'gps-off', 'gps-unknown']) displayWrites.add(key);
@@ -70,7 +70,7 @@ export function calendarReport(line) {
   const match = /^AGENDA (\d{1,2}) (\d{1,2}) ([0-5]) (\d{1,2}) (\d{1,8}) (-?\d{1,3}) ([01]) ([0-4]) ([01]) ([01]) ([01])$/.exec(line);
   if (!match) throw Error('Invalid calendar status');
   const [count, slot, mode, due, now, offset, manual, field, editingManual, gps, error] = match.slice(1).map(Number);
-  if (count > 16 || slot > 16 || due > 16 || offset < -720 || offset > 840) throw Error('Invalid calendar range');
+  if (count > 32 || slot > 32 || due > 32 || offset < -720 || offset > 840) throw Error('Invalid calendar range');
   return { count, slot, mode, due, now, offset, manual: !!manual, field, editingManual: !!editingManual, gps: !!gps, error: !!error };
 }
 
@@ -281,7 +281,7 @@ class Console {
     const changeAccess = command === 'access-read' || command === 'access-write';
     const typing = command === 'cal-type' || command === 'clk-type';
     if (typing) {
-      if (typeof note !== 'string' || !/^[ -~]{1,14}$/.test(note)) throw Error('Invalid calendar input');
+      if (typeof note !== 'string' || !(command === 'cal-type' ? note.isWellFormed() && Buffer.byteLength(note) <= 79 && /^[^\x00-\x1f\x7f-\x9f]+$/u.test(note) : /^[ -~]{1,14}$/.test(note))) throw Error('Invalid calendar input');
       this.send(command + ' ' + note);
     } else if (select) {
       this.send('app ' + command.slice(4));

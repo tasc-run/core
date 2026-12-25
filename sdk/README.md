@@ -60,6 +60,72 @@ Calculator uses TUI1. Notes has a separate document ABI and Timer uses the origi
 
 See the [Rust](starter/main.rs) and [Go](starter/main.go) handlers. From Core run `node --test sdk/*.test.ts examples/calculator/calculator.test.ts` to check parsing, project creation, installation safeguards and the two packaged examples without guest compilers.
 
+## Organizer services
+
+A [Calendar, Clock or Tasks guest](../examples/organizer/) uses the `tasc.events.v1` package format. Add `services.json` containing exactly one field, for example `{ "kind": "calendar" }`. The supported values are `calendar`, `clock` and `tasks`. Keep `ui.tsx`, `tasc_event` and `tasc_view` for fallback. Declare `data.read` and `data.write`. Actual service permissions depend on the user’s approval of the release. The service requires a valid device clock.
+
+Core owns durable system records and runs scheduled reminders while another app is open. The guest sees its approved category and requests at most one change per foreground action. This release keeps service guests separate from private SQLite, checkpoint and clipboard windows. Omit `sqlite.json`, `tasc_data` and `tasc_clipboard`. Database handles and raw positions from other categories are never passed to the guest. The SDK dev preview displays the fallback layout. Use the Core simulator or a compatible QEMU monitor for the service callback.
+
+The [binding generator](services.ts) supplies three exports and validates the window size at compile time. Implement a callback in the guest source. For example, to indicate whether the first slot is occupied in an otherwise empty view, start with the regular starter and use these snippets. A missing or hidden record has kind zero.
+
+```rust
+// main.rs, alongside mod ui and the regular event and view handlers
+fn service(action: u32, input: &ui::ServiceInput, out: &mut ui::ServiceOutput) -> u32 {
+    if action == 7 { return 3; }
+    out.lines[0][..6].copy_from_slice(b"Agenda");
+    if input.records[0].kind != 0 {
+        out.lines[1][..5].copy_from_slice(b"Entry");
+    }
+    0
+}
+```
+
+```go
+// main.go, alongside the regular event and view handlers
+func service(action uint32, input *ServiceInput, out *ServiceOutput) uint32 {
+    if action == 7 { return 3 }
+    copy(out.Lines[0][:], "Agenda")
+    if input.Records[0].Kind != 0 {
+        copy(out.Lines[1][:], "Entry")
+    }
+    return 0
+}
+```
+
+### Callback contract
+
+`tasc_service_kind()` returns 1 for Calendar, 2 for Clock or 3 for Tasks. `tasc_services()` points to a fixed 4,096-byte little-endian window. `tasc_step_service(action)` calls the guest's `service` function with fresh input and zeroed output. The host owns the input, including grants. Do not retain references across callbacks.
+
+| Action | Meaning |
+| --- | --- |
+| 0, 1 | Refresh or deliver a mutation result, open a fresh session |
+| 2, 3, 4 | Left, middle and right soft keys |
+| 5, 6, 7 | Up, down and back |
+| 8, 9 | Append input text or backspace |
+| 10, 11 | Right or left arrow |
+
+| Return | Meaning |
+| --- | --- |
+| 0 | Draw the twelve output lines and use the requested input mode |
+| 1 | Propose a record at the target slot. Zero requests creation |
+| 2 | Request deletion of a 1-based slot |
+| 3 | Return to the Organizer menu |
+
+Only a foreground action can request a mutation. Draw the next frame when the host immediately sends action 0 with the result. Result codes are 0 for normal refresh, 1 for success, 2 for permission denied, 3 for full storage, 4 for invalid input and 5 for storage failure. On a successful write, the host supplies the saved slot. Confirm a change only after success.
+
+| Window offset | Contents |
+| --- | --- |
+| 0–11 | Three u32 values for UTC Unix minutes, local civil minutes and monotonic uptime seconds |
+| 12–19 | Byte flags for Italian, 12-hour time, day first, Sunday first, grant mask (read 1, write 2, notify 4), result, saved slot, reserved |
+| 20–99 | Input text, up to 79 UTF-8 bytes with zero padding |
+| 100–127 | Five u32 local civil minute readings for Rome, London, Tokyo, New York and Sydney, then eight reserved bytes |
+| 128–3199 | 32 input records, 96 bytes each. Slots outside the approved category are zeroed |
+| 3200–3295 | Proposed output record |
+| 3296–3327 | Target slot, input mode (0 none, 1 text, 2 digits), then 30 reserved bytes |
+| 3328–4095 | Twelve zero-padded UTF-8 lines of 64 bytes each. Heading up to 19 characters, seven body lines and a hint up to 23 characters each, three soft key labels up to seven characters each |
+
+Each record begins with local civil minutes (u32), then one byte each for kind (0 empty, 1 appointment, 2 alarm, 3 task, 4 timer), reminder lead (0, 10, 60 or 255 for off), flags (1 acknowledged, 2 done) and repeat (0 once, 1 daily, 2 weekly, 3 monthly). The title occupies 80 bytes with a mandatory zero terminator and zero padding. Leave the last eight bytes zero. An undated task has zero time, no alert and no recurrence. For a dated record, use the displayed local date and time expressed as minutes since 1970-01-01 on a civil calendar. Core handles UTC conversion.
+
 ## Private data and clipboard
 
 TUI1 guests can export either or both functions below. Each returns a stable byte offset into the fixed 64 KiB memory page. Reserve separate, non-overlapping regions within that page. Both exports are optional. The starter needs neither.

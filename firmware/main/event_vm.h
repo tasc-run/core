@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #pragma once
 #include "notes_vm.h"
+#include "organizer.h"
 #include "app_db.h"
 #include "widget_page.h"
 
@@ -20,6 +21,8 @@ typedef struct {
 typedef bool (*ReadPage)(unsigned slot, unsigned page, uint8_t *rows);
 Vm *event_vm_new(const Package *package, uint32_t saved, const uint8_t *data, EventFrame *out,
                  unsigned slot, ReadPage read_page);
+unsigned service_kind(const Vm *vm);
+int service_step(Vm *vm, unsigned action, uint8_t *mail);
 unsigned event_vm_page(const Vm *vm);
 bool event_vm_dirty(const Vm *vm, const uint8_t *first);
 void event_vm_saved(Vm *vm);

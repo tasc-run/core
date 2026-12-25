@@ -1,6 +1,6 @@
 # Tasc simulator
 
-Open [Cartridges](https://sim.tasc.run/) for Notes, Clock and Timer or [System Core](https://sim.tasc.run/core/) to run the [Rust and TinyGo WebAssembly builds](wasm/) directly in your browser. System Core draws Home, Status, About, Notes, Settings, Timer and Calculator with the [firmware renderer](../firmware/main/ui.c) compiled to WebAssembly. The browser presents the pixels and handles input and local storage. Core handles navigation, validation and confirmation of writes. The two cores share one 512-byte note. Cartridge mode has independent storage. Clearing site data removes both notes.
+Open [Cartridges](https://sim.tasc.run/) for Notes, Clock and Timer or [System Core](https://sim.tasc.run/core/) to run the [Rust and TinyGo WebAssembly builds](wasm/) directly in your browser. System Core draws Home, Status, About, Notes, Settings, Organizer, Timer and Calculator with the [firmware renderer](../firmware/main/ui.c) compiled to WebAssembly. The browser presents the pixels and handles input and local storage. Core handles navigation, validation and confirmation of writes. The two cores share one 512-byte note. Cartridge mode has independent storage. Clearing site data removes both notes.
 
 The header names the simulated **LILYGO T-Deck Pro**. In System Core, **Home → About** shows the same model. Expand **Device & display** for the [driver profile](../firmware/drivers/) and the features available in your session. Cartridges supplies Clock and Timer from the browser. With storage blocked, Cartridges keeps a temporary note in memory and Core leaves Notes closed.
 
@@ -38,7 +38,11 @@ In QEMU, choose **Enable saving** after each install or update. Switching previe
 
 ## Calendar
 
-[Open Calendar](https://sim.tasc.run/core/?app=calendar) on either Core. Set the clock in **Settings → Date & time**. Test a simulated GPS fix in Hardware lab or enter a manual local time and UTC offset. Create an appointment with **N**, confirm each field and select a reminder. Return to Home, open the banner and press **F** to acknowledge. [See the controls and limitations](../docs/calendar.md).
+**Home → Organizer** opens the shared launcher on either Core. The simulator starts with [Calendar](https://sim.tasc.run/core/?app=calendar), [Clock](https://sim.tasc.run/core/?app=clock) and [Tasks](https://sim.tasc.run/core/?app=tasks) installed. Expand **Organizer packages** to remove and reinstall an app. Its system records stay in this browser. Clearing site data removes them. Use sample data only.
+
+Set the clock in **Settings → Date & time**. Try a simulated GPS fix in Hardware lab or enter a manual local time and UTC offset. In **Settings → Preferences** choose language, time and date formats, first weekday, notification priority and app permissions.
+
+Open Calendar, review the release fingerprint and choose **Allow**. Choose **New**, type a title and accept the suggested date and time. Set the reminder to **10 minutes early** and save. Open **Organizer → Notifications** and choose **Dismiss**, then check **History**. Try an alarm in Clock and an undated checklist item in Tasks. All three apps share 32 slots. See the [controls and limits](../docs/calendar.md).
 
 ## Contacts
 

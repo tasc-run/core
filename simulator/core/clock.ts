@@ -127,7 +127,7 @@ export function openClock(core: Services, storage: StoragePort | undefined, fix:
     replace = true;
   }
   return {
-    now: () => core.stamp(instant(saved)), local, utc, action, view,
+    now: () => core.stamp(instant(saved)), offset: (t: number) => offset(saved, t), local, utc, action, view,
     enter() {
       mode = 0;
       edit = { ...saved };

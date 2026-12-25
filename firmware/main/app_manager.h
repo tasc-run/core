@@ -40,6 +40,7 @@ bool manager_available(void);
 const WidgetPage *event_widgets(void);
 bool event_input(const char *line);
 bool event_selected(void);
+unsigned manager_service(void);
 bool event_open(void);
 bool event_action(unsigned event, unsigned value);
 bool event_info(uint32_t *remaining, uint32_t *duration, bool *running, bool *writable);

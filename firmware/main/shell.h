@@ -46,6 +46,8 @@ typedef struct {
     bool (*save_agenda)(const uint8_t *records);
     bool (*load_clock)(TimePrefs *prefs);
     ClockSave save_clock;
+    bool (*load_organizer)(void);
+    unsigned (*service_kind)(void);
 } Platform;
 
 typedef struct {
