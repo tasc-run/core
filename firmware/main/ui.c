@@ -596,7 +596,8 @@ void ui_device(unsigned selection, unsigned size, uint32_t supported, uint32_t r
             {"Buttons", FEATURE_BUTTONS}, {"Trackball", FEATURE_TRACKBALL}
         }},
         { "Services", BOARD_CPU, {
-            {"Storage", FEATURE_STORAGE}, {"Clock", FEATURE_CLOCK}, {"Timer", FEATURE_TIMER}
+            {"Storage", FEATURE_STORAGE}, {"Clock", FEATURE_CLOCK}, {"Timer", FEATURE_TIMER},
+            {"Protected", FEATURE_STORAGE_PROTECTED}
         }},
         { "Sensors", "Readings", {
             {"Battery", FEATURE_BATTERY}, {"GNSS", FEATURE_GNSS}, {"IMU", FEATURE_IMU}

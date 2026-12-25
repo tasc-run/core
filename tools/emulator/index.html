@@ -10,6 +10,20 @@
 </head>
 <body>
   <header><strong role="img" aria-label="Tasc"></strong><span>Firmware monitor</span><small>ESP32-S3 / QEMU</small></header>
+  <section id="unlock-panel" hidden>
+    <small>Secure Storage · Local QEMU</small>
+    <h1 id="unlock-heading">Unlock device</h1>
+    <p id="unlock-instructions"></p>
+    <label for="device-code">Device recovery code</label>
+    <input id="device-code" type="password" maxlength="64" spellcheck="false" autocomplete="off">
+    <div class="shortcuts">
+      <button id="generate-device">Generate code</button>
+      <button id="unlock-device">Unlock</button>
+      <button id="switch-device">Switch device</button>
+    </div>
+    <p id="unlock-message" role="status"></p>
+    <p class="core-hint">Keep the code separately. Lost codes cannot be recovered. Data is encrypted at rest. Use sample data on a trusted host.</p>
+  </section>
   <main>
     <figure>
       <div class="panel">
@@ -41,6 +55,7 @@
       </figcaption>
     </figure>
     <section>
+      <button id="lock-device" hidden>Lock device</button>
       <p id="state" role="status">Connecting to QEMU…</p>
       <div class="cores" role="group" aria-label="Boot a different Core">
         <button data-key="boot-rust" aria-pressed="false" disabled>Rust<span>Reference</span></button>
@@ -53,6 +68,12 @@
       <details id="cartridge-lab">
         <summary>Virtual cartridge <span id="cart-state">Checking…</span></summary>
         <p id="cart-info" class="core-hint"></p>
+        <div id="cart-protection" hidden>
+          <label for="cart-code">Cartridge recovery code</label>
+          <input id="cart-code" type="password" maxlength="64" spellcheck="false" autocomplete="off">
+          <button id="generate-cart">Generate for a new cartridge</button>
+          <p class="core-hint">Use a separate code. Save it before inserting a new cartridge. Enter the original code when inserting or importing an existing one. Exports stay encrypted.</p>
+        </div>
         <fieldset id="cart-options" disabled>
           <legend>Use from cartridge</legend>
           <label><input id="cart-apps" type="checkbox" checked> Use cartridge apps</label>
@@ -203,6 +224,8 @@
       <button data-example="ledger-go.tasc">Ledger · Go v2</button>
       <button data-example="contacts.tasc">Contacts · Rust v1</button>
       <button data-example="contacts-go.tasc">Contacts · Go v2</button>
+      <button data-example="secure-note.tasc" hidden>Secure Note · Rust v1</button>
+      <button data-example="secure-note-go.tasc" hidden>Secure Note · Go v2</button>
       <button data-example="timer.tasc">Timer · Rust v1</button>
       <button data-example="timer-go.tasc">Timer · Go v2</button>
     </div>

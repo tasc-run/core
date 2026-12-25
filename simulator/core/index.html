@@ -15,6 +15,23 @@
     <div class="brand"><a class="wordmark" href="/" aria-label="Tasc simulator"></a>Simulator</div>
     <span class="device-model">{{model}}</span>
   </header>
+  <section id="secure-gate" aria-labelledby="secure-title" hidden>
+    <small class="eyebrow">Tasc Secure Storage</small>
+    <h2 id="secure-title">Protected device</h2>
+    <p>Separate from the standard simulator. Each device and cartridge uses its own random 64-digit recovery code. Keep the codes offline. Lost codes cannot be recovered.</p>
+    <div id="secure-entry">
+      <label for="secure-code">Device recovery code</label>
+      <input id="secure-code" class="recovery-code" type="password" maxlength="64" autocomplete="off" spellcheck="false" autocapitalize="off" aria-describedby="secure-feedback">
+      <div class="card-actions">
+        <button id="secure-generate">Generate code</button>
+        <button id="secure-unlock">Unlock</button>
+      </div>
+    </div>
+    <p id="secure-feedback" role="status"></p>
+    <a class="mode" id="secure-retry" href="" hidden>Reload device</a>
+    <a class="mode" id="secure-other" href="?secure=1&amp;device=B">Switch device</a>
+    <a class="mode" href="./">Standard simulator · unencrypted</a>
+  </section>
   <main>
     <section class="console" aria-label="Virtual {{model}}">
       <div class="device">
@@ -104,9 +121,14 @@
         <button data-engine="rust" aria-pressed="false">Rust<span>Reference</span></button>
         <button data-engine="tinygo" aria-pressed="false">TinyGo<span>Experimental</span></button>
       </div>
+      <a class="mode" id="secure-link" href="?secure=1#cartridge-lab">Try encrypted storage</a>
+      <div id="secure-active" hidden>
+        <p id="secure-status" role="status"></p>
+        <button id="secure-lock">Lock device</button>
+      </div>
       <details class="hardware-lab" id="cartridge-lab">
         <summary>Virtual cartridge <span id="card-state">A · Empty slot</span></summary>
-        <p>Two independent devices, one cartridge. Save on A, eject, switch to B and insert again. Use sample data only. Storage is unencrypted.</p>
+        <p id="card-intro">Two independent devices, one cartridge. Save on A, eject, switch to B and insert again. Use sample data only. Storage is unencrypted.</p>
         <fieldset>
           <legend>Active device</legend>
           <div>
@@ -114,6 +136,11 @@
             <button data-device="B" aria-pressed="false">Device B</button>
           </div>
         </fieldset>
+        <div id="card-protection" hidden>
+          <label for="card-code">Cartridge recovery code</label>
+          <input id="card-code" class="recovery-code" type="password" maxlength="64" autocomplete="off" spellcheck="false" autocapitalize="off">
+          <button id="card-generate">Generate cartridge code</button>
+        </div>
         <fieldset id="card-options">
           <legend>On insertion</legend>
           <label><input id="card-apps" type="checkbox" checked> Use cartridge apps</label>
@@ -172,6 +199,7 @@
         <button data-app="calculator" aria-pressed="false">Calculator</button>
         <button data-app="ledger" aria-pressed="false">Ledger</button>
         <button data-app="contacts" aria-pressed="false">Contacts</button>
+        <button data-app="secure-note" aria-pressed="false" hidden>Secure Note</button>
       </div>
       <div id="widget-releases" class="engines" role="group" aria-label="Calculator package" hidden>
         <button data-widget="rust">Rust · v5</button>
@@ -183,6 +211,7 @@
         <p>H / J browse · R recalls · Y copies · V pastes. Use Alt for the number keys.</p>
       </section>
       <p id="ledger-help" hidden>Choose page 1–8. Set fills it with 32 sample entries. +1 edits the first entry. Use 1st and 32 to query the first and last balances.</p>
+      <p id="secure-note-help" hidden>Set saves a synthetic value in a private slot on this device. Get checks it without revealing the bytes. Switch between Rust and Go to read the same slot. Del clears it.</p>
       <p id="contacts-help" hidden>Use sample data only. Choose New (N), then type or tap the field to open your keyboard. On the device keyboard, tap Alt before each digit. Use up to 16 ASCII characters per field, digits and an optional leading + for phone numbers. OK or Enter advances and saves. F searches, E edits and D asks before deleting. Browse with ← and →. Backspace corrects, Esc cancels.</p>
       <details class="hardware-lab" id="organizer-packages">
         <summary>Organizer packages</summary>
@@ -221,7 +250,7 @@
       </details>
       <details class="hardware-lab" id="hardware-lab"><summary>Hardware lab</summary></details>
       <h3>Try it</h3>
-      <p class="key-help">Open <strong>Home → Organizer → Calendar</strong> to schedule an appointment. In <strong>Settings</strong>, choose <strong>Date &amp; time</strong> to adjust the clock or <strong>Device</strong> to inspect the panel, inputs and services. Under <strong>Power</strong>, try battery saver or put the device to sleep. Tap or press a key to wake it.</p>
+      <p class="key-help">Open <strong>Home → Organizer → Calendar</strong> to schedule an appointment. In <strong>Settings</strong>, choose <strong>Date &amp; time</strong> to adjust the clock or <strong>Device</strong> to inspect the panel, inputs and services. Under <strong>Power</strong>, try battery saver or put the device to sleep. <span id="wake-help">Tap or press a key to wake it.</span></p>
       <dl>
         <div><dt>Back</dt><dd><kbd>Alt</kbd> + <kbd>⌫</kbd></dd></div>
         <div><dt>Home</dt><dd><kbd>Alt</kbd> + <kbd>Enter</kbd></dd></div>

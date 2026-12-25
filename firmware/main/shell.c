@@ -624,6 +624,7 @@ bool shell_receive(Shell *shell, unsigned char byte)
         bool note = strncmp(shell->input, "note ", 5) == 0 || strncmp(shell->input, "write ", 6) == 0;
         bool typing = shell->used <= 88 && !strncmp(shell->input, "cal-type ", 9);
         bool manager = shell->platform->manage && !strncmp(shell->input, "pm ", 3);
+        bool feature = shell->used <= 32 && !strncmp(shell->input, "feature ", 8);
         if (!strncmp(shell->input, "ui ", 3) || !strcmp(shell->input, "ui")) {
             bool ok = shell->core.page != SLEEP && !shell->invalid && shell->used > 3 && preview(shell);
             shell->platform->line(ok ? "UI OK" : "UI ERROR");
@@ -632,7 +633,7 @@ bool shell_receive(Shell *shell, unsigned char byte)
             if (shell->core.storage) shell->platform->manage("", NULL, NULL);
             else shell->platform->line("PM ERROR Storage unavailable");
             shell->platform->line("PM END");
-        } else if (shell->invalid || (!note && !manager && !typing && shell->used >= 24)) {
+        } else if (shell->invalid || (!note && !manager && !typing && !feature && shell->used >= 24)) {
             shell->platform->line(note ? "NOTE ERROR" : "Invalid input.");
         } else if (shell->used > 0) {
             restart = execute(shell);

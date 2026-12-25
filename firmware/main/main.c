@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "shell.h"
+#include "secure_store.h"
 #include "organizer_store.h"
 #include "cartridge.h"
 #include "app_manager.h"
@@ -40,7 +41,7 @@ static uint8_t load_access(const char *id, const uint8_t *pin)
     size_t size = sizeof record;
     esp_err_t result = nvs_open("app_access", NVS_READONLY, &handle);
     if (result == ESP_OK) {
-        result = nvs_get_blob(handle, id, record, &size);
+        result = secure_get_blob(handle, "app_access", id, record, &size);
         nvs_close(handle);
     }
     if (result == ESP_ERR_NVS_NOT_FOUND) return NOTES_ALL;
@@ -57,9 +58,9 @@ static bool save_access(const char *id, const uint8_t *pin, uint8_t grants)
     memcpy(record, pin, PACKAGE_DIGEST);
     record[PACKAGE_DIGEST] = grants;
     size_t size = sizeof stored;
-    bool ok = nvs_set_blob(handle, id, record, sizeof record) == ESP_OK &&
+    bool ok = secure_set_blob(handle, "app_access", id, record, sizeof record) == ESP_OK &&
               nvs_commit(handle) == ESP_OK &&
-              nvs_get_blob(handle, id, stored, &size) == ESP_OK &&
+              secure_get_blob(handle, "app_access", id, stored, &size) == ESP_OK &&
               size == sizeof record && !memcmp(stored, record, size);
     nvs_close(handle);
     return ok;
@@ -76,7 +77,9 @@ static bool init_storage(char *restored)
     const AppStore *store = result == ESP_OK ? app_store_init() : NULL;
     // Virtual input comes through the UART monitor. No radio or sensor driver
     // has reported readiness. Storage depends on the real init result.
-    device_configure(store ? QEMU_READY : QEMU_READY & ~FEATURE_STORAGE, FEATURE_ALL);
+    uint32_t ready = store ? QEMU_READY : QEMU_READY & ~FEATURE_STORAGE;
+    if (store && secure_store_enabled()) ready |= FEATURE_STORAGE_PROTECTED;
+    device_configure(ready, FEATURE_ALL);
     return store && manager_start(&drivers, store, restored);
 }
 
@@ -87,7 +90,7 @@ static bool load_display(DisplayPrefs *prefs)
     if (result == ESP_ERR_NVS_NOT_FOUND) return true;
     if (result != ESP_OK) return false;
     size_t size = sizeof *prefs;
-    result = nvs_get_blob(handle, "prefs", prefs, &size);
+    result = secure_get_blob(handle, "display", "prefs", prefs, &size);
     nvs_close(handle);
     return result == ESP_ERR_NVS_NOT_FOUND || (result == ESP_OK && size == sizeof *prefs);
 }
@@ -96,7 +99,7 @@ static bool save_display(const DisplayPrefs *prefs)
 {
     nvs_handle_t handle;
     if (nvs_open("display", NVS_READWRITE, &handle) != ESP_OK) return false;
-    bool ok = nvs_set_blob(handle, "prefs", prefs, sizeof *prefs) == ESP_OK &&
+    bool ok = secure_set_blob(handle, "display", "prefs", prefs, sizeof *prefs) == ESP_OK &&
               nvs_commit(handle) == ESP_OK;
     nvs_close(handle);
     return ok;
@@ -109,7 +112,9 @@ static bool load_power(uint8_t *prefs)
     esp_err_t result = nvs_open("power", NVS_READONLY, &handle);
     if (result == ESP_ERR_NVS_NOT_FOUND) return true;
     if (result != ESP_OK) return false;
-    result = nvs_get_u8(handle, "prefs_v1", prefs);
+    size_t size = sizeof *prefs;
+    result = secure_store_enabled() ? secure_get_blob(handle, "power", "prefs_v1", prefs, &size) :
+        nvs_get_u8(handle, "prefs_v1", prefs);
     nvs_close(handle);
     return result == ESP_OK || result == ESP_ERR_NVS_NOT_FOUND;
 }
@@ -118,7 +123,9 @@ static bool save_power(uint8_t prefs)
 {
     nvs_handle_t handle;
     if (nvs_open("power", NVS_READWRITE, &handle) != ESP_OK) return false;
-    bool ok = nvs_set_u8(handle, "prefs_v1", prefs) == ESP_OK && nvs_commit(handle) == ESP_OK;
+    esp_err_t result = secure_store_enabled() ? secure_set_blob(handle, "power", "prefs_v1", &prefs, sizeof prefs) :
+        nvs_set_u8(handle, "prefs_v1", prefs);
+    bool ok = result == ESP_OK && nvs_commit(handle) == ESP_OK;
     nvs_close(handle);
     return ok;
 }
@@ -131,7 +138,8 @@ static bool load_note(char *text)
     esp_err_t result = nvs_open("notes", NVS_READONLY, &handle);
     if (result == ESP_OK) {
         size_t size = NOTE_BYTES + 1;
-        result = nvs_get_str(handle, "text", text, &size);
+        result = secure_store_enabled() ? secure_get_blob(handle, "notes", "text", text, &size) :
+            nvs_get_str(handle, "text", text, &size);
         nvs_close(handle);
         if (result == ESP_OK) {
             return size > 0 && memchr(text, '\0', size) == text + size - 1;
@@ -148,7 +156,8 @@ static bool save_note(const char *text)
     if (nvs_open("notes", NVS_READWRITE, &handle) != ESP_OK) return false;
     esp_err_t result;
     if (*text) {
-        result = nvs_set_str(handle, "text", text);
+        result = secure_store_enabled() ? secure_set_blob(handle, "notes", "text", text, strlen(text) + 1) :
+            nvs_set_str(handle, "text", text);
     } else {
         result = nvs_erase_key(handle, "text");
         if (result == ESP_ERR_NVS_NOT_FOUND) result = ESP_OK;
@@ -166,7 +175,7 @@ static bool load_agenda(uint8_t *records)
     if (result == ESP_ERR_NVS_NOT_FOUND) return true;
     if (result != ESP_OK) return false;
     size_t size = AGENDA_BYTES;
-    result = nvs_get_blob(handle, "agenda_v1", records, &size);
+    result = secure_get_blob(handle, "calendar", "agenda_v1", records, &size);
     nvs_close(handle);
     return result == ESP_ERR_NVS_NOT_FOUND || (result == ESP_OK && size == AGENDA_BYTES);
 }
@@ -175,7 +184,7 @@ static bool save_agenda(const uint8_t *records)
 {
     nvs_handle_t handle;
     if (nvs_open("calendar", NVS_READWRITE, &handle) != ESP_OK) return false;
-    bool ok = nvs_set_blob(handle, "agenda_v1", records, AGENDA_BYTES) == ESP_OK &&
+    bool ok = secure_set_blob(handle, "calendar", "agenda_v1", records, AGENDA_BYTES) == ESP_OK &&
               nvs_commit(handle) == ESP_OK;
     nvs_close(handle);
     return ok;
@@ -188,7 +197,7 @@ static bool load_clock(TimePrefs *prefs)
     if (result == ESP_ERR_NVS_NOT_FOUND) return true;
     if (result != ESP_OK) return false;
     size_t size = sizeof *prefs;
-    result = nvs_get_blob(handle, "clock_v1", prefs, &size);
+    result = secure_get_blob(handle, "calendar", "clock_v1", prefs, &size);
     nvs_close(handle);
     return result == ESP_ERR_NVS_NOT_FOUND || (result == ESP_OK && size == sizeof *prefs);
 }
@@ -197,7 +206,7 @@ static bool save_clock(const TimePrefs *prefs)
 {
     nvs_handle_t handle;
     if (nvs_open("calendar", NVS_READWRITE, &handle) != ESP_OK) return false;
-    bool ok = nvs_set_blob(handle, "clock_v1", prefs, sizeof *prefs) == ESP_OK &&
+    bool ok = secure_set_blob(handle, "calendar", "clock_v1", prefs, sizeof *prefs) == ESP_OK &&
               nvs_commit(handle) == ESP_OK;
     nvs_close(handle);
     TimePrefs stored = {0};
@@ -215,7 +224,7 @@ static bool load_organizer(void)
     if (rc == ESP_ERR_NVS_NOT_FOUND) return true;
     if (rc != ESP_OK) return false;
     size_t n = ORG_PREFS;
-    rc = nvs_get_blob(handle, "services_v1", org_preferences(), &n);
+    rc = secure_get_blob(handle, "calendar", "services_v1", org_preferences(), &n);
     nvs_close(handle);
     return rc == ESP_ERR_NVS_NOT_FOUND || (rc == ESP_OK && n == ORG_PREFS);
 }
@@ -224,11 +233,11 @@ static bool save_preferences(const uint8_t *prefs)
 {
     nvs_handle_t handle;
     if (nvs_open("calendar", NVS_READWRITE, &handle) != ESP_OK) return 0;
-    bool ok = nvs_set_blob(handle, "services_v1", prefs, ORG_PREFS) == ESP_OK &&
+    bool ok = secure_set_blob(handle, "calendar", "services_v1", prefs, ORG_PREFS) == ESP_OK &&
               nvs_commit(handle) == ESP_OK;
     uint8_t stored[ORG_PREFS];
     size_t length = ORG_PREFS;
-    ok = ok && nvs_get_blob(handle, "services_v1", stored, &length) == ESP_OK &&
+    ok = ok && secure_get_blob(handle, "calendar", "services_v1", stored, &length) == ESP_OK &&
          length == ORG_PREFS && !memcmp(stored, prefs, length);
     nvs_close(handle);
     return ok;
@@ -248,6 +257,11 @@ static void console_line(const char *text)
 void app_main(void)
 {
     setvbuf(stdout, NULL, _IONBF, 0);
+    ESP_ERROR_CHECK(uart_driver_install(UART_NUM_0, 2048, 0, 0, NULL, 0));
+    if (!secure_store_boot()) {
+        puts("SECURE DENIED");
+        return;
+    }
     const esp_app_desc_t *app = esp_app_get_description();
     const uint8_t *hash = app->app_elf_sha256;
     printf("Build: %02x%02x%02x%02x\n", hash[0], hash[1], hash[2], hash[3]);
@@ -282,7 +296,6 @@ void app_main(void)
         .load_organizer = load_organizer,
         .service_kind = manager_service,
     };
-    ESP_ERROR_CHECK(uart_driver_install(UART_NUM_0, 2048, 0, 0, NULL, 0));
     static Shell shell;
     shell_boot(&shell, &platform);
     for (;;) {

@@ -12,7 +12,7 @@
 #timer-toggle { left:5%; width:54.1667% }
 #timer-reset { right:5%; width:32.5% }
 .engines.apps { gap:5px }
-#ledger-help, #contacts-help, #calendar-help, #clock-help { font-size:14px; line-height:1.45 }
+#ledger-help, #secure-note-help, #contacts-help, #calendar-help, #clock-help { font-size:14px; line-height:1.45 }
 .app-heading { font-size:18px; margin:1em 0 .45em }
 #widget-releases { margin-top:8px }
 #widget-releases button, .engines [data-app] { font-size:16px; padding:10px 6px; text-align:center }
@@ -71,3 +71,16 @@
 #card-files li { display:flex; gap:6px; align-items:center; border-top:1px solid var(--line); padding-block:4px }
 #card-files span { flex:1; min-width:0 }
 #card-files button { padding:4px; border:0; text-decoration:underline; text-underline-offset:3px }
+
+#secure-gate { max-width:32rem; margin:clamp(38px, 9vh, 108px) auto }
+#secure-gate label, #card-protection label { display:block; font-weight:600; margin:1.2em 0 .45em }
+.recovery-code {
+  display:block; width:100%; min-width:0; border:1px solid var(--ink); border-radius:var(--radius);
+  background:var(--paper); color:var(--ink); font:16px/1.5 ui-monospace, Menlo, monospace; padding:10px;
+}
+#secure-gate .card-actions { margin-top:12px }
+#secure-unlock { color:var(--paper); background:var(--ink) }
+#secure-active { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-block:12px }
+#secure-active p { margin:0; font-size:14px }
+#secure-active button { flex-shrink:0; font-size:14px; padding:4px 8px }
+#card-generate { margin-top:8px }

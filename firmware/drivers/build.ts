@@ -28,7 +28,7 @@ const header = [
   '#define BOARD_BITS ' + board.display.bits,
   '#define BOARD_COLOR ' + Number(board.display.color),
   '#define BOARD_PITCH_UM ' + Math.round(board.display.pitch * 1000),
-  ...features.map((name, i) => '#define FEATURE_' + name.toUpperCase().replaceAll('-', '_') + ' ' + mask(2 ** i)),
+  ...features.map((name, i) => '#define FEATURE_' + name.toUpperCase().replace(/[.-]/g, '_') + ' ' + mask(2 ** i)),
   '#define FEATURE_ALL ' + mask(featureMask(features)),
   '#define BOARD_SUPPORTED ' + mask(featureMask(board.supported)),
   '#define QEMU_READY ' + mask(featureMask(adapters.qemu)),

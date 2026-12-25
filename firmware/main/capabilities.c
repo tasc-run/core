@@ -9,6 +9,8 @@ static uint32_t enabled, initialized, policy, power_policy;
 static void resolve(void)
 {
     enabled = tasc_enabled(BOARD_SUPPORTED, initialized, policy & power_policy);
+    // Loss of the backing store must also withdraw its protection guarantee.
+    if (!(enabled & FEATURE_STORAGE)) enabled &= ~FEATURE_STORAGE_PROTECTED;
 }
 
 void device_configure(uint32_t ready, uint32_t allowed)

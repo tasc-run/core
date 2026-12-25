@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "app_manager.h"
+#include "secure_store.h"
 #include "esp_partition.h"
 #include "nvs.h"
 #include "psa/crypto.h"
@@ -34,11 +35,15 @@ static unsigned file_size(const DbRef *ref)
     return !ref ? 0 : ref->bank <= 2 ? ref->length : ref->length * DB_BLOCK;
 }
 
+// Protected zones use 93 authenticated records, with a 12-byte nonce and
+// 16-byte tag per physical block. Logical capacity stays at 64 blocks.
+static unsigned zone_capacity(void) { return DB_ZONE_BYTES / stored_size(DB_BLOCK); }
+
 static bool valid_ref(const DbRef *ref)
 {
     if (!ref->bank || ref->bank > 4 || !ref->length || !db_valid(&ref->schema)) return false;
-    if (ref->bank <= 2) return !ref->cursor && ref->length <= DB_BANK_BYTES && !(ref->length % DB_BLOCK);
-    if (ref->length > DB_BLOCKS || ref->cursor > DB_ZONE_BLOCKS) return false;
+    if (ref->bank <= 2) return !secure_store_enabled() && !ref->cursor && ref->length <= DB_BANK_BYTES && !(ref->length % DB_BLOCK);
+    if (ref->length > DB_BLOCKS || ref->cursor > zone_capacity()) return false;
     bool seen[DB_ZONE_BLOCKS] = {false};
     for (unsigned i = 0; i < DB_BLOCKS; i++) {
         unsigned n = ref->blocks[i];
@@ -57,8 +62,9 @@ static bool is_blank(const esp_partition_t *p, unsigned at, unsigned size, bool 
     uint32_t chunk[64];
     *blank = false;
     for (unsigned i = 0; i < size; i += sizeof chunk) {
-        if (esp_partition_read(p, at+i, chunk, sizeof chunk) != ESP_OK) return false;
-        for (unsigned j = 0; j < sizeof chunk / sizeof *chunk; j++)
+        size_t n = size - i < sizeof chunk ? size - i : sizeof chunk;
+        if (esp_partition_read(p, at+i, chunk, n) != ESP_OK) return false;
+        for (unsigned j = 0; j < n / sizeof *chunk; j++)
             if (chunk[j] != UINT32_MAX) return true;
     }
     *blank = true;
@@ -103,8 +109,12 @@ static bool read_file(void *context, unsigned offset, void *bytes, unsigned size
         unsigned bank = tx->here & bit ? tx->next->bank : tx->old->bank;
         const esp_partition_t *part = bank <= 2 ? databases : blocks;
         unsigned at = bank <= 2 ? legacy_base(tx->slot, bank) + offset :
-            zone_base(tx->slot, bank) + map->blocks[i] * DB_BLOCK + within;
-        if (esp_partition_read(part, at, bytes, n) != ESP_OK) return false;
+            zone_base(tx->slot, bank) + map->blocks[i] * stored_size(DB_BLOCK) + within;
+        if (secure_store_enabled()) {
+            uint8_t block[DB_BLOCK];
+            if (bank <= 2 || !secure_read(part, at - within, i, block, sizeof block)) return false;
+            memcpy(bytes, block + within, n);
+        } else if (esp_partition_read(part, at, bytes, n) != ESP_OK) return false;
         bytes = (uint8_t *)bytes + n;
         offset += n;
         size -= n;
@@ -155,7 +165,7 @@ static bool append(Transaction *tx, unsigned index, const uint8_t *bytes)
 {
     DbRef *next = tx->next;
     for (;;) {
-        if (next->cursor == DB_ZONE_BLOCKS) {
+        if (next->cursor == zone_capacity()) {
             if (!tx->old || tx->old->bank != next->bank) return false;
             next->bank = 7 - next->bank;
             next->cursor = 0;
@@ -164,16 +174,15 @@ static bool append(Transaction *tx, unsigned index, const uint8_t *bytes)
             db_rotations++;
         }
         unsigned physical = next->cursor++;
-        unsigned at = zone_base(tx->slot, next->bank) + physical * DB_BLOCK;
+        unsigned at = zone_base(tx->slot, next->bank) + physical * stored_size(DB_BLOCK);
         bool blank;
-        if (!is_blank(blocks, at, DB_BLOCK, &blank)) return false;
+        if (!is_blank(blocks, at, stored_size(DB_BLOCK), &blank)) return false;
         if (!blank) continue;
-        if (esp_partition_write(blocks, at, bytes, DB_BLOCK) != ESP_OK) return false;
-        db_programmed += DB_BLOCK;
-        uint8_t check[256];
-        for (unsigned j = 0; j < DB_BLOCK; j += sizeof check)
-            if (esp_partition_read(blocks, at+j, check, sizeof check) != ESP_OK ||
-                memcmp(check, bytes+j, sizeof check)) return false;
+        if (!secure_write(blocks, at, index, bytes, DB_BLOCK)) return false;
+        db_programmed += stored_size(DB_BLOCK);
+        uint8_t check[DB_BLOCK];
+        if (!secure_read(blocks, at, index, check, sizeof check) ||
+            memcmp(check, bytes, sizeof check)) return false;
         next->blocks[index] = physical;
         tx->changed |= UINT64_C(1) << index;
         tx->here |= UINT64_C(1) << index;
@@ -243,7 +252,7 @@ static bool raw_get(unsigned slot, AppRecord *record, bool *found)
     size_t size = sizeof *record;
     esp_err_t err = nvs_open("app_store", NVS_READONLY, &handle);
     if (err == ESP_OK) {
-        err = nvs_get_blob(handle, key, record, &size);
+        err = secure_get_blob(handle, "app_store", key, record, &size);
         nvs_close(handle);
     }
     // A corrupted selector must quarantine just this slot. An inconsistent
@@ -284,14 +293,14 @@ static bool put(unsigned slot, const AppRecord *record)
     }
     if (nvs_open("app_store", NVS_READWRITE, &handle) != ESP_OK) return false;
     size_t size = record_size(&wire);
-    bool ok = nvs_set_blob(handle, key, &wire, size) == ESP_OK && nvs_commit(handle) == ESP_OK;
+    bool ok = secure_set_blob(handle, "app_store", key, &wire, size) == ESP_OK && nvs_commit(handle) == ESP_OK;
     nvs_close(handle);
     if (!ok || !raw_get(slot, &saved, &found) || !found || memcmp(&saved, &wire, size)) return false;
     // The new reference or removal marker is durable. Retire old contents.
-    if (!record->bank) return erase_used(databases, legacy_base(slot, 1), 2 * DB_BANK_BYTES) &&
+    if (!record->bank) return (secure_store_enabled() || erase_used(databases, legacy_base(slot, 1), 2 * DB_BANK_BYTES)) &&
                               erase_used(blocks, zone_base(slot, 3), 2 * DB_ZONE_BYTES);
     if (previous && previous != record->database.bank) {
-        if (previous <= 2) return erase_used(databases, legacy_base(slot, 1), 2 * DB_BANK_BYTES);
+        if (previous <= 2) return !secure_store_enabled() && erase_used(databases, legacy_base(slot, 1), 2 * DB_BANK_BYTES);
         if (previous <= 4) return erase_used(blocks, zone_base(slot, previous), DB_ZONE_BYTES);
     }
     return true;

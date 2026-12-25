@@ -2,6 +2,8 @@
 
 Build an installable WebAssembly app with Rust or Go and a small declarative UI. The host supplies the font, layout, focus, input and rendering. This experimental SDK targets firmware with the `TUI1` extension to `tasc.events.v1`. Earlier countdown-only firmware needs a runtime upgrade once. The commands below compile the guest only.
 
+Use [Secure Storage](secure-storage.md) to require encryption at rest or keep small private records. See the [protected device and cartridge guide](../docs/secure-storage.md) for recovery and portability.
+
 ## Start a project
 
 Use Node.js 22.23.4 or newer with TypeScript stripping. From the Core root add this checkout’s CLI to the current shell. You can also use `node /path/to/core/sdk/cli.ts`.

@@ -121,3 +121,13 @@ dialog p{margin:14px 0;font-size:15px}
 #guest-actions { margin-top:10px }
 #guest-actions .core-hint { margin-top:12px }
 #guest-actions #data-access, #guest-actions .shortcuts:last-of-type button:last-child { grid-column:1/-1; width:100% }
+
+body[data-protected] #serial{display:none}
+#unlock-panel{max-width:510px;margin:12vh auto 0}
+#unlock-panel h1{font-size:clamp(28px,5vw,44px);line-height:1.04;letter-spacing:-.04em;margin:12px 0}
+#unlock-panel small:before{content:"";display:inline-block;width:9px;height:9px;margin-right:8px;background:#ff5626}
+#unlock-panel label,#cart-protection label{display:block;font-weight:600;margin-top:18px}
+#unlock-panel input,#cart-protection input{display:block;width:100%;margin:7px 0 12px;border:1px solid var(--fg);background:var(--bg);color:var(--fg);border-radius:3px;padding:12px;font:16px ui-monospace,monospace}
+#unlock-panel input:focus-visible,#cart-protection input:focus-visible{outline:2px solid #ff5626;outline-offset:3px}
+#unlock-device,#lock-device{color:var(--bg);background:var(--fg)}
+#lock-device{margin-bottom:14px}

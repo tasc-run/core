@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "organizer_store.h"
+#include "secure_store.h"
 #include "organizer.h"
 #include "organizer_record.h"
 #include "app_db.h"
@@ -110,7 +111,7 @@ static bool read_blob(const char *key, void *out, size_t size, bool *found)
     esp_err_t error = nvs_open("calendar", NVS_READONLY, &handle);
     size_t n = size;
     if (error == ESP_OK) {
-        error = nvs_get_blob(handle, key, out, &n);
+        error = secure_get_blob(handle, "calendar", key, out, &n);
         nvs_close(handle);
     }
     *found = error == ESP_OK;
@@ -124,9 +125,9 @@ static bool commit(const Reference *ref)
     size_t size = sizeof stored;
     ready = false;
     if (nvs_open("calendar", NVS_READWRITE, &handle) != ESP_OK) return false;
-    bool ok = nvs_set_blob(handle, "organizer_v1", ref, sizeof *ref) == ESP_OK &&
+    bool ok = secure_set_blob(handle, "calendar", "organizer_v1", ref, sizeof *ref) == ESP_OK &&
               nvs_commit(handle) == ESP_OK &&
-              nvs_get_blob(handle, "organizer_v1", &stored, &size) == ESP_OK &&
+              secure_get_blob(handle, "calendar", "organizer_v1", &stored, &size) == ESP_OK &&
               size == sizeof stored && !memcmp(ref, &stored, size);
     nvs_close(handle);
     if (ok) active = *ref;
@@ -143,7 +144,8 @@ static bool hash(const uint8_t *image, size_t length, uint8_t *digest)
 static bool read_snapshot(const Reference *ref, uint8_t *image)
 {
     uint8_t digest[32];
-    return esp_partition_read(partition, (ref->bank - 1) * DB_LIMIT, image, ref->length) == ESP_OK &&
+    return stored_size(ref->length) <= DB_LIMIT &&
+           secure_read(partition, (ref->bank - 1) * DB_LIMIT, ref->bank, image, ref->length) &&
            hash(image, ref->length, digest) && !memcmp(digest, ref->digest, sizeof digest);
 }
 
@@ -153,7 +155,7 @@ bool organizer_save(const uint8_t *records)
     uint8_t *image = calloc(1, DB_LIMIT + DB_PADDING);
     if (!image) return false;
     Reference next = {.version = 1, .bank = active.bank == INITIALIZING ? 1 : active.bank % BANKS + 1, .length = encode(image, records)};
-    bool ok = next.length && hash(image, next.length, next.digest);
+    bool ok = next.length && stored_size(next.length) <= DB_LIMIT && hash(image, next.length, next.digest);
     if (ok && !active.bank) {
         // Reserve erased space before any flash write. Power loss during first
         // import can then be retried without mistaking arbitrary bytes for ours.
@@ -165,7 +167,7 @@ bool organizer_save(const uint8_t *records)
     } else if (ok) {
         unsigned base = (next.bank - 1) * DB_LIMIT;
         ok = esp_partition_erase_range(partition, base, DB_LIMIT) == ESP_OK &&
-             esp_partition_write(partition, base, image, next.length) == ESP_OK &&
+             secure_write(partition, base, next.bank, image, next.length) &&
              read_snapshot(&next, image) && commit(&next);
     }
     free(image);

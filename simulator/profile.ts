@@ -37,11 +37,12 @@ const prototype: Resolver = {
   missing: (enabled, required) => (required & ~enabled) >>> 0,
 };
 
-export function capabilities(storage: boolean, core?: Resolver, allowed: readonly Feature[] = board.supported, lab?: LabState, policy = 0) {
+export function capabilities(storage: boolean, core?: Resolver, allowed: readonly Feature[] = board.supported, lab?: LabState, policy = 0, protectedStorage = false) {
   const runtime = core ?? prototype;
   const adapter = core ? adapters.core : adapters.cartridges;
   const writable = storage && (!lab || lab.storage === 'ready');
   const ready: Feature[] = adapter.filter(name => writable || name !== 'storage');
+  if (core && protectedStorage && writable && allowed.includes('storage')) ready.push('storage.protected');
   const supported: Feature[] = [...board.supported];
   if (lab) {
     if (lab.controller !== 'none') {
@@ -81,7 +82,7 @@ export function capabilities(storage: boolean, core?: Resolver, allowed: readonl
 
 export function showFeatures(profile: ReturnType<typeof capabilities>) {
   const labels: Partial<Record<Feature, string>> = {
-    epaper: 'e-paper', 'partial-refresh': 'partial refresh', wifi: 'Wi-Fi', bluetooth: 'Bluetooth', gnss: 'GNSS', lora: 'LoRa', imu: 'IMU', battery: 'battery gauge',
+    'storage.protected': 'encrypted storage', epaper: 'e-paper', 'partial-refresh': 'partial refresh', wifi: 'Wi-Fi', bluetooth: 'Bluetooth', gnss: 'GNSS', lora: 'LoRa', imu: 'IMU', battery: 'battery gauge',
   };
   for (const key of ['enabled', 'unavailable'] as const) {
     const target = document.getElementById(key + '-features')!;

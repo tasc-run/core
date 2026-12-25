@@ -2,7 +2,7 @@
 #pragma once
 #include "app_manager.h"
 
-enum { CART_APPS = 1, CART_NOTE = 2, CART_ORGANIZER = 4, CART_READ_ONLY = 8, CART_DATABASE = 16, CART_CONTACTS = 32 };
+enum { CART_APPS = 1, CART_NOTE = 2, CART_ORGANIZER = 4, CART_READ_ONLY = 8, CART_DATABASE = 16, CART_CONTACTS = 32, CART_PROTECTED = 64 };
 
 // The mounted image is volatile. The virtual media driver owns its durable copy.
 unsigned cart_flags(void);

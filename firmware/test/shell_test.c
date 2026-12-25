@@ -501,6 +501,14 @@ int main(void)
     send("feature imu\n");
     assert(!strcmp(output, "FEATURE imu enabled\n"));
     device_configure(QEMU_READY, FEATURE_ALL);
+    send("feature storage.protected\n");
+    assert(!strcmp(output, "FEATURE storage.protected unavailable\n"));
+    device_configure(QEMU_READY | FEATURE_STORAGE_PROTECTED, FEATURE_ALL);
+    send("feature storage.protected\n");
+    assert(!strcmp(output, "FEATURE storage.protected enabled\n"));
+    device_disable(FEATURE_STORAGE);
+    assert(device_missing(FEATURE_STORAGE_PROTECTED) == FEATURE_STORAGE_PROTECTED);
+    device_configure(QEMU_READY, FEATURE_ALL);
     send("features\n");
     assert(strstr(output, "DEVICE 1 lilygo-t-deck-pro "));
     assert(device_missing(FEATURE_DISPLAY | FEATURE_IMU) == FEATURE_IMU);

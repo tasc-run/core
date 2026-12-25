@@ -5,7 +5,8 @@ import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { cartridge } from './cartridge.mjs';
+import { cartridge, encryptedExport, importProtected } from './cartridge.mjs';
+import { createCode, parseKey } from '../../simulator/secure.ts';
 import { serialDiagnostic } from './console.mjs';
 import { compileSchema } from '../../sdk/sqlite.ts';
 import { sqliteCodec } from '../../simulator/wasm/sqlite.ts';
@@ -217,5 +218,31 @@ test('reject invalid names, phones and hidden bytes in the last Contacts window'
     assert.throws(() => validateContacts(rows));
     const contacts = Buffer.from(db.encode(contactsSchema(), rows)).toString('base64');
     await assert.rejects(encodeMedium({ ...medium, databases: { contacts } }), /[Cc]ontact/);
+  }
+});
+
+test('protected media and recovery copies stay sealed, and mismatched devices cannot mount them', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'tasc-sealed-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, 'card.tascart');
+  const first = await parseKey(createCode()), second = await parseKey(createCode());
+  const card = await cartridge(path, first);
+  const original = encryptedExport(path);
+  await assert.rejects(card.mount({ protected: false }, options), /mismatch/);
+  await assert.rejects(cartridge(path, second), /Cannot unlock/);
+  const { bytes } = await setup(t);
+  await assert.rejects(importProtected(path, bytes, first));
+  assert.deepEqual(encryptedExport(path), original);
+  const replacement = await (await cartridge(join(dir, 'new.tascart'), second)).export();
+  await importProtected(path, replacement, second);
+  assert.deepEqual(encryptedExport(path), Buffer.from(replacement));
+  const backups = readdirSync(dir).filter(name => name.endsWith('.bak'));
+  assert.equal(backups.length, 1);
+  assert.deepEqual(encryptedExport(join(dir, backups[0])), original);
+  for (const name of readdirSync(dir)) {
+    const saved = readFileSync(join(dir, name));
+    assert.equal(saved.includes('TASCART/'), false);
+    assert.equal(saved.includes('SQLite format 3'), false);
+    assert.equal(saved.subarray(0, 10).toString(), 'TASCSEC/1\n');
   }
 });

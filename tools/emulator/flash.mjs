@@ -54,11 +54,17 @@ function partitionTable(image) {
   return createHash('sha256').update(image.subarray(0x8000, 0x8c00)).digest('hex');
 }
 
-export function prepareFlash({ image }, path) {
+// Only a fresh emulator may opt in. Never relabel a legacy device with
+// recoverable plaintext, or open a protected device on an older monitor.
+const protectedMarker = Buffer.from('TASC-SECURE-1\n');
+const markerOffset = 0x220000;
+export function prepareFlash({ image }, path, secure = false) {
   if (partitionTable(image) !== organizerTable) throw new Error('Incompatible flash layout in firmware build.');
   const next = Buffer.from(image);
   if (existsSync(path)) {
     const previous = readFileSync(path);
+    const marked = previous.subarray(markerOffset, markerOffset + protectedMarker.length).equals(protectedMarker);
+    if (secure !== marked) throw Error('Device protection mismatch. Keep the existing flash and use its original profile.');
     const table = partitionTable(previous);
     if (table === organizerTable) {
       previous.copy(next, appsStart, appsStart);
@@ -73,6 +79,10 @@ export function prepareFlash({ image }, path) {
     }
     previous.copy(next, nvsStart, nvsStart, nvsEnd);
     if (previous.equals(next)) return;
+  } else if (secure) {
+    if (!next.subarray(nvsStart, nvsEnd).every(b => b === 0xff) ||
+        !next.subarray(appsStart).every(b => b === 0xff)) throw Error('Protected devices require erased user partitions');
+    protectedMarker.copy(next, markerOffset);
   }
   const temp = path + '.' + randomUUID() + '.tmp';
   try {

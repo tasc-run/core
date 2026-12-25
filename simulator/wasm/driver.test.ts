@@ -42,7 +42,7 @@ test('the browser binaries track both firmware sources and the compiler recipe',
 test('the browser and bundled Notes guests agree on the device contract', () => {
   assert.deepEqual(features, ['display', 'keyboard', 'touch', 'storage', 'clock', 'timer',
     'wifi', 'bluetooth', 'gnss', 'lora', 'imu', 'battery',
-    'epaper', 'monochrome', 'grayscale', 'color', 'partial-refresh', 'buttons', 'trackball']);
+    'epaper', 'monochrome', 'grayscale', 'color', 'partial-refresh', 'buttons', 'trackball', 'storage.protected']);
   for (const app of ['rust', 'go']) {
     const { requires, optional } = JSON.parse(read('../../firmware/apps/' + app + '.json').toString());
     assert.deepEqual(coreNotes, { requires, optional });

@@ -3,6 +3,8 @@ import { downloadName, mediaKey, mount, replaceMedium, type Cartridge, type Devi
 import { createMedium, decodeMedium, encodeMedium, from64, to64, validateOptions,
   MAX_FILE_BYTES, MAX_MEDIA_BYTES, type MediaFile } from '../media.ts';
 import { downloadApps } from './organizer.ts';
+import { secureOverhead } from '../secure.ts';
+import type { Protection } from './protected-panel.ts';
 
 const element = (id: string) => document.getElementById(id)!;
 const button = (id: string) => element(id) as HTMLButtonElement;
@@ -27,7 +29,7 @@ function download(name: string, bytes: Uint8Array<ArrayBuffer>) {
   setTimeout(() => URL.revokeObjectURL(link.href), 10000);
 }
 
-export function attachCartridge(canChange: () => boolean, restart: () => Promise<void>, launch: (line: string) => void) {
+export function attachCartridge(canChange: () => boolean, restart: () => Promise<void>, launch: (line: string) => void, protection?: Protection) {
   const panel = element('cartridge-lab') as HTMLDetailsElement;
   if (location.hash === '#cartridge-lab') panel.open = true;
   const message = element('card-message');
@@ -36,7 +38,7 @@ export function attachCartridge(canChange: () => boolean, restart: () => Promise
   const toggle = button('card-toggle');
   const upload = input('card-image');
   const attachment = input('card-file');
-  let active: Device = 'A';
+  let active: Device = protection?.device ?? 'A';
   let card: Cartridge | undefined;
   let release: (() => void) | undefined;
   let pending = false;
@@ -44,6 +46,10 @@ export function attachCartridge(canChange: () => boolean, restart: () => Promise
 
   function controls() {
     const busy = loading || pending;
+    if (protection) {
+      element('card-protection').hidden = !!card;
+      protection.controls(busy);
+    }
     for (const el of devices) {
       const current = el.dataset.device === active;
       el.setAttribute('aria-pressed', String(current));
@@ -64,7 +70,7 @@ export function attachCartridge(canChange: () => boolean, restart: () => Promise
     if (pending || loading) return;
     pending = true;
     controls();
-    try { await task(); }
+    try { await task(); await protection?.flush(); }
     catch (error) {
       message.textContent = error instanceof DOMException && error.name === 'QuotaExceededError'
         ? 'Browser storage full. The last saved cartridge is unchanged.'
@@ -82,7 +88,9 @@ export function attachCartridge(canChange: () => boolean, restart: () => Promise
       const save = document.createElement('button');
       save.textContent = 'Download';
       save.setAttribute('aria-label', 'Download ' + file.name);
+      save.hidden = !!protection;
       save.onclick = () => run(() => {
+        if (protection) return;
         card?.check();
         download(downloadName(file), from64(file.data));
       });
@@ -115,7 +123,7 @@ export function attachCartridge(canChange: () => boolean, restart: () => Promise
       ' · Revision ' + medium.generation + '. Eject before switching devices.';
     element('card-contacts-panel').hidden = !card.options.contacts;
     if (card.options.contacts) {
-      button('card-download-contacts').hidden = !medium.databases?.contacts;
+      button('card-download-contacts').hidden = !!protection || !medium.databases?.contacts;
       element('card-contacts-status').textContent = card.options.readOnly
         ? 'Read-only cartridge. Browse or search contacts.'
         : medium.databases?.contacts ? 'SQLite on cartridge · Up to 64 contacts.'
@@ -123,7 +131,7 @@ export function attachCartridge(canChange: () => boolean, restart: () => Promise
     }
     element('card-calculator').hidden = !card.options.database;
     if (card.options.database) {
-      button('card-download-database').hidden = !medium.databases?.calculator;
+      button('card-download-database').hidden = !!protection || !medium.databases?.calculator;
       element('card-database-status').textContent = card.options.readOnly
         ? 'Read-only cartridge. New results will not be saved.'
         : medium.databases?.calculator ? 'SQLite on cartridge · Last 10 operations.'
@@ -132,13 +140,13 @@ export function attachCartridge(canChange: () => boolean, restart: () => Promise
   }
 
   button('card-download-contacts').onclick = () => run(() => {
-    if (!card?.options.contacts) return;
+    if (protection || !card?.options.contacts) return;
     const image = card.medium.databases?.contacts;
     if (image) download('contacts.sqlite', from64(image));
   });
 
   button('card-download-database').onclick = () => run(() => {
-    if (!card?.options.database) return;
+    if (protection || !card?.options.database) return;
     const image = card.medium.databases?.calculator;
     if (image) download('calculator.sqlite', from64(image));
   });
@@ -146,6 +154,7 @@ export function attachCartridge(canChange: () => boolean, restart: () => Promise
   toggle.onclick = () => run(async () => {
     if (card) {
       if (!canChange()) return;
+      await protection?.closeCard();
       eject();
       message.textContent = 'Ejected. Local apps and data are active. Choose another device or export this cartridge.';
     } else {
@@ -155,15 +164,22 @@ export function attachCartridge(canChange: () => boolean, restart: () => Promise
       validateOptions(options);
       const unlock = await acquire();
       try {
-        let snapshot = localStorage.getItem(mediaKey);
+        const storage = protection ? (await protection.openCard()).volume.store : localStorage;
+        let snapshot = storage.getItem(mediaKey);
         if (snapshot === null) {
           const medium = await createMedium(await downloadApps());
-          snapshot = replaceMedium(localStorage, null, medium);
+          snapshot = replaceMedium(storage, null, medium);
+          await protection?.flush();
         } else await encodeMedium(JSON.parse(snapshot));
         if (!canChange()) return;
-        card = mount(localStorage, snapshot, options, saved);
+        card = mount(storage, snapshot, options, saved);
         release = unlock;
-      } finally { if (!card) unlock(); }
+      } finally {
+        if (!card) {
+          unlock();
+          await protection?.closeCard();
+        }
+      }
       element('card-source').textContent = options.apps
         ? 'Run directly from the cartridge. No device slot used.'
         : 'Using local copies. Install missing apps in Organizer packages.';
@@ -174,6 +190,7 @@ export function attachCartridge(canChange: () => boolean, restart: () => Promise
   });
   for (const el of devices) el.onclick = () => run(async () => {
     if (card || !canChange()) return;
+    if (protection) return protection.lock(el.dataset.device as Device);
     active = el.dataset.device as Device;
     message.textContent = 'Device ' + active + ' · Local apps and data are active.';
     await restart();
@@ -182,6 +199,12 @@ export function attachCartridge(canChange: () => boolean, restart: () => Promise
     el.onclick = () => { if (card) launch(el.dataset.open!); };
 
   button('card-export').onclick = () => run(async () => {
+    if (protection) {
+      await protection.flush();
+      download('protected.tascart', protection.export());
+      message.textContent = 'Encrypted cartridge exported. Keep the recovery code separately.';
+      return;
+    }
     const snapshot = localStorage.getItem(mediaKey);
     if (!snapshot) throw Error('Insert a cartridge first.');
     const medium = JSON.parse(snapshot);
@@ -195,11 +218,14 @@ export function attachCartridge(canChange: () => boolean, restart: () => Promise
     const file = upload.files?.[0];
     upload.value = '';
     if (!file || card) return;
-    if (file.size > MAX_MEDIA_BYTES) throw Error('Cartridge exceeds 3 MiB.');
-    const medium = await decodeMedium(new Uint8Array(await file.arrayBuffer()));
+    if (file.size > MAX_MEDIA_BYTES + (protection ? secureOverhead : 0)) throw Error('Cartridge exceeds 3 MiB.');
+    const bytes = new Uint8Array(await file.arrayBuffer());
     const unlock = await acquire();
     try {
-      const stored = localStorage.getItem(mediaKey);
+      const opened = await protection?.openCard(bytes);
+      const medium = opened ? opened.medium! : await decodeMedium(bytes);
+      const storage = opened ? opened.volume.store : localStorage;
+      const stored = storage.getItem(mediaKey);
       if (stored) {
         const old = JSON.parse(stored);
         if (old.id === medium.id && (old.generation > medium.generation ||
@@ -208,9 +234,10 @@ export function attachCartridge(canChange: () => boolean, restart: () => Promise
         if (stored === JSON.stringify(medium)) { message.textContent = 'This cartridge is already available.'; return; }
         if (!confirm('Replace the browser cartridge with ' + file.name + '? Export the current cartridge first if you need to keep it.')) return;
       }
-      replaceMedium(localStorage, stored, medium);
+      replaceMedium(storage, stored, medium);
+      await protection?.flush();
       message.textContent = 'Imported revision ' + medium.generation + '. Choose Insert cartridge.';
-    } finally { unlock(); }
+    } finally { unlock(); await protection?.closeCard(); }
   });
 
   for (const el of panel.querySelectorAll<HTMLButtonElement>('[data-add]')) el.onclick = () => {

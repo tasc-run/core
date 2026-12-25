@@ -681,6 +681,10 @@ static const char *finish(const char *current, char *restored)
         free(owned);
         return "Cannot change app ABI on update";
     }
+    if ((apps[slot].required & FEATURE_STORAGE_PROTECTED) && !(app.required & FEATURE_STORAGE_PROTECTED)) {
+        free(owned);
+        return "Cannot drop protected storage on update";
+    }
     if (app.revision <= apps[slot].revision) {
         free(owned);
         return "Update requires a higher revision";

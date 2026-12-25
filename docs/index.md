@@ -2,6 +2,8 @@
 
 Early development — establishing the foundations.
 
+[Try Secure Storage](secure-storage.md) with separate device and cartridge recovery codes. Existing profiles remain unencrypted.
+
 The implemented host tool checks a decoded JSON manifest and prints its application IDs in order. The [cartridge format](https://github.com/tasc-run/specs/blob/main/rfcs/0001-cartridge-manifest.md) is experimental. No code is installed, fetched or executed from a manifest.
 
 ## Try it locally

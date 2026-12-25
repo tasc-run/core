@@ -165,7 +165,7 @@ test('Device separates four capability states on the correct page for every feat
   const pages = [
     ['display', 'epaper', 'monochrome', 'grayscale', 'color', 'partial-refresh'],
     ['keyboard', 'touch', 'buttons', 'trackball'],
-    ['storage', 'clock', 'timer'],
+    ['storage', 'clock', 'timer', 'storage.protected'],
     ['battery', 'gnss', 'imu'],
     ['wifi', 'bluetooth', 'lora'],
   ] as const;

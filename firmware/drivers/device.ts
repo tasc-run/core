@@ -2,7 +2,8 @@
 // Stable bit positions in a .tasc header and in the guest feature query. Append only.
 export const features = ['display', 'keyboard', 'touch', 'storage', 'clock', 'timer',
   'wifi', 'bluetooth', 'gnss', 'lora', 'imu', 'battery',
-  'epaper', 'monochrome', 'grayscale', 'color', 'partial-refresh', 'buttons', 'trackball'] as const;
+  'epaper', 'monochrome', 'grayscale', 'color', 'partial-refresh', 'buttons', 'trackball',
+  'storage.protected'] as const;
 export type Feature = typeof features[number];
 
 export function featureMask(names: readonly Feature[]) {
@@ -52,7 +53,7 @@ export const board = {
   sensors: { gnss: 'MIA-M10Q', imu: 'BHI260AP' },
   supported: ['display', 'keyboard', 'touch', 'storage', 'clock', 'timer',
     'wifi', 'bluetooth', 'gnss', 'lora', 'imu', 'battery',
-    'epaper', 'monochrome', 'grayscale', 'partial-refresh'],
+    'epaper', 'monochrome', 'grayscale', 'partial-refresh', 'storage.protected'],
 } as const satisfies BoardProfile;
 
 // These adapters expose virtual input and a framebuffer. No radio or sensor driver is active.

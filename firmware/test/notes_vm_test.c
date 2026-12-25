@@ -413,6 +413,32 @@ static void check_events(const NotesStorage *drivers)
     puts("PASS event packages, timers, grant reset, private checkpoints and Notes isolation");
 }
 
+static void check_protected_update(void)
+{
+    static uint8_t bytes[APP_BYTES];
+    char text[NOTE_BYTES + 1] = {0};
+    size_t size = read_timer("../examples/secure-note/dist/secure-note.tasc", bytes);
+    upload(bytes, size, "secure-note", false);
+    assert(!manager_command("commit", stored, text));
+    device_configure(QEMU_READY | FEATURE_STORAGE_PROTECTED, FEATURE_ALL);
+    upload(bytes, size, "secure-note", false);
+    assert(manager_command("commit", stored, text) && event_access(true));
+    assert(event_input("key-83") && !strcmp(event_widgets()->value, "Staged"));
+    size = read_timer("../examples/secure-note/dist/secure-note-go.tasc", bytes);
+    const uint8_t high = bytes[50];
+    bytes[50] &= ~(FEATURE_STORAGE_PROTECTED >> 16);
+    upload(bytes, size, "secure-note", true);
+    assert(!manager_command("commit", stored, text));
+    assert(event_input("key-82") && !strcmp(event_widgets()->value, "Present"));
+    bytes[50] = high;
+    upload(bytes, size, "secure-note", true);
+    assert(manager_command("commit", stored, text));
+    assert(event_input("key-82") && !strcmp(event_widgets()->value, "Present"));
+    assert(manager_command("remove secure-note", stored, text));
+    device_configure(QEMU_READY, FEATURE_ALL);
+    puts("PASS mandatory protected storage, downgrade refusal and Rust to Go secret update");
+}
+
 static void check_portable_history(void)
 {
     char text[NOTE_BYTES + 1];
@@ -688,6 +714,7 @@ int main(void)
     device_configure(QEMU_READY, FEATURE_ALL);
     check_cartridge(&drivers);
     check_events(&drivers);
+    check_protected_update();
     check_widgets(&drivers);
     fail_hash = true;
     assert(manager_start(&drivers, &store, text) && !manager_available());

@@ -65,7 +65,7 @@ export async function parity(layout, path) {
         data = { detail: frame.output[index + 1], target: 'esp32s3' };
       }
       const reference = state.page === 'Device'
-        ? render.device(state.selection, display.size, 0x17fff, 0x302f, 0x302f)
+        ? render.device(state.selection, display.size, 0x97fff, 0x302f, 0x302f)
         : state.page === 'Power' ? render.power(state.selection, display.size, power, 0xffffffff)
         : state.page === 'Sleep' ? render.sleep(display.size)
         : render.system(state, display.size, data, display);

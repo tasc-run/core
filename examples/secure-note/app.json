@@ -1,0 +1,9 @@
+{
+  "format": "tasc.app.v1",
+  "id": "secure-note",
+  "revision": 1,
+  "abi": "tasc.events.v1",
+  "permissions": ["data.read", "data.write"],
+  "requires": ["display", "storage", "storage.protected"],
+  "optional": ["keyboard", "touch"]
+}

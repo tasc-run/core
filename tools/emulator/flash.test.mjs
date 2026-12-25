@@ -240,3 +240,22 @@ test('upgrade an appblocks device only into erased organizer space and preserve 
   assert.throws(() => prepareFlash(layout, path), { code: 'EEXIST' });
   assert.ok(readFileSync(path).equals(old));
 });
+
+test('protected provisioning needs blank user partitions and never changes an existing profile in place', t => {
+  const { path, layout } = fixture(t);
+  for (const offset of [0x9000, 0x110000, 0x260000, 0x3e0000]) {
+    const dirty = image();
+    dirty[offset] = 0;
+    assert.throws(() => prepareFlash({ image: dirty }, path, true), /erased/);
+    assert.equal(existsSync(path), false);
+  }
+  prepareFlash(layout, path, true);
+  const bytes = readFileSync(path);
+  assert.equal(bytes.subarray(0x220000, 0x22000e).toString(), 'TASC-SECURE-1\n');
+  assert.throws(() => prepareFlash(layout, path), /protection mismatch/);
+  prepareFlash(layout, path, true);
+  assert.ok(bytes.equals(readFileSync(path)));
+  writeFileSync(path, layout.image);
+  assert.throws(() => prepareFlash(layout, path, true), /protection mismatch/);
+  assert.ok(layout.image.equals(readFileSync(path)));
+});

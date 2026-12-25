@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "cartridge.h"
+#ifdef ESP_PLATFORM
+#include "secure_store.h"
+#endif
 #include "core.h"
 #include "organizer.h"
 #include "organizer_record.h"
@@ -279,10 +282,17 @@ const char *cart_command(char *command, bool trusted_notes, const char *current,
     if (!strncmp(command, "begin ", 6)) {
         cart_abort();
         const char *s = command + 6;
-        if (!*s || strlen(s) > 2 || strspn(s, "0123456789") != strlen(s)) return "Invalid cartridge flags";
+        if (!*s || strlen(s) > 3 || strspn(s, "0123456789") != strlen(s)) return "Invalid cartridge flags";
         unsigned flags = strtoul(s, NULL, 10);
         const unsigned sources = CART_APPS | CART_NOTE | CART_ORGANIZER | CART_DATABASE | CART_CONTACTS;
-        if ((flags & ~(sources | CART_READ_ONLY)) || !(flags & sources)) return "Invalid cartridge flags";
+        // Only a trusted protected monitor may bind a protected medium. Never
+        // degrade a protected device to an unencrypted cartridge on an older host.
+#ifdef ESP_PLATFORM
+        if (!!(flags & CART_PROTECTED) != secure_store_enabled()) return "Cartridge protection mismatch";
+#else
+        if (flags & CART_PROTECTED) return "Unsupported cartridge protection";
+#endif
+        if ((flags & ~(sources | CART_READ_ONLY | CART_PROTECTED)) || !(flags & sources)) return "Invalid cartridge flags";
         media = calloc(1, sizeof *media);
         if (!media) return "Insufficient cartridge RAM";
         media->flags = flags;

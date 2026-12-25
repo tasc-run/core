@@ -32,14 +32,14 @@ test('long Contacts fields fit UART lines without partially accepting invalid ed
 });
 
 test('the monitor accepts one known device and a subset of its supported features', () => {
-  const report = 'DEVICE 1 lilygo-t-deck-pro 00017fff 0000000f LILYGO T-Deck Pro';
+  const report = 'DEVICE 1 lilygo-t-deck-pro 00097fff 0000000f LILYGO T-Deck Pro';
   const profile = deviceReport(['Home', report]);
   assert.equal(profile.model, 'LILYGO T-Deck Pro');
   assert.deepEqual(profile.enabled, ['display', 'keyboard', 'touch', 'storage']);
   assert.ok(profile.supported.includes('gnss'));
   for (const lines of [[], [report, report], [report.replace('DEVICE 1', 'DEVICE 2')],
     [report.replace('Pro', 'Plus')], [report.replace('0000000f', '00008000')],
-    [report.replace('00017fff', '00000aff')]]) {
+    [report.replace('00097fff', '00000aff')]]) {
     assert.throws(() => deviceReport(lines), /Invalid device/);
   }
 });

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 import { eventQueries, widgetEvents, type RowDatabase } from './query.ts';
+import { featureMask } from '../../firmware/drivers/device.ts';
+import { isProtectedDevice } from './protected.ts';
 import { createUI } from '../wasm/ui.ts';
 import { layoutFor } from '../caret.ts';
 
@@ -73,11 +75,13 @@ export async function openWidgets(bytes: ArrayBuffer, pin: string, enabled: () =
       ![1, 3].includes(header.getUint8(6)) || header.getUint32(8, true) !== body.byteLength - 56 ||
       (required & 9) !== 9 || (required & optional))
     throw Error('Invalid UI package header');
-  const check = () => { if (required & ~enabled()) throw Error('Required service unavailable'); };
+  const protectedBit = featureMask(['storage.protected']);
+  const available = () => isProtectedDevice(storage) ? enabled() : enabled() & ~protectedBit;
+  const check = () => { if (required & ~available()) throw Error('Required service unavailable'); };
   check();
   const queries = eventQueries((): Guest => wasm);
   const { instance } = await WebAssembly.instantiate(body.slice(56), {
-    tasc: { query: queries.query, page: queries.page, feature(bit: number) { return +(!!bit && !(bit & (bit - 1)) && !!(bit & enabled() & (required | optional))); } },
+    tasc: { query: queries.query, page: queries.page, feature(bit: number) { return +(!!bit && !(bit & (bit - 1)) && !!(bit & available() & (required | optional))); } },
   });
   const wasm = instance.exports as unknown as Guest;
   wasm._initialize?.();
@@ -91,16 +95,25 @@ export async function openWidgets(bytes: ArrayBuffer, pin: string, enabled: () =
   if (!/^[a-z][a-z0-9-]*$/.test(id)) throw Error('Invalid app ID');
   const key = 'tasc.app.' + id + '.data.v1';
   const writable = !!(header.getUint8(6) & 2);
+  if (id === 'secure-note' && (!(required & protectedBit) || !writable ||
+      !Object.values(secureNoteReleases).some(release => release.pin === pin)))
+    throw Error('Secure Note requires a reviewed protected release');
   const database = storage && !('getItem' in storage) ? storage : undefined;
   if (database && (id !== database.owner || !Object.values(releases[database.owner]).some(release => release.pin === pin)))
     throw Error('This package cannot access this cartridge database');
   queries.open(writable, key, storage && 'getItem' in storage ? storage : undefined, database);
+  function confirmPersistence() {
+    if ((required & protectedBit) && writable && !queries.persistent) throw Error('Protected storage unavailable');
+  }
+  confirmPersistence();
   const step = widgetEvents(wasm, queries, (offset, limit) => text(memory(), offset, limit));
   let current = step(0);
   function dispatch(event: number, value = 0) {
     check();
     database?.check();
-    current = step(event, value);
+    const next = step(event, value);
+    confirmPersistence();
+    current = next;
   }
   const pointer = wasm.tasc_ui() >>> 0;
   const descriptor = memory().slice(pointer, pointer + 144);
@@ -162,7 +175,12 @@ export const contactsReleases = {
   rust: { url: '../contacts.tasc', pin: 'a5ba8130c1acebf583c6060c1baed701d253955cf91a0b4626bf5bdb6e7b4b75' },
   go: { url: '../contacts-go.tasc', pin: '318250ce67abeecbf5b9c69566fa7944f8c9edd9fa6f2bc5bed71b7e9dd0504a' },
 } as const;
-const releases = { calculator: calculatorReleases, ledger: ledgerReleases, contacts: contactsReleases };
+export const secureNoteReleases = {
+  rust: { url: '../secure-note.tasc', pin: '7ea19401e80ea0d2cb681e6d58f4122faaef4f146e4edb3b3864ab7cb56170a6' },
+  go: { url: '../secure-note-go.tasc', pin: '76fd60f25d4075adf7d94916dc084f2949fc566e72b2bdf4e5cb110353dd623d' },
+} as const;
+const releases = { calculator: calculatorReleases, ledger: ledgerReleases, contacts: contactsReleases,
+  'secure-note': secureNoteReleases };
 export type WidgetName = keyof typeof releases;
 
 export function loadCalculator(language: keyof typeof calculatorReleases, enabled = () => 15) {
@@ -174,7 +192,7 @@ export async function loadWidget(name: WidgetName, language: keyof typeof calcul
   const {url, pin} = releases[name][language];
   const response = await fetch(new URL(url, import.meta.url));
   if (!response.ok) throw Error('Cannot load ' + name);
-  if (storage === undefined) {
+  if (storage === undefined && name !== 'secure-note') {
     try { storage = window.localStorage; } catch { /* Memory-only when storage is disabled. */ }
   }
   return openWidgets(await response.arrayBuffer(), pin, enabled, storage ?? undefined);

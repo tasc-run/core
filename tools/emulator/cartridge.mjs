@@ -6,7 +6,9 @@ import { dirname } from 'node:path';
 const container = import.meta.dirname === '/emulator';
 const { appIds, databaseIds, createMedium, validateOptions, decodeMedium, encodeMedium, MAX_MEDIA_BYTES } =
   await import(container ? '/simulator/media.ts' : '../../simulator/media.ts');
-export { MAX_MEDIA_BYTES };
+const { sealBytes, openBytes, secureOverhead, parseKey } =
+  await import(container ? '/simulator/secure.ts' : '../../simulator/secure.ts');
+export { MAX_MEDIA_BYTES, parseKey, secureOverhead };
 
 // Keep the original Calculator switch compatible with TASCART/2 monitor clients.
 export function selectedDatabase(options, id) {
@@ -15,7 +17,7 @@ export function selectedDatabase(options, id) {
 
 function read(path) {
   try {
-    if (statSync(path).size > MAX_MEDIA_BYTES) throw Error('Oversized cartridge');
+    if (statSync(path).size > MAX_MEDIA_BYTES + secureOverhead) throw Error('Oversized cartridge');
     return readFileSync(path);
   } catch (error) {
     if (error.code === 'ENOENT') return null;
@@ -64,17 +66,62 @@ async function sendFile(device, id, bytes, app = false) {
 
 const locked = new Set();
 const failedWrite = 'Portable save unconfirmed. Eject and check the cartridge before editing again.';
-export async function cartridge(path) {
+export function encryptedExport(path) {
+  const raw = read(path);
+  if (!raw || !raw.subarray(0, 10).equals(Buffer.from('TASCSEC/1\n'))) throw Error('No encrypted cartridge available.');
+  return raw;
+}
+
+// The caller must explicitly confirm an import. With another cartridge
+// code the old volume is opaque. Preserve its ciphertext before replacing it.
+export async function importProtected(path, source, key) {
+  const prior = read(path);
+  const bytes = Buffer.from(source);
+  const clear = await openBytes(bytes, key, 'cartridge');
+  let next;
+  try { next = await decodeMedium(clear); } finally { clear.fill(0); }
+  if (locked.has(path)) throw Error('Eject the cartridge first.');
+  if (prior?.equals(bytes)) return;
+  if (prior) {
+    encryptedExport(path);
+    let old;
+    try { old = await openBytes(prior, key, 'cartridge'); } catch { /* different cartridge code */ }
+    if (old) {
+      try {
+        const original = await decodeMedium(old);
+        if (original.id === next.id && next.generation <= original.generation)
+          throw Error('Stale or conflicting cartridge generation.');
+      } finally { old.fill(0); }
+    }
+  }
+  if (locked.has(path)) throw Error('Eject the cartridge first.');
+  publish(path, prior, bytes, true);
+}
+
+export async function cartridge(path, key) {
+  const encode = async m => {
+    const bytes = await encodeMedium(m);
+    if (!key) return Buffer.from(bytes);
+    try { return Buffer.from(await sealBytes(bytes, key, 'cartridge')); }
+    finally { bytes.fill(0); }
+  };
+  const decode = async bytes => {
+    if (!key) return decodeMedium(bytes);
+    const clear = await openBytes(bytes, key, 'cartridge');
+    try { return await decodeMedium(clear); }
+    finally { clear.fill(0); }
+  };
   let medium, raw, owner, options, fault;
   try {
     raw = read(path);
     if (raw === null) {
-      const initial = Buffer.from(await encodeMedium(await factory()));
+      const initial = await encode(await factory());
       publish(path, null, initial);
       raw = initial;
     }
-    medium = await decodeMedium(raw);
+    medium = await decode(raw);
   } catch {
+    if (key) throw Error('Cannot unlock cartridge. Check the code and saved copy.');
     fault = 'Cannot open cartridge. Original file preserved. Check the file or import a verified copy.';
   }
 
@@ -106,7 +153,7 @@ export async function cartridge(path) {
       const update = databaseIds.includes(parts[1])
         ? { databases: { ...medium.databases, [parts[1]]: value } } : { [parts[1]]: value };
       const next = { ...medium, ...update, generation: medium.generation + 1 };
-      const bytes = Buffer.from(await encodeMedium(next));
+      const bytes = await encode(next);
       publish(path, raw, bytes);
       medium = next;
       raw = bytes;
@@ -120,6 +167,7 @@ export async function cartridge(path) {
     status() {
       return {
         id: medium?.id ?? '', generation: medium?.generation ?? 0,
+        ...(key ? { protected: true } : {}),
         mounted: !!owner, options: options ? { ...options } : null,
         apps: medium ? [...appIds] : [],
         ...Object.fromEntries(databaseIds.map(id => [id + 'Bytes',
@@ -132,6 +180,7 @@ export async function cartridge(path) {
     async mount(device, requested) {
       validateOptions(requested);
       detached();
+      if (!!key !== !!device.protected) throw Error('Cartridge protection mismatch');
       if (device.mediaWrite) throw Error('This device already has a cartridge.');
       ensureCurrent();
       locked.add(path);
@@ -139,7 +188,7 @@ export async function cartridge(path) {
       owner = device;
       try {
         const flags = +options.apps + 2 * options.note + 4 * options.organizer + 8 * options.readOnly +
-          (options.database ? 16 : 0) + (options.contacts ? 32 : 0);
+          (options.database ? 16 : 0) + (options.contacts ? 32 : 0) + (key ? 64 : 0);
         await device.pm('cart begin ' + flags);
         if (options.apps) for (const id of appIds) await sendFile(device, id, Buffer.from(medium.apps[id], 'base64'), true);
         if (options.note && medium.note) await sendFile(device, 'note', Buffer.from(medium.note));
@@ -157,6 +206,11 @@ export async function cartridge(path) {
         throw error;
       }
     },
+    // Called after terminating the attached QEMU process on lock.
+    disconnect(device) {
+      if (owner && owner === device) release();
+      if (key) { medium = undefined; fault = 'Locked'; }
+    },
     async eject(device) {
       if (!owner || owner !== device) throw Error('Cartridge not on this device');
       await device.pm('cart eject');
@@ -165,17 +219,19 @@ export async function cartridge(path) {
         medium = undefined;
         try {
           raw = read(path);
-          medium = await decodeMedium(raw);
+          medium = await decode(raw);
           fault = undefined;
         } catch { fault = 'Cannot reload cartridge. Check the last confirmed copy.'; }
       }
     },
     database(id) {
+      if (key) throw Error('Only encrypted cartridge exports are available.');
       if (!owner || !selectedDatabase(options, id) || !medium.databases?.[id]) throw Error('No mounted app database');
       ensureCurrent();
       return Buffer.from(medium.databases[id], 'base64');
     },
     readFile(index) {
+      if (key) throw Error('Only encrypted cartridge exports are available.');
       if (!owner || !Number.isInteger(index) || !medium.files[index]) throw Error('File unavailable');
       ensureCurrent();
       return Buffer.from(medium.files[index].data, 'base64');
@@ -188,7 +244,7 @@ export async function cartridge(path) {
     async import(bytes) {
       detached();
       const source = Buffer.from(bytes);
-      const next = await decodeMedium(source);
+      const next = await decode(source);
       detached();
       if (raw?.equals(source)) return;
       if (medium?.id === next.id && next.generation <= medium.generation)

@@ -4,8 +4,12 @@ import { caretAt, launcherRows, layoutFor } from '../../simulator/caret.ts';
 import { clockHit, navigate, settingsHit } from '../../simulator/input.ts';
 import type { MountOptions, MediaFile } from '../../simulator/media.ts';
 
+const protectedMode = document.body.hasAttribute('data-protected');
+const cartCode = document.querySelector<HTMLInputElement>('#cart-code')!;
+let session = '';
 type Core = 'rust' | 'tinygo';
 type Cartridge = {
+  exists?: boolean;
   id: string; generation: number; mounted: boolean; options: MountOptions | null; calculatorBytes: number; contactsBytes: number;
   apps: string[]; files: (Omit<MediaFile, 'data'> & { size: number })[]; error?: string;
 };
@@ -157,7 +161,7 @@ function schedulePreview() {
       try {
         const response = await fetch('/input/preview', {
           method: 'POST',
-          headers: { 'X-Tasc-Console': '1', 'X-Tasc-Revision': revision, 'Content-Type': 'application/json' },
+          headers: { 'X-Tasc-Console': '1', 'X-Tasc-Session': session, 'X-Tasc-Revision': revision, 'Content-Type': 'application/json' },
           body: JSON.stringify(payload), signal: AbortSignal.timeout(20000),
         });
         if (version !== previewVersion) return;
@@ -416,7 +420,10 @@ function renderCartridge({ cartridge: media, unit }: Pick<Device, 'unit' | 'cart
   document.querySelector('#cart-state')!.textContent = media.error ? 'Check media'
     : media.mounted ? 'Device ' + unit + (options?.readOnly ? ' · Read only' : ' · Inserted') : 'Ejected';
   document.querySelector('#cart-info')!.textContent = media.error ||
-    media.id.slice(0, 8) + ' · Revision ' + media.generation + ' · ' + media.apps.join(', ');
+    (protectedMode && !media.mounted ? 'Protected cartridge · Locked' :
+      media.id.slice(0, 8) + ' · Revision ' + media.generation + ' · ' + media.apps.join(', '));
+  document.querySelector<HTMLElement>('#cart-protection')!.hidden = !protectedMode || media.mounted;
+  document.querySelector<HTMLButtonElement>('#generate-cart')!.hidden = !!media.exists;
   if (options) {
     for (const key of Object.keys(choices) as (keyof MountOptions)[]) choices[key].checked = !!options[key];
   }
@@ -435,7 +442,7 @@ function renderCartridge({ cartridge: media, unit }: Pick<Device, 'unit' | 'cart
           active?.event?.id === id && active.event.access === 'write' ? 'Saving enabled until ejection.' :
             'Open ' + title + ' and choose Enable saving to make changes.');
     open.hidden = !installed;
-    download.hidden = !size;
+    download.hidden = protectedMode || !size;
   }
   document.querySelector<HTMLElement>('#cart-open')!.hidden = !options?.apps;
   document.querySelector<HTMLElement>('#cart-transfer')!.hidden = media.mounted;
@@ -444,7 +451,7 @@ function renderCartridge({ cartridge: media, unit }: Pick<Device, 'unit' | 'cart
       'Eject before switching device, restarting or installing a local copy in App Manager.'
     : 'Unchecked items use this device. Install Contacts or Calculator on both devices to use its portable database. To edit a portable note, allow writing in Notes before insertion.';
   if (previous?.id === media.id && previous.mounted === media.mounted && previous.generation === media.generation) return;
-  cartFiles.hidden = !media.files.length;
+  cartFiles.hidden = protectedMode || !media.files.length;
   cartFiles.replaceChildren();
   for (const [index, attachment] of media.files.entries()) {
     const row = document.createElement('li');
@@ -475,7 +482,7 @@ cartSource.onchange = () => {
   const source = cartSource.files?.[0];
   cartSource.value = '';
   if (!source) return;
-  if (!/\.tascart$/i.test(source.name) || !source.size || source.size > 3 * 1024 * 1024) {
+  if (!/\.tascart$/i.test(source.name) || !source.size || source.size > 3 * 1024 * 1024 + (protectedMode ? 78 : 0)) {
     cartResult.textContent = 'Choose a .tascart file up to 3 MiB.';
     return;
   }
@@ -515,7 +522,7 @@ function updateControls() {
   if (readOnly) document.querySelector<HTMLButtonElement>('[data-key=erase-history]')!.disabled = true;
   cartEject.disabled = busy || !mounted;
   cartImport.disabled = busy || !active || !!mounted;
-  cartExport.disabled = cartImport.disabled || !!active?.cartridge.error;
+  cartExport.disabled = cartImport.disabled || !!active?.cartridge.error || (protectedMode && !active?.cartridge.exists);
   for (const button of cartFiles.querySelectorAll('button')) button.disabled = busy || !mounted;
   openManager.disabled = busy || asleep || !active || !!mounted;
   notes.disabled = busy || asleep || !active?.package;
@@ -606,7 +613,7 @@ apply.addEventListener('click', () => {
 });
 
 async function send(key: string, payload?: string | File | ArrayBuffer, digest?: string) {
-  if (busy) return;
+  if (busy || (protectedMode && !session)) return;
   const switching = key.startsWith('boot-') || key.startsWith('device-');
   const media = key.startsWith('cart-');
   const download = key === 'cart-export' || key === 'cart-calculator-db' || key === 'cart-contacts-db' || key.startsWith('cart-file-');
@@ -634,6 +641,14 @@ async function send(key: string, payload?: string | File | ArrayBuffer, digest?:
   if ((switching || (media && !download)) &&
       ((page === 'Calendar' && active?.calendar.mode) || page === 'Clock' || !contactInput.hidden) &&
       !confirm('Leave this editor? Unsaved changes will be lost.')) return;
+  if (protectedMode && key.startsWith('device-')) return lockMonitor(key.slice(-1).toUpperCase());
+  const needsCode = protectedMode && (key === 'cart-mount' || key === 'cart-import');
+  if (needsCode && !/^[a-f0-9]{64}$/i.test(cartCode.value)) {
+    cartResult.textContent = 'Enter the 64 digits of the cartridge recovery code.';
+    cartCode.focus();
+    return;
+  }
+  if (needsCode && cartCode.type === 'text' && !confirm('Have you saved the separate cartridge recovery code?')) return;
   busy = true;
   let release!: () => void;
   transaction = new Promise<void>(resolve => { release = resolve; });
@@ -649,13 +664,19 @@ async function send(key: string, payload?: string | File | ArrayBuffer, digest?:
   if (media) cartResult.textContent = key === 'cart-mount' ? 'Checking cartridge…' : 'Reading cartridge…';
   try {
     await pendingPreview;
-    const body = payload instanceof File ? await payload.arrayBuffer() : payload;
-    const headers: Record<string, string> = { 'X-Tasc-Console': '1', 'X-Tasc-Revision': revision };
+    let body = payload instanceof File ? await payload.arrayBuffer() : payload;
+    if (needsCode) {
+      body = await new Blob([cartCode.value, body!]).arrayBuffer();
+      cartCode.value = '';
+      cartCode.type = 'password';
+    }
+    const headers: Record<string, string> = { 'X-Tasc-Console': '1', 'X-Tasc-Session': session, 'X-Tasc-Revision': revision };
     if (digest) headers['X-Tasc-Digest'] = digest;
     const response = await fetch('/input/' + key, {
       method: 'POST', headers, body: key === 'save' ? note.value : body,
       signal: AbortSignal.timeout(switching ? 360000 : managing || media ? 120000 : 20000),
     });
+    if (protectedMode && response.status === 401) return location.reload();
     if (response.status === 422 && response.headers.get('Content-Type')?.startsWith('application/json')) {
       const error: Pick<Frame, 'revision' | 'cartridge' | 'unit'> & { message: string } = await response.json();
       revision = error.revision;
@@ -721,10 +742,11 @@ async function send(key: string, payload?: string | File | ArrayBuffer, digest?:
       : key === 'cart-eject' ? 'Ejected. Choose another device or export the cartridge.' : '';
     renderProfile(frame.device);
     renderApps(active);
-    output.textContent = [...boot, ...lines].join('\n');
+    output.textContent = protectedMode ? '' : [...boot, ...lines].join('\n');
     output.scrollTop = output.scrollHeight;
     const editing = Boolean(active.package) && typeof text === 'string';
     page = frame.runtime.page;
+    if (protectedMode && page === 'Sleep') return lockMonitor();
     renderAgenda(frame.calendar);
     home = page === 'Home';
     selection = frame.runtime.selection;
@@ -1011,7 +1033,7 @@ canvas.addEventListener('click', async event => {
   }
 });
 document.addEventListener('keydown', event => {
-  if (manager.open || event.isComposing || event.repeat) return;
+  if ((protectedMode && !session) || manager.open || event.isComposing || event.repeat) return;
   if (event.target instanceof Element && event.target.closest('#cartridge-lab, #units')) return;
   if (page === 'Sleep' && !event.ctrlKey && !event.metaKey && !['Tab', 'Shift', 'Alt', 'Control', 'Meta'].includes(event.key)) {
     event.preventDefault();
@@ -1093,4 +1115,101 @@ document.addEventListener('keydown', event => {
     send(command);
   }
 });
-send('home');
+// The monitor session and recovery codes stay out of URLs and browser storage.
+const unlockPanel = document.querySelector<HTMLElement>('#unlock-panel')!;
+const main = document.querySelector<HTMLElement>('main')!;
+const deviceCode = document.querySelector<HTMLInputElement>('#device-code')!;
+const lockButton = document.querySelector<HTMLButtonElement>('#lock-device')!;
+const requestedUnit = new URLSearchParams(location.search).get('device') === 'B' ? 'B' : 'A';
+let idleLock: number | undefined;
+
+async function lockMonitor(unit = requestedUnit) {
+  const token = session;
+  session = '';
+  clearTimeout(idleLock);
+  main.hidden = true;
+  cartCode.value = deviceCode.value = '';
+  cancelPreview();
+  try {
+    if (token) await fetch('/input/lock', {
+      method: 'POST', headers: { 'X-Tasc-Console': '1', 'X-Tasc-Session': token }, keepalive: true,
+    });
+  } finally { location.replace('/?device=' + unit); }
+}
+
+function generate(input: HTMLInputElement) {
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  input.type = 'text';
+  input.value = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+  bytes.fill(0);
+  input.focus();
+  input.select();
+}
+
+if (!protectedMode) void send('home');
+else {
+  main.hidden = true;
+  const existing = document.body.dataset.protected!.includes(requestedUnit);
+  const generateDevice = document.querySelector<HTMLButtonElement>('#generate-device')!;
+  const unlock = document.querySelector<HTMLButtonElement>('#unlock-device')!;
+  const feedback = document.querySelector<HTMLElement>('#unlock-message')!;
+  unlockPanel.hidden = false;
+  document.querySelector('#unlock-heading')!.textContent = (existing ? 'Unlock' : 'Create') + ' device ' + requestedUnit;
+  document.querySelector('#unlock-instructions')!.textContent = existing
+    ? 'Enter the recovery code for this device. The cartridge has its own code.'
+    : 'Generate a random code and keep a copy outside this browser before creating the device.';
+  const switchUnit = document.querySelector<HTMLButtonElement>('#switch-device')!;
+  const other = requestedUnit === 'A' ? 'B' : 'A';
+  switchUnit.textContent = 'Switch to device ' + other;
+  switchUnit.onclick = () => location.replace('/?device=' + other);
+  generateDevice.hidden = existing;
+  generateDevice.onclick = () => generate(deviceCode);
+  document.querySelector<HTMLButtonElement>('#generate-cart')!.onclick = () => generate(cartCode);
+  unlock.textContent = existing ? 'Unlock' : 'Create device';
+  const resetLock = () => {
+    clearTimeout(idleLock);
+    if (session) idleLock = window.setTimeout(() => void lockMonitor(), 9 * 60 * 1000);
+  };
+  for (const event of ['pointerdown', 'keydown']) document.addEventListener(event, resetLock);
+  unlock.onclick = async () => {
+    if (!/^[a-f0-9]{64}$/i.test(deviceCode.value)) {
+      feedback.textContent = 'Use a generated 64-digit recovery code.';
+      return;
+    }
+    if (!existing && !confirm('Have you saved the recovery code for device ' + requestedUnit + '?')) return;
+    switchUnit.disabled = unlock.disabled = true;
+    feedback.textContent = 'Starting protected firmware…';
+    try {
+      const body = requestedUnit + Number(existing) + deviceCode.value.toLowerCase();
+      deviceCode.value = '';
+      deviceCode.type = 'password';
+      const response = await fetch('/input/unlock', {
+        method: 'POST', headers: { 'X-Tasc-Console': '1' }, body,
+      });
+      if (!response.ok) {
+        feedback.textContent = (await response.text()) || 'Check your recovery code.';
+        return;
+      }
+      const result = await response.json();
+      session = result.session;
+      revision = result.revision;
+      unlockPanel.hidden = true;
+      main.hidden = false;
+      lockButton.hidden = false;
+      for (const item of document.querySelectorAll<HTMLButtonElement>('[data-example^="secure-note"]')) item.hidden = false;
+      await send('home');
+      resetLock();
+    } catch { feedback.textContent = 'No confirmed unlock. Check the monitor and reload.'; }
+    finally { switchUnit.disabled = unlock.disabled = false; }
+  };
+  lockButton.onclick = () => void lockMonitor();
+  window.addEventListener('pagehide', () => {
+    if (!session) return;
+    main.hidden = true;
+    void fetch('/input/lock', {
+      method: 'POST', headers: { 'X-Tasc-Console': '1', 'X-Tasc-Session': session }, keepalive: true,
+    });
+    session = '';
+  });
+  window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
+}

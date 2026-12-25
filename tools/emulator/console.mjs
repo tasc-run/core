@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -164,7 +164,14 @@ export function contactChunks(ui, input) {
 }
 
 class Console {
-  constructor({ build, core }, path) {
+  #key;
+  #challenge = false;
+  #ready = false;
+
+  get protected() { return !!this.#key; }
+
+  constructor({ build, core }, path, key) {
+    this.#key = key && Buffer.from(key);
     this.core = core;
     this.digest = createHash('sha256').update(readFileSync(join(build, 'tasc.elf'))).digest('hex').slice(0, 8);
     const [command, ...args] = qemuCommand(build, path);
@@ -177,6 +184,7 @@ class Console {
   }
 
   async close() {
+    this.#key?.fill(0);
     if (this.child.exitCode !== null || this.child.signalCode !== null) return;
     const stop = signal => {
       try { process.kill(-this.child.pid, signal); }
@@ -196,6 +204,21 @@ class Console {
       while (!this.failed) {
         const { value: line, done } = await this.lines.next();
         if (done) break;
+        if (line === 'SECURE CREATE' || line === 'SECURE UNLOCK') {
+          if (!this.#key || this.#challenge || marker !== 'System ready.') throw Error('Unexpected protected boot');
+          this.#challenge = true;
+          // Private pipe to the local emulator. Neither secrets nor guest
+          // commands belong in process arguments, environment or diagnostics.
+          const material = Buffer.concat([this.#key, randomBytes(32)]);
+          try { this.send(material.toString('hex')); } finally { material.fill(0); }
+          continue;
+        }
+        if (line === 'SECURE DENIED') throw Error('Cannot unlock protected device');
+        if (line === 'SECURE READY') {
+          if (!this.#challenge) throw Error('Unexpected unlock response');
+          this.#ready = true;
+          continue;
+        }
         if (line === marker) return lines;
         // Never send portable content to diagnostics. Drain the complete
         // response on I/O failure to keep the eject command usable.
@@ -209,7 +232,7 @@ class Console {
         if (line.includes('Guru Meditation') || line === 'System degraded.') {
           throw new Error('Firmware boot failure');
         }
-        if (serialDiagnostic(line)) console.log(line);
+        if (!this.protected && serialDiagnostic(line)) console.log(line);
         lines.push(line);
       }
       throw new Error('UART stopped before ' + marker);
@@ -222,7 +245,9 @@ class Console {
   }
 
   async boot() {
+    this.#challenge = this.#ready = false;
     const lines = await this.until('System ready.', 300000);
+    if (this.protected && !this.#ready) throw Error('Firmware did not confirm device protection');
     const build = 'Build: ' + this.digest;
     if (![build, 'Core: ' + this.core, 'tasc.', 'Target: esp32s3', 'Storage: ready', 'Home'].every(line => lines.includes(line))
       || !lines.some(line => /^Heap free: [1-9]\d* bytes$/.test(line))) {
@@ -394,9 +419,10 @@ class Console {
   }
 }
 
-export async function startDevice(layout, path) {
-  prepareFlash(layout, path);
-  const device = new Console(layout, path);
+export async function startDevice(layout, path, key) {
+  if (key !== undefined && (!(key instanceof Uint8Array) || key.length !== 32)) throw Error('Invalid device key');
+  prepareFlash(layout, path, key !== undefined);
+  const device = new Console(layout, path, key);
   try {
     await device.boot();
     return device;
@@ -406,8 +432,8 @@ export async function startDevice(layout, path) {
   }
 }
 
-export async function runDevice(layout, path, run) {
-  const device = await startDevice(layout, path);
+export async function runDevice(layout, path, run, key) {
+  const device = await startDevice(layout, path, key);
   const stop = () => { void device.close(); };
   process.once('SIGTERM', stop);
   try {

@@ -8,6 +8,7 @@ import { attachController, navigate } from '../input.ts';
 import { organizer, type OrganizerView } from './organizer.ts';
 import { deviceStore, type Store } from './cartridge.ts';
 import { attachCartridge } from './cartridge-panel.ts';
+import { protectedPanel } from './protected-panel.ts';
 import { openClock, type ClockView } from './clock.ts';
 import { power, powerSettings } from './power.ts';
 import { attachLab, samples } from '../lab.ts';
@@ -15,6 +16,7 @@ import { features, type Feature } from '../../firmware/drivers/device.ts';
 import { loadWidget, moveFocus, type HistoryAction, type WidgetApp, type WidgetName } from './widgets.ts';
 import { fetchTimer, openTimer, type Release, type actions } from './events.ts';
 
+const protection = await protectedPanel();
 const element = (id: string) => document.getElementById(id)!;
 const button = (id: string) => element(id) as HTMLButtonElement;
 const choices = [...document.querySelectorAll<HTMLButtonElement>('[data-engine]')];
@@ -40,11 +42,12 @@ let guest: Awaited<ReturnType<typeof openTimer>> | undefined;
 let widget: { app: WidgetApp; focus: number; name: WidgetName } | undefined;
 let widgetLanguage: Release = 'rust';
 const appChoices = [...document.querySelectorAll<HTMLButtonElement>('[data-app], [data-widget]')];
+document.querySelector<HTMLButtonElement>('[data-app=secure-note]')!.hidden = !protection;
 let lastTick = 0;
 let release: Release = 'rust';
 let prefs = powerSettings();
 const slot = attachCartridge(() => !loading && discard(),
-  () => start(device?.state.identity === 2 ? 'tinygo' : 'rust', null, true), send);
+  () => start(device?.state.identity === 2 ? 'tinygo' : 'rust', null, true), send, protection);
 function powerFlags() {
   const flags = device ? prefs.current(device, device.state.page === 'Sleep', lab) : 0;
   return flags | (lab.sensors ? 0 : power.sensorsOff);
@@ -71,7 +74,7 @@ const controller = attachController(element('hardware-lab').querySelector('[data
   if (action) send(action);
 });
 controller('none');
-function profile() { return capabilities(!!device?.state.storage, device, undefined, lab, powerFlags()); }
+function profile() { return capabilities(!!device?.state.storage, device, undefined, lab, powerFlags(), !!protection); }
 function activeRequirements() {
   return widget ? profile().check({ requires: ['display', 'storage'], optional: ['keyboard', 'touch'] }) : profile().app('Timer');
 }
@@ -259,7 +262,8 @@ async function selectApp(name: string, language: Release) {
   loading = true;
   render();
   try {
-    const selected = name === 'ledger' || name === 'contacts' ? name : 'calculator';
+    if (name === 'secure-note' && !protection) throw Error('Open Secure Note in encrypted storage mode.');
+    const selected = name === 'ledger' || name === 'contacts' || name === 'secure-note' ? name : 'calculator';
     const backend = selected === 'calculator' && slot.card?.options.database
       ? await slot.card.calculatorDatabase()
       : selected === 'contacts' && slot.card?.options.contacts ? await slot.card.contactsDatabase() : store ?? null;
@@ -345,8 +349,9 @@ function widgetKey(key: string) {
     pressWidget(index);
     return true;
   }
-  if (widget.name === 'ledger') {
-    const index = widget.app.buttons.findIndex(b => b.action === key.toLowerCase());
+  if (widget.name === 'ledger' || widget.name === 'secure-note') {
+    const action = widget.name === 'ledger' ? key.toLowerCase() : key.toUpperCase();
+    const index = widget.app.buttons.findIndex(b => b.action === action);
     if (index < 0) return false;
     pressWidget(index);
     return true;
@@ -523,6 +528,8 @@ function render(focus = false) {
   builds.hidden = !!widget;
   element('widget-releases').hidden = !widget;
   const ledger = widget?.name === 'ledger';
+  const secureNote = widget?.name === 'secure-note';
+  element('secure-note-help').hidden = !secureNote || state?.page !== 'Timer';
   const contacts = widget?.name === 'contacts' && state?.page === 'Timer';
   const field = contacts && widget?.app.view().caption.match(/^(Name|Phone|Find)\b/)?.[1];
   contactInput.hidden = !field;
@@ -581,11 +588,12 @@ function render(focus = false) {
   status.textContent = state.page === 'Sleep' ? 'Asleep. Press a key or tap the display to wake.' :
     state.page === 'Calendar' ? 'Organizer · ' + (slot.card?.options.organizer ?
       slot.card.options.readOnly ? 'Read-only agenda. Eject to change the access mode.' : 'Portable agenda.' :
-      'Device ' + slot.device + '.') + ' 32 shared records. Use sample data only. Browser storage is unencrypted.' :
+      'Device ' + slot.device + '.') + (protection ? ' 32 shared records. Encrypted at rest.' : ' 32 shared records. Use sample data only. Browser storage is unencrypted.') :
     state.page === 'Power' ? 'Auto saver starts at 10% or less when unplugged. Saver suspends sensor access.' :
     state.page === 'Device' ? 'Use Prev and Next to inspect all five groups. Virtual inputs and services are listed in Hardware lab.' :
     state.page === 'Timer' && widget ? widget.app.title + ' · ' + versions[widgetLanguage === 'go' ? 1 : 0].replace(' · ', ' ') +
-      (portable ? slot.card?.options.readOnly ? ' · Read-only history on cartridge.' : ' · SQLite history on cartridge.' :
+      (secureNote ? ' · Protected slot on Device ' + slot.device + '.' :
+        portable ? slot.card?.options.readOnly ? ' · Read-only history on cartridge.' : ' · SQLite history on cartridge.' :
         contacts && slot.card?.options.contacts ? slot.card.options.readOnly
           ? ' · Read-only contacts on cartridge.' : ' · SQLite on cartridge · Up to 64 contacts.' :
         widget.app.persistent ? (contacts ? '. Up to 64 contacts saved in this browser.' :
@@ -624,11 +632,11 @@ async function start(kind: CoreKind, appName: string | null = device?.state.page
   status.textContent = 'Starting WebAssembly…';
   render();
   let storage: Store | undefined;
-  try { storage = deviceStore(window.localStorage, slot.device); } catch { /* The Core reports unavailable storage. */ }
+  try { storage = protection?.store ?? deviceStore(window.localStorage, slot.device); } catch { /* The Core reports unavailable storage. */ }
   try {
     if (!display) display = await connectDisplay(element('frame') as HTMLCanvasElement, editor, lab, storage);
     else if (changedDeviceOrMedia) display.bind(storage);
-    store = storageReady(storage) ? storage : undefined;
+    store = protection ? protection.store : storageReady(storage) ? storage : undefined;
     if (slot.card && !store) throw Error('Storage unavailable. Eject this cartridge and restart Core.');
     device = await startCore(kind, slot.card && store ? slot.card.notes(store) : store);
     clock = openClock(device, store, () => profile().enabled.includes('gnss')
@@ -646,7 +654,7 @@ async function start(kind: CoreKind, appName: string | null = device?.state.page
   loading = false;
   if (appName === 'clock') return send('alarms');
   if (appName && ['organizer','calendar','tasks','notifications','preferences'].includes(appName)) return send(appName);
-  if (appName === 'calculator' || appName === 'ledger' || appName === 'contacts') return selectApp(appName, widgetLanguage);
+  if (appName === 'calculator' || appName === 'ledger' || appName === 'contacts' || appName === 'secure-note') return selectApp(appName, widgetLanguage);
   render();
 }
 
@@ -679,6 +687,10 @@ function send(line: string) {
     if (action === 13 || action === 14) prefs.toggle(action, lab.storage === 'ready');
     else display?.adjust(action);
   });
+  if (protection && device.state.page === 'Sleep') {
+    loading = true;
+    return void protection.lock();
+  }
   if (device.state.page === 'Calendar') {
     calendar?.tick(currentTime());
     calendar?.enter(target || (settings ? 'preferences' : 'organizer'));
@@ -754,7 +766,13 @@ button('restart').onclick = () => start(device?.state.identity === 2 ? 'tinygo' 
 button('save').onclick = () => save(editor.value);
 button('clear').onclick = () => { if (confirm('Clear the saved Core note and discard edits?')) save(''); };
 editor.oninput = feedback;
-window.addEventListener('beforeunload', event => { if (dirty()) event.preventDefault(); });
+if (protection) button('secure-lock').onclick = () => {
+  if (!discard()) return;
+  suspend();
+  loading = true;
+  void protection.lock();
+};
+window.addEventListener('beforeunload', event => { if (!protection?.closing && dirty()) event.preventDefault(); });
 document.addEventListener('keydown', event => {
   if (device?.state.page !== 'Sleep' || event.repeat || event.isComposing || event.ctrlKey || event.metaKey ||
       event.altKey || event.key === 'Tab' || (event.target instanceof Element && event.target.closest('aside,header'))) return;
