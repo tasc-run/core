@@ -43,6 +43,22 @@ static const NotesStorage *storage;
 
 enum { PAGE_BYTES = 65536, GAS = 2000000000, EVENT_GAS = 1000000, SERVICE_GAS = 20000000 };
 
+#ifdef ESP_PLATFORM
+#include "esp_heap_caps.h"
+// Wasm3 allocates a linear page plus its header via m3_Realloc_Impl. Keep
+// space for the current editor while validating a candidate beside Notes.
+// Preserve wasm3's zero-fill contract. ESP-IDF free() accepts both heaps.
+void *__real_m3_Realloc_Impl(void *ptr, size_t size, size_t previous);
+void *__wrap_m3_Realloc_Impl(void *ptr, size_t size, size_t previous)
+{
+    if (size < PAGE_BYTES) return __real_m3_Realloc_Impl(ptr, size, previous);
+    if (size == previous) return ptr;
+    uint8_t *next = heap_caps_realloc(ptr, size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (next && size > previous) memset(next + previous, 0, size - previous);
+    return next;
+}
+#endif
+
 static uint8_t *buffer(Vm *vm)
 {
     size_t size;

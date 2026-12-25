@@ -35,6 +35,8 @@ target_compile_definitions(m3 PUBLIC ESP32 M3_IN_IRAM M3_HAS_TAIL_CALL=0
     d_m3MaxNativeStack=32768 d_m3HasGasMetering=1)
 target_compile_options(m3 PRIVATE -O2 -freorder-blocks)
 target_link_libraries(${COMPONENT_LIB} PRIVATE m3)
+# Route Wasm page growth only. Leave libc, SQLite and the PSA allocator alone.
+target_link_options(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=m3_Realloc_Impl")
 
 set(apps "${CMAKE_CURRENT_LIST_DIR}/../apps")
 set(packages "${CMAKE_BINARY_DIR}/apps")
