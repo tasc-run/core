@@ -55,7 +55,7 @@ In **Preferences**, **Priority** promotes a category before the earliest due rem
 
 ## Virtual cartridges
 
-Open [Virtual cartridge](virtual-cartridges.md) to choose between mounted and locally installed releases. Select **Portable agenda** to take appointments, alarms, timers and tasks to another device. Ejecting restores the local agenda. Portable reminders leave with the cartridge.
+In [Virtual cartridge](virtual-cartridges.md#choose-a-source), select **Use cartridge apps** to run the three reviewed releases without installing them. Choose **Portable agenda** independently to take appointments, alarms, timers and tasks to another device. Ejecting restores the local agenda and ends grants for cartridge apps or data. Portable reminders leave with the cartridge.
 
 ## Verify locally
 

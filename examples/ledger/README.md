@@ -2,6 +2,8 @@
 
 Ledger is a paging example with **256 synthetic entries**. [Rust revision 1](dist/ledger.tasc) and [Go revision 2](dist/ledger-go.tasc) share an app ID, a [TSX view](ui.tsx) and an [SQL3 schema](sqlite.json). Each logical page holds 32 rows of 16 bytes. The guest sees one 512-byte window of the 4,096-byte payload at a time. SQLite's on-disk file also includes its schema and B-tree pages.
 
+[Open Ledger in System Core](https://sim.tasc.run/core/?app=ledger) to try the same packages without installing firmware. The browser saves rows locally on each simulated device. Ledger has no portable cartridge database. Use QEMU to inspect [SQLite storage and memory use](../../docs/sqlite.md#paged-access-with-ledger).
+
 ## Try it locally
 
 Open the [local QEMU monitor](http://127.0.0.1:4178/) with firmware supporting `tasc.page` and `tasc.query`. Choose **App Manager → Ledger · Rust v1**. Review the ID `ledger` and permissions, select **Install** and confirm. Close the dialog and select **Enable saving** before writing. Page numbers on screen start at 1. The underlying [SDK](../../sdk/) addresses them from 0.

@@ -66,7 +66,7 @@ From Workspace, run `pnpm firmware:widgets` with both compatible images already 
 
 ### Virtual cartridges
 
-Use **Virtual cartridge** in the local monitor to run Calendar, Clock and Tasks directly or choose a locally installed release with portable data. Select the note and agenda independently. Eject before changing devices, switching Core, rebooting or modifying local packages. See [the A → B → A walkthrough](../docs/virtual-cartridges.md). Run `pnpm firmware:portable` in Workspace to test both directions without rebuilding.
+Use **Virtual cartridge** in the local monitor to run Calendar, Clock and Tasks directly or choose a locally installed release with portable data. Select the note, agenda, Calculator history and Contacts independently. Eject before changing devices, switching Core, rebooting or modifying local packages. See [the A → B → A walkthrough](../docs/virtual-cartridges.md). Run `pnpm firmware:portable` in Workspace to test both directions without rebuilding.
 
 ### Calendar and Date & time
 
@@ -78,7 +78,9 @@ Set the virtual clock through **Settings → Date & time**. The monitor supplies
 
 ### Contacts
 
-In the [local monitor](http://127.0.0.1:4178/) on SQL3 firmware, install **Contacts · Rust v1**, choose **Enable saving** and launch the app. Press **N**, type `Ada`, press Enter, type `+00128` and press Enter again. Update to **Contacts · Go v2** and grant saving again. Restart on the other Core, launch Contacts and search for `128` with **F**. Use synthetic data only. Uninstalling clears that app’s data.
+In the [local monitor](http://127.0.0.1:4178/) on SQL3 firmware, install **Contacts · Rust v1**, choose **Enable saving** and launch the app. Press **N**, type `Ada`, press Enter, type `+00128` and press Enter again. Update to **Contacts · Go v2** and grant saving again. Restart on the other Core, launch Contacts and search for `128` with **F**. Use synthetic data only. Uninstalling clears the local address book.
+
+For [portable Contacts](../docs/virtual-cartridges.md#take-contacts-to-another-device), install Contacts on both devices, select **Contacts database** before insertion and enable saving for each writable insertion. Run `pnpm firmware:portable-contacts` in Workspace to verify the round trip.
 
 [See the controls and test commands](../examples/contacts/). `pnpm firmware:contacts` in Workspace checks both Cores on disposable flash with the existing binaries mounted read-only.
 
@@ -206,4 +208,4 @@ Run `down`, `open`, `frame`, then `back` to inspect About and return to the same
 
 - [main.c](main/main.c) supplies UART0, the ESP-IDF app descriptor, heap, NVS and software reset. The [adapter](main/shell.c) frames UART input and performs the selected Core's requested operations. A changed note requires a successful commit and matching readback before the Core reports success. A failed verification blocks further writes until reboot.
 - [screen.c](main/screen.c) supplies firmware data to the shared [renderer](main/ui.c) and serializes the framebuffer. The [wordmark](main/wordmark.h) is a reserved Tasc brand asset. Regenerate it with `sh test/wordmark.sh` using ImageMagick and the sibling [Workspace artwork](https://github.com/tasc-run/workspace/blob/main/design-system/wordmark.svg), then inspect the diff. No image tools are needed to build.
-- Only trusted local packages implementing the experimental Notes or event interfaces (countdown or button grid) are supported. There is no publisher authentication, WASI, isolation guarantee for untrusted code, physical display driver or remote updater. The browser simulator is a separate prototype.
+- Install only trusted packages using the experimental Notes or event interfaces. Event apps include the countdown, button grids and [Organizer service clients](../examples/organizer/). There is no publisher authentication, WASI, isolation guarantee for untrusted code, physical display driver or remote updater. [System Core](../simulator/wasm/) runs the same reviewed event packages in a browser with separate local storage.

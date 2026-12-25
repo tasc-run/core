@@ -1,6 +1,6 @@
 # System Core in the browser
 
-The [browser Core mode](https://sim.tasc.run/core/) runs the [Rust](../../firmware/cores/rust/lib.rs) and [TinyGo](../../firmware/cores/tinygo/core.go) implementations of the [firmware Core interface](../../firmware/main/core.h). Both export `tasc_identity`, `tasc_step`, `tasc_enabled`, `tasc_missing`, `tasc_power` and the [time and agenda services](../../docs/calendar.md#implementation-boundary). The two modules are compiled directly from the same sources used by the ESP32-S3 builds.
+The [browser Core mode](https://sim.tasc.run/core/) runs the [Rust](../../firmware/cores/rust/lib.rs) and [TinyGo](../../firmware/cores/tinygo/core.go) implementations of the [firmware Core interface](../../firmware/main/core.h). Both export `tasc_identity`, `tasc_step`, `tasc_enabled`, `tasc_missing`, `tasc_power` and the [time and agenda services](../../docs/calendar.md). The two modules are compiled directly from the same sources used by the ESP32-S3 builds.
 
 [The TypeScript driver](driver.ts) supplies one extra 64 KiB memory page for the state, input and draft buffers. The Core handles Home, Status, About, Notes, Settings, Date & time, Organizer, Device, Power, Sleep, Timer, menu selection, input validation and write confirmation. Both builds start with one 64 KiB page. Including the [offline time-zone table](../../docs/time-zones.md), Rust is 52,573 bytes and TinyGo is 52,676 bytes before transport compression. The Rust panic handler imports `env.abort`. TinyGo has no imports and needs initialization once per instance.
 
@@ -12,7 +12,9 @@ Open **Device** to inspect the effective feature mask and **Power** to adjust th
 
 The two engines share one note under `tasc.core.note.v1` in this origin's browser storage. The note can contain up to 512 UTF-8 bytes including line breaks. The driver writes only when asked by the active Core and returns the stored bytes for verification. An unsuccessful readback disables further writes until restart. A browser without storage access still supports navigation. Clearing a note is a logical edit. Use sample data on shared devices.
 
-The [event host](../core/events.ts) runs a separate, pinned Timer guest with its own progress and per-release permission. The cartridge UI has separate storage. For the ESP32-S3 shell, package installation, guest execution and flash persistence, run the [firmware under QEMU](../../firmware/). Browser Core mode does not emulate ESP-IDF, a physical board, UART or NVS.
+System Core loads reviewed WebAssembly packages independently of the selected Core. The [Timer host](../core/events.ts) handles countdowns and per-release save permission. The [widget host](../core/widgets.ts) runs Calculator, Ledger and Contacts with compiled TSX layouts. [Organizer](../core/organizer.ts) connects Calendar, Clock and Tasks to a shared agenda. The separate [profile demo](https://sim.tasc.run/) keeps its own storage.
+
+Use [firmware under QEMU](../../firmware/) for the ESP32-S3 shell, installation of your own trusted packages through App Manager and flash persistence. Browser Core mode does not emulate ESP-IDF, a physical board, UART or NVS.
 
 ## Reproduce the binaries
 
@@ -32,7 +34,7 @@ This command compiles both implementations in a temporary directory, checks thei
 
 ## SQLite on a virtual cartridge
 
-The [SQLite bridge](sqlite.ts) loads [sqlite.wasm](sqlite.wasm) when a portable Calculator database is accessed. It runs the firmware's SQLite 3.55.0 image encoder and decoder with 1 MiB of fixed linear memory and no host imports. Private rows stay inside the app's SDK window. [The lab](../../docs/virtual-cartridges.md#take-calculator-history-to-another-device) covers switching devices and downloading the resulting file.
+The [SQLite bridge](sqlite.ts) loads [sqlite.wasm](sqlite.wasm) to read and write portable [Calculator history](../../docs/virtual-cartridges.md#take-calculator-history-to-another-device) and [Contacts](../../docs/virtual-cartridges.md#take-contacts-to-another-device). It runs the firmware's SQLite 3.55.0 image encoder and decoder with 1 MiB of fixed linear memory and no host imports. Calculator uses one 512-byte window and Contacts uses four, one at a time. Each database has its own 16 KiB image limit. Download either database while mounted or export the whole cartridge after ejection.
 
 From Core, after building the QEMU development image, verify the checked-in binary with the following command.
 

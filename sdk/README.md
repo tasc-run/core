@@ -46,7 +46,7 @@ The default monitor is `http://127.0.0.1:4178`. For an isolated monitor use `--p
 - `ui.tsx` compiles into static bytes linked into the guest Wasm. The generated `tasc_ui()` export returns a pointer to the 144-byte [layout](../firmware/main/widget_page.h). The manifest, compiled module and digest form `build/<id>.tasc` by default. Relative `--output` paths resolve from the shell’s current directory.
 - `tasc_event(event, key, state)` returns a private 32-bit state. Event 0 restores the guest. Event 7 supplies the button’s ASCII action code. Event 6 is reserved for suspension. `tasc_view(state, field)` returns a pointer to a NUL-terminated printable ASCII string. Field 3 is the value (up to 16 characters), field 4 is the caption (up to 20). The guest has one 64 KiB memory page.
 
-Calculator uses TUI1. Notes has a separate document ABI and Timer uses the original countdown view. The compiler accepts this fixed TSX structure, optionally wrapped in `export default (...);`. A grid has one to four columns and one to five complete rows. Each action is a unique printable non-space ASCII character. A title fits 15 characters, a button label fits three. Use double-quoted attributes in the order shown. Use named XML entities for reserved characters. Expressions, imports, additional elements and arbitrary JavaScript are unsupported.
+Calculator, Ledger and Contacts use TUI1. The host’s [system TSX templates](../src/ui/) also cover the Notes editor, Timer countdown and Organizer sheets. Those views use dedicated app interfaces. The guest compiler accepts the fixed TSX structure below, optionally wrapped in `export default (...);`. A grid has one to four columns and one to five complete rows. Each action is a unique printable non-space ASCII character. A title fits 15 characters, a button label fits three. Use double-quoted attributes in the order shown. Use named XML entities for reserved characters. Expressions, imports, additional elements and arbitrary JavaScript are unsupported.
 
 ```tsx
 <Stack title="Counter">
@@ -143,7 +143,7 @@ Request `data.read` and `data.write` to support persistence. In the QEMU monitor
 
 ## Private SQLite table
 
-[Portable Calculator history](../docs/virtual-cartridges.md#take-calculator-history-to-another-device) uses the normal SQL2 bindings. Core chooses the device or cartridge store before opening the guest. The initial allowlist covers only Calculator Rust v5 and Go v6. The guest cannot name a file, change the selected source or read other private stores.
+Core chooses the device or cartridge store before opening the guest. [Portable Calculator history](../docs/virtual-cartridges.md#take-calculator-history-to-another-device) uses the normal SQL2 bindings for Rust v5 and Go v6. [Portable Contacts](../docs/virtual-cartridges.md#take-contacts-to-another-device) uses four SQL3 windows for Rust v1 and Go v2. Each approved app has its own SQLite image. The guest cannot name a file, change the selected source or read other private stores.
 
 For a persistent collection, add [`sqlite.json`](../examples/calculator/sqlite.json) beside `ui.tsx` and export `tasc_data()` as described above. Keep `data.read` in the manifest and request `data.write` to save. The SDK generates typed row helpers and a `tasc_sqlite()` export pointing to the [164-byte schema descriptor](../firmware/main/app_db.h). Applications without the schema file keep their existing storage behavior.
 

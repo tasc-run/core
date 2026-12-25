@@ -1,6 +1,10 @@
 # Tasc simulator
 
-Open [Cartridges](https://sim.tasc.run/) for Notes, Clock and Timer or [System Core](https://sim.tasc.run/core/) to run the [Rust and TinyGo WebAssembly builds](wasm/) directly in your browser. System Core draws Home, Status, About, Notes, Settings, Organizer, Timer and Calculator with the [firmware renderer](../firmware/main/ui.c) compiled to WebAssembly. The browser presents the pixels and handles input and local storage. Core handles navigation, validation and confirmation of writes. The two cores share one 512-byte note. Cartridge mode has independent storage. Clearing site data removes both notes.
+Open [Cartridges](https://sim.tasc.run/) to switch between Essential and Focus with browser versions of Notes, Clock and Timer. Open [System Core](https://sim.tasc.run/core/) to run the [Rust or TinyGo Core](wasm/) and the [firmware renderer](../firmware/main/ui.c) as WebAssembly. The browser presents the pixels and handles input and local storage. Core handles navigation, validation and confirmation of writes. The two Cores share one 512-byte note per simulated device. Cartridges has independent storage. Clearing site data removes the saved notes.
+
+The [Cartridges display](cartridges.tsx) uses Tasc UI components compiled into the HTML inside `#screen`. Run `node simulator/cartridges.ts` from Core after editing the template. The keyboard and lab controls stay in [index.html](index.html). System Core renders [native TSX views](../src/ui/screens.tsx) through the same bitmap renderer as the firmware. See [generation and checks](../src/ui/#regenerate-and-verify).
+
+In System Core, use **Event app slot** to switch between Timer, [Calculator](#calculator-in-system-core), [Ledger](#ledger-and-paged-data) and [Contacts](#contacts). **Home → Organizer** opens [Calendar, Clock and Tasks](#calendar). These apps use the same reviewed packages as local QEMU. To compare HTML controls with native pixels, try [Calculator in Tasc UI](https://ui.tasc.run/).
 
 The header names the simulated **LILYGO T-Deck Pro**. In System Core, **Home → About** shows the same model. Expand **Device & display** for the [driver profile](../firmware/drivers/) and the features available in your session. Cartridges supplies Clock and Timer from the browser. With storage blocked, Cartridges keeps a temporary note in memory and Core leaves Notes closed.
 
@@ -18,7 +22,7 @@ Explore the interface in a browser before a board is available. The TypeScript s
 
 ## Virtual cartridges in System Core
 
-[Insert a virtual cartridge](https://sim.tasc.run/core/#cartridge-lab) and open Calendar, Clock or Tasks from it. Save a note, eject, switch devices and insert again. Device A uses the original local storage keys. Device B has its own local state. Core selection and device selection are independent. See [the walkthrough](../docs/virtual-cartridges.md) for read-only mode, installing locally, files and exchange with QEMU.
+[Insert a virtual cartridge](https://sim.tasc.run/core/#cartridge-lab) and open Calendar, Clock or Tasks from it. Save a note, eject, switch devices and insert again. Device A uses the original local storage keys. Device B has its own local state. Core selection and device selection are independent. Choose the app packages, note, agenda, Calculator history and Contacts separately. Use invented data. Standard files are unencrypted. [Secure Storage](../docs/secure-storage.md) uses separate experimental profiles. See [the walkthrough](../docs/virtual-cartridges.md) for read-only mode, installing locally, files and exchange with QEMU.
 
 ## Device and power in System Core
 
@@ -80,7 +84,7 @@ From the Core checkout, use Node.js 22.23.4 or newer.
 node simulator/server.ts
 ```
 
-Open [the simulator](http://127.0.0.1:4177/). The server binds to loopback by default. Override `PORT` to change the port. If you set `HOST=0.0.0.0` inside a container, publish the port to loopback on the host. Mount `package.json`, `simulator/` and `src/`. Node strips the types from the two browser modules at startup and serves them as JavaScript. Restart the server after editing the assets.
+Open [Cartridges](http://127.0.0.1:4177/) or [System Core](http://127.0.0.1:4177/core/). The server binds to loopback by default. Override `PORT` to change the port. If you set `HOST=0.0.0.0` inside a container, publish the port to loopback on the host. Use the [Workspace simulator service](https://github.com/tasc-run/workspace/blob/main/compose.yaml) for the read-only mounts, including the driver profile and app packages. Node strips types from browser modules at startup and serves them as JavaScript. Restart the server after editing the assets.
 
 Run the model and HTTP tests without installing any packages.
 
@@ -92,7 +96,7 @@ node --test simulator/simulator.test.ts
 
 Both modes follow the 35 keys in the [LILYGO reference photo](https://wiki.lilygo.cc/products/t-deck-series/t-deck-pro/index/image/t-deck-pro-1.jpg). On Home, press **N** to open Notes. Type on the virtual keys or use your computer keyboard. Tap Shift for a capital, Alt for the small legends or Sym for extra symbols and accented letters. Each layer applies to the next key. On a phone, enable **Use phone keyboard in Notes** to switch on the native keyboard.
 
-Tap any menu item to open it. Inside an app the arrow on the left of the top bar goes back and the house on the right returns Home. Today both lead to the launcher because the apps are one level deep.
+Tap any menu item to open it. Inside an app the arrow on the left of the top bar goes back and the house on the right returns Home. In Organizer, Back can also return to a previous view.
 
 | Action | Pro keycaps | Computer equivalent |
 | --- | --- | --- |
@@ -104,6 +108,8 @@ Tap any menu item to open it. Inside an app the arrow on the left of the top bar
 In Notes, Enter adds a line and Backspace removes a selection or the previous character. Alt then E or X types 2 or 8. Cartridge mode saves as you type. In Core mode press Save or Ctrl/Command + Enter. Unsaved Core edits require confirmation before leaving. Shortcuts and layers are software choices. The [first-board test](../docs/hardware/t-deck-pro.md) still needs to check the TCA8418 event mapping, modifiers and key repeat on a physical unit.
 
 ## Walkthrough
+
+Use the [Cartridges demo](https://sim.tasc.run/) for these steps.
 
 1. After the splash, press Enter to open Notes. Type a line, then press Escape to return Home. Use the up and down arrow keys to move through a menu. Tab and Shift+Tab reach the other controls. Enter inside the note creates a new line.
 2. Select Cartridges and choose Focus, or press the Focus button beside the device. Open Timer, choose a duration and press Start. The timer continues when you leave Timer or switch cartridges. Pause, resume and reset from Timer.

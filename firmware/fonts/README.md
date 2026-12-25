@@ -6,7 +6,7 @@ Tasc Terminal is the monospace face for [Tasc UI](https://sim.tasc.run/core/). H
 
 Open **Home → Settings → Text size**. The selected size takes effect immediately on every page. **Theme** changes the palette without changing the layout. Firmware saves both choices in NVS and the browser saves them locally. Each keeps the choices across Core switches. The [cartridge prototype](https://sim.tasc.run/) uses the same setting, the TrueType face and HTML controls. Its Settings screen also has a Text selector.
 
-On Home the five selectable rows are 44, 46, 46 or 44 panel pixels tall at the four text sizes. Larger headers leave less room for rows on the 320-pixel panel. Menus and detail values use the body size, with a larger centered title, smaller field names and a status line. The foreground and background swap on the selected row. Back restores that selection.
+On Home the six [launcher rows](../../simulator/caret.ts) are 41, 40, 38 or 37 panel pixels tall at 12, 14, 15 or 17 px respectively. Larger headers leave less room for rows on the 320-pixel panel. Menus and detail values use the body size, with a larger centered title, smaller field names and a status line. The foreground and background swap on the selected row. Back restores that selection.
 
 The table describes Notes. The first number is the nominal body size in panel pixels. Save and Clear use the same size as the note. Back and Home scale with the toolbar. Their touch targets and those of the two buttons stay at least 44 panel pixels high. Changing size leaves the stored text alone.
 

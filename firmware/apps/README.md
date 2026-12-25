@@ -1,6 +1,8 @@
 # App packages
 
-The two bundled apps use the shared Notes interface. [Timer](../../experiments/timer-wasm/) uses `tasc.events.v1` and ships as installable [Rust v1](timer.tasc) and [Go v2](timer-go.tasc) packages with one ID. Inspect them with `node firmware/apps/pack.mjs inspect firmware/apps/timer.tasc` from Core. They require a timer, display and storage and request `data.read` and `data.write`. They have one private 32-bit state value per installed app. Installation or update starts read-only. Removing the app erases that value. The event interface also supports [Calculator](../../examples/calculator/), which declares a typed [SQLite history table](../../docs/sqlite.md) and a native grid.
+The two bundled apps use the shared Notes interface. [Timer](../../experiments/timer-wasm/) uses `tasc.events.v1` and ships as installable [Rust v1](timer.tasc) and [Go v2](timer-go.tasc) packages with one ID. Inspect them with `node firmware/apps/pack.mjs inspect firmware/apps/timer.tasc` from Core. They require a timer, display and storage and request `data.read` and `data.write`. They have one private 32-bit state value per installed app. Installation or update starts read-only. Removing the app erases that value.
+
+The [SDK](../../sdk/) also builds event packages for [Calculator](../../examples/calculator/), [Ledger](../../examples/ledger/) and [Contacts](../../examples/contacts/) with compiled button grids and [private storage](../../docs/sqlite.md). [Calendar, Clock and Tasks](../../examples/organizer/) use shared scheduling services. Try the reviewed packages in [System Core](https://sim.tasc.run/core/) or install trusted builds through [App Manager](../#app-manager) in QEMU.
 
 ## Notes
 

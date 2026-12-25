@@ -2,7 +2,7 @@
 
 # Tasc / Core
 
-Tasc operating system experiments. Boot the [ESP32-S3 firmware](firmware/) in QEMU or try the [interactive simulator](simulator/) in your browser.
+Core is the modular operating system behind [Tasc](https://tasc.run/). Run [System Core](https://sim.tasc.run/core/) in your browser or boot the [ESP32-S3 firmware](firmware/) in local QEMU.
 
 [Project page](https://core.tasc.run/) · [Documentation](docs/index.md) · [Roadmap](https://github.com/orgs/tasc-run/projects/1) · [Discussions](https://github.com/tasc-run/.github/discussions) · [Contributing](https://github.com/tasc-run/.github/blob/main/CONTRIBUTING.md)
 
@@ -10,9 +10,13 @@ Tasc operating system experiments. Boot the [ESP32-S3 firmware](firmware/) in QE
 
 **Early development — establishing the foundations.**
 
-The [ESP32-S3 firmware](firmware/) boots a reference Rust Core or an experimental TinyGo Core. Both run the bundled [Rust and Go Notes apps](experiments/notes-wasm/) as WebAssembly inside QEMU. They use the same C drivers and preserve one note across app changes, restarts and Core changes. The separate TypeScript browser simulator offers Notes, Clock and Timer across two cartridges.
+Choose the reference Rust Core or the experimental TinyGo Core independently of the app language. Both implementations use the same driver interface. In the [browser](simulator/wasm/), the Core and native renderer compile to WebAssembly. In QEMU, both firmware builds share C drivers and run the bundled [Rust and Go Notes apps](experiments/notes-wasm/) against one persistent note. Physical T-Deck Pro validation is [still ahead](docs/hardware/t-deck-pro.md).
 
-The [App Manager](firmware/#app-manager) installs, launches, updates and removes trusted local [`.tasc` packages](firmware/apps/) in QEMU without rebuilding either firmware. Notes apps share one note. [Timer](experiments/timer-wasm/) exercises a second interface for events, private state and a native countdown. Its Rust and Go releases run unchanged in the browser and in local QEMU. New installations and updates start read-only. The experimental [SDK](sdk/) compiles a restricted TSX grid for [Calculator](examples/calculator/). Notes and Timer use separate native views. Calculator uses [typed queries and versioned tables](sdk/#versioned-tables-and-typed-queries) in a [private SQLite database](docs/sqlite.md) on either firmware. It keeps its ten latest operations and a completion counter. The browser uses local storage. In QEMU, choose **Enable saving** after each install or update to persist new entries. Try [Calculator in the UI catalog](https://ui.tasc.run/) or [open it in System Core](https://sim.tasc.run/core/?app=calculator). No physical T-Deck Pro has been validated.
+## Run the same apps in a browser and QEMU
+
+System Core loads reviewed WebAssembly packages for [Timer](experiments/timer-wasm/), [Calculator](examples/calculator/), Ledger, Contacts and the three Organizer apps. In the [local firmware lab](https://lab.tasc.run/), [App Manager](firmware/#app-manager) can install, launch, update and remove these and other trusted [`.tasc` packages](firmware/apps/) without rebuilding the firmware.
+
+Try [Calculator in the UI catalog](https://ui.tasc.run/) or [open it in System Core](https://sim.tasc.run/core/?app=calculator). It keeps the last ten operations and a completion counter. Firmware uses [typed queries](sdk/#versioned-tables-and-typed-queries) in a [private SQLite database](docs/sqlite.md). Choose **Enable saving** after each install or update in QEMU. The browser saves locally by default.
 
 Open **Home → Organizer** to try [Calendar](https://sim.tasc.run/core/?app=calendar), [Clock](https://sim.tasc.run/core/?app=clock) and [Tasks](https://sim.tasc.run/core/?app=tasks). These installable WebAssembly packages share system scheduling and notifications. Use **Settings → Preferences** to manage language, formats, app permissions, priority, quiet mode and simulated wake. **Date & time** accepts a manual clock or simulated GPS with an [offline time-zone table](docs/time-zones.md).
 
@@ -22,13 +26,19 @@ The simulator starts with the three packages installed. In local QEMU, install t
 
 [Ledger](examples/ledger/) shows how to page through 256 sample entries with a 512-byte guest buffer. [Try it in System Core](https://sim.tasc.run/core/?app=ledger) or run the [SQLite persistence and memory checks](docs/sqlite.md#paged-access-with-ledger) in local QEMU. The [capacity test](examples/ledger/capacity/) uses the same buffer for 2,048 entries across 64 pages.
 
-Try the [cartridge simulator](https://sim.tasc.run/) or run the [Rust and TinyGo system cores in WebAssembly](https://sim.tasc.run/core/) in your browser. See the [firmware lab](https://lab.tasc.run/) for local ESP32-S3 emulation.
+## Declarative UI and device services
+
+[System templates](src/ui/) describe screens in TSX, including Notes, Timer and the sheets used by Organizer. The [app SDK](sdk/) accepts a smaller [TSX layout](examples/calculator/ui.tsx) for Calculator, Ledger and Contacts. Apps declare text, buttons and actions. The host handles layout, focus, input and rendering.
 
 The [device profile](firmware/drivers/) identifies the LILYGO T-Deck Pro. Open **Device & display** to see which features the current session provides. Both cores check app requirements before activation. The browser’s **Hardware lab** can simulate service failures and sensor states. Physical sensor and radio drivers still need hardware work.
 
-[Tasc UI](firmware/fonts/) draws Home, Status, About, Notes, Settings, Date & time, Organizer, Timer and Calculator with one 240 × 320 monochrome renderer in the Core simulator and local QEMU. Open **Home → Settings** to choose 12, 14, 15 or 17 px for Tasc Terminal and a System, Light or Dark theme. Both settings survive restarts and Core switches. Open **Device** to check what an app can use and **Power** to control sensor access or try simulated sleep. The [native controls](firmware/main/ui.md) and [Astro components](https://github.com/tasc-run/web/tree/main/src/components) share a [design contract](src/ui/components.json). General TSX composition and physical e-paper tests remain open.
+[Tasc UI](firmware/main/ui.md) draws a 240 × 320 monochrome frame in System Core and local QEMU. Open **Home → Settings** to choose 12, 14, 15 or 17 px for [Tasc Terminal](firmware/fonts/) and a System, Light or Dark theme. Both settings survive restarts and Core switches. Open **Device** to check what an app can use and **Power** to control sensor access or try simulated sleep. Native controls and [Astro components](https://github.com/tasc-run/web/tree/main/src/components) share a [design contract](src/ui/components.json).
 
-Use [Virtual cartridge](https://sim.tasc.run/core/#cartridge-lab) to take Calendar, Clock and Tasks from Device A to B. Select the app source and data separately. Installed Calculator can open its [private SQLite history on the cartridge](docs/virtual-cartridges.md#take-calculator-history-to-another-device). Select [Contacts](docs/virtual-cartridges.md#take-contacts-to-another-device) to carry up to 64 names and numbers in a separate SQLite file. Local installation remains available. [Try the round trip in the simulator and local QEMU](docs/virtual-cartridges.md).
+## Virtual cartridges
+
+Use [Virtual cartridge](https://sim.tasc.run/core/#cartridge-lab) to take Calendar, Clock and Tasks from Device A to B. Choose the app packages, note, agenda, Calculator history and Contacts independently. Calculator and Contacts stay installed and can open separate SQLite files on the cartridge. [Try the round trip in the simulator and local QEMU](docs/virtual-cartridges.md) with sample data. Standard images are unencrypted. [Secure Storage](docs/secure-storage.md) uses separate experimental profiles.
+
+The separate [Cartridges demo](https://sim.tasc.run/) switches between Essential and Focus with browser versions of Notes, Clock and Timer. It has its own note and does not open virtual cartridge files. See [the feature roadmap](https://github.com/tasc-run/specs/blob/main/docs/roadmap.md) for physical media, broader UI composition and optional sync.
 
 ## Development
 

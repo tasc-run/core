@@ -187,25 +187,13 @@ void ui_button(const Layout *layout, UiRect box, const char *name, bool primary,
     ui_text(box, name, face, UI_CENTER, !(primary && enabled));
 }
 
-static void status(unsigned bytes, unsigned flags, const Layout *layout)
+static void status_bar(const Layout *layout, const char *message, const char *count)
 {
-    bool writable = flags & UI_WRITABLE, dirty = flags & UI_DIRTY;
-    const char *message = flags & UI_UNAVAILABLE ? "No storage" : !writable ? "Read only" :
-                          dirty ? (bytes ? "Unsaved" : "Use Clear") : bytes ? "Saved" : "Empty";
-    char counter[] = "   /512";
-    unsigned count = bytes;
-    int pos = 3;
-    do {
-        counter[--pos] = (char)('0' + count % 10);
-        count /= 10;
-    } while (count && pos);
     Face face = layout->caption;
     int top = (layout->button + layout->footer - cap_height(face)) / 2;
     rectangle(12, layout->footer, TEXT_WIDTH, 1, true);
     label(12, top, message, face, true);
-    label(228 - measure(counter + pos, face), top, counter + pos, face, true);
-    ui_button(layout, (UiRect){12, layout->button, 130, 310 - layout->button}, "Save", true, writable && dirty && bytes);
-    ui_button(layout, (UiRect){150, layout->button, 78, 310 - layout->button}, "Clear", false, writable && (bytes || dirty));
+    label(228 - measure(count, face), top, count, face, true);
 }
 
 // Wrap at a space when possible. A single long word splits at a scalar boundary.
@@ -248,11 +236,14 @@ static void system_footer(const Layout *layout, const char *left, const char *ri
     label(228 - measure(right, face), top, right, face, true);
 }
 
-static UiRect menu_row(const Layout *layout, int index)
+static UiRect menu_area(const Layout *layout)
 {
-    int gap = layout->menu_step - layout->menu_height;
-    UiRect area = {12, layout->menu_top, TEXT_WIDTH, 3 * layout->menu_step + layout->menu_height};
-    return ui_stack(area, 4, gap, index);
+    return (UiRect){12, layout->menu_top, TEXT_WIDTH, 3 * layout->menu_step + layout->menu_height};
+}
+
+static UiRect inset_cell(UiRect cell, int horizontal, int vertical)
+{
+    return (UiRect){cell.x + horizontal, cell.y + vertical, cell.w - 2 * horizontal, cell.h - 2 * vertical};
 }
 
 static void row_frame(UiRect box, bool focused)
@@ -313,23 +304,25 @@ void ui_dialog(const Layout *layout, UiRect box, const char *title, const char *
     ui_text(ui_stack(box, 2, 0, 1), message, layout->caption, UI_CENTER, true);
 }
 
-void ui_widgets(const WidgetLayout *keys, const char *value, const char *caption, unsigned focus, unsigned size)
+static void app_title(const Layout *layout, const char *name)
 {
-    const Layout *layout = ui_begin(size);
-    if (!keys || !keys->columns || keys->columns > 4 || !keys->count ||
-        keys->count > 5 * keys->columns || keys->count % keys->columns) return;
     Face title = layout->title;
-    if (measure(keys->title, title) <= 144) toolbar(layout, keys->title, true);
+    if (measure(name, title) <= 144) toolbar(layout, name, true);
     else {
         navigation(layout);
-        ui_text((UiRect){45, 0, 150, layout->header}, keys->title, layout->caption, UI_CENTER, true);
+        ui_text((UiRect){45, 0, 150, layout->header}, name, layout->caption, UI_CENTER, true);
         rectangle(12, layout->header - 1, TEXT_WIDTH, 1, true);
     }
-    ui_text((UiRect){12, layout->header + 2, TEXT_WIDTH, 20}, caption, layout->caption, UI_RIGHT, true);
-    Face value_face = measure(value, title) > TEXT_WIDTH ? layout->body : title;
-    ui_text((UiRect){12, layout->header + 21, TEXT_WIDTH, 28}, value, value_face, UI_RIGHT, true);
-    int top = layout->header + 52;
-    UiRect area = {10, top, 220, 314 - top};
+}
+
+static void readout(const Layout *layout, UiRect box, const char *value)
+{
+    Face face = measure(value, layout->title) > TEXT_WIDTH ? layout->body : layout->title;
+    ui_text(box, value, face, UI_RIGHT, true);
+}
+
+static void keypad(const Layout *layout, UiRect area, const WidgetLayout *keys, unsigned focus)
+{
     for (unsigned i = 0; i < keys->count; i++) {
         const WidgetKey *key = &keys->keys[i];
         UiRect box = ui_grid(area, keys->columns, keys->count / keys->columns, 0, i);
@@ -345,13 +338,16 @@ void ui_widgets(const WidgetLayout *keys, const char *value, const char *caption
 static bool italian;
 void ui_language(unsigned it) { italian = it != 0; }
 
-void ui_sheet(const char *lines, unsigned size)
+static void sheet_title(const Layout *layout, const char *lines)
 {
-    const Layout *layout = ui_begin(size);
     navigation(layout);
     Face head = measure(lines, layout->title) <= 144 ? layout->title : MINI;
     ui_text((UiRect){44, 0, 152, layout->header}, lines, head, UI_CENTER, true);
     rectangle(12, layout->header-1, TEXT_WIDTH, 1, true);
+}
+
+static void sheet_rows(const Layout *layout, const char *lines)
+{
     for (unsigned n = 1; n <= 8; ++n) {
         const char *line = lines + n * 64;
         bool active = line[0] == '>' && line[1] == ' ';
@@ -361,41 +357,43 @@ void ui_sheet(const char *lines, unsigned size)
         if (active) rectangle(8, box.y, TEXT_WIDTH+8, box.h, true);
         ui_text(box, line, face, UI_LEFT, !active);
     }
-    for (unsigned i = 0; i < 3; ++i) {
-        const char *key = lines + 64 * (9 + i);
-        if (!*key) continue;
-        UiRect cell = {3 + (int)i*79, 271, 76, 43};
-        ui_button(layout, cell, key, i == 1, true);
-    }
 }
 
-static void launcher(const Layout *layout, unsigned selection, const char *app)
+static void sheet_key(const Layout *layout, UiRect cell, const char *lines, unsigned index, bool primary)
 {
-    const char *names[] = {italian ? "Stato" : "Status", italian ? "Info" : "About",
-        italian ? "Note" : "Notes", italian ? "Impostazioni" : "Settings", app ? app : "Timer",
-        italian ? "Agenda" : "Organizer"};
-    static const char *positions[] = {"1 / 6", "2 / 6", "3 / 6", "4 / 6", "5 / 6", "6 / 6"};
-    enum { count = sizeof names / sizeof names[0] };
-    if (selection >= count) selection = 0;
+    const char *key = lines + 64 * (9 + index);
+    if (*key) ui_button(layout, cell, key, primary, true);
+}
+
+static void menu_list(const Layout *layout, const char *const *items, int count, unsigned selection)
+{
     int height = (HEIGHT - 2 * layout->header) / count;
     if (height > layout->menu_height) height = layout->menu_height;
-    toolbar(layout, "Home", false);
     UiRect area = {12, (HEIGHT - count * height) / 2, TEXT_WIDTH, count * height};
-    ui_list(layout, area, names, count, selection);
-    system_footer(layout, "System", positions[selection]);
+    ui_list(layout, area, items, count, selection);
 }
 
-void ui_launcher(unsigned selection, unsigned size, const char *app)
+static void navigation_row(const Layout *layout, UiRect row, const char *label, bool focused)
 {
-    launcher(ui_begin(size), selection, app);
+    row_frame(row, focused);
+    link_row(layout, row, label, focused);
 }
 
-static void calendar_button(const Layout *layout, int index, const char *name, bool primary)
+static void stepper(const Layout *layout, UiRect box, const char *value, bool focused)
 {
-    UiRect cell = ui_grid((UiRect){0, 240, WIDTH, 76}, 3, 2, 0, index);
-    cell.y += 2;
-    cell.h -= 4;
-    ui_button(layout, padded(cell, 2), name, primary, true);
+    row_frame(box, focused);
+    int middle = box.y + box.h / 2;
+    ui_icon(layout, box.x + UI_CHEVRON_INSET, middle, UI_PREV, !focused);
+    ui_icon(layout, box.x + box.w - UI_CHEVRON_INSET, middle, UI_NEXT, !focused);
+    ui_text(box, value, layout->body, UI_CENTER, !focused);
+}
+
+static void input_row(const Layout *layout, UiRect row, const char *name, const char *value, bool locked, bool focus)
+{
+    if (!locked) row_frame(row, focus);
+    UiRect box = padded(row, UI_ROW_INSET);
+    ui_text(box, name, layout->caption, UI_LEFT, locked || !focus);
+    ui_text(box, value, layout->body, UI_RIGHT, locked || !focus);
 }
 
 static void calendar_field(UiRect box, const char *text, Face face, bool active)
@@ -420,65 +418,25 @@ static void calendar_date(const char *stamp, char date[11])
     date[i] = 0;
 }
 
-void ui_calendar(const char *now, const char *stamp, const char *title, const char *hint,
-                 unsigned mode, unsigned lead, unsigned size)
+static void edit_field(const Layout *layout, UiRect box, const char *text, bool active)
 {
-    static const char *steps[] = {"Appointment", "Title", "Date  YYYY-MM-DD", "Time  HH:MM",
-                                  "Reminder", "Delete event?"};
-    if (mode >= sizeof steps / sizeof steps[0]) mode = 0;
-    const Layout *layout = ui_begin(size);
-    toolbar(layout, "Calendar", true);
-    UiRect clock = {12, layout->header, TEXT_WIDTH, 30};
-    ui_text(clock, "Now", layout->caption, UI_LEFT, true);
-    ui_text(clock, *now ? now : "Clock not set", layout->caption, UI_RIGHT, true);
-    rectangle(12, clock.y + clock.h, TEXT_WIDTH, 1, true);
-
-    bool empty = !mode && !*stamp;
-    bool due = (lead & 512) != 0;
-    UiRect content = {12, clock.y + clock.h + 3, TEXT_WIDTH, 236 - clock.y - clock.h};
-    if (empty) {
-        ui_dialog(layout, (UiRect){12, 104, TEXT_WIDTH, 78}, "No events", "Choose New to start");
-    } else {
-        char date[11];
-        calendar_date(stamp, date);
-        const char *time = calendar_time(stamp);
-        unsigned minutes = lead & 255;
-        const char *alarm = due ? "Due" : (lead & 256) ? "Acknowledged" :
-            minutes == 255 ? "Reminder off" : minutes == 60 ? "1 hour before" :
-            minutes == 10 ? "10 min before" : "At start";
-        ui_text(ui_stack(content, 5, 0, 0), steps[mode], layout->caption, UI_CENTER, true);
-        calendar_field(ui_stack(content, 5, 0, 1), *title ? title : "_",
-                       mode == 1 ? layout->body : layout->title, mode == 1);
-        UiRect when = ui_stack(content, 5, 0, 2);
-        calendar_field((UiRect){12, when.y, 134, when.h}, *date ? date : "YYYY-MM-DD", layout->body, mode == 2);
-        calendar_field((UiRect){152, when.y, 76, when.h}, *time ? time : "HH:MM", layout->body, mode == 3);
-        calendar_field(ui_stack(content, 5, 0, 3), alarm, layout->body, mode == 4 || due);
-    }
-    ui_text(ui_stack(content, 5, 0, 4), hint, layout->caption, UI_CENTER, true);
-    if (!mode) {
-        calendar_button(layout, 1, "New", true);
-        if (empty) return;
-        calendar_button(layout, 0, "<", false);
-        calendar_button(layout, 2, ">", false);
-        calendar_button(layout, 3, "Edit", false);
-        calendar_button(layout, 4, "Del", false);
-        if (due) calendar_button(layout, 5, "Ack", true);
-    } else {
-        if (mode <= 3) calendar_button(layout, 0, "Bk", false);
-        if (mode == 4) {
-            calendar_button(layout, 0, "<", false);
-            calendar_button(layout, 2, ">", false);
-        }
-        calendar_button(layout, 3, "Back", false);
-        calendar_button(layout, 4, mode == 5 ? "Del" : mode == 4 ? "Save" : "Next", true);
-        calendar_button(layout, 5, "Cancel", false);
-    }
+    calendar_field(box, text, active ? layout->body : layout->title, active);
 }
 
-// An unobtrusive bell between the title and Home keeps editing controls usable.
-void ui_pending(unsigned size, unsigned due)
+static void date_fields(const Layout *layout, UiRect box, const char *date, const char *time, unsigned mode)
 {
-    int y = layout_for(size)->header / 2 - 6;
+    calendar_field((UiRect){12, box.y, 134, box.h}, date, layout->body, mode == 2);
+    calendar_field((UiRect){152, box.y, 76, box.h}, time, layout->body, mode == 3);
+}
+
+static void alarm_field(const Layout *layout, UiRect box, const char *alarm, unsigned mode, bool due)
+{
+    calendar_field(box, alarm, layout->body, mode == 4 || due);
+}
+
+static void bell(const Layout *layout, bool due)
+{
+    int y = layout->header / 2 - 6;
     rectangle(196, y, 10, 12, false);
     if (!due) return;
     rectangle(200, y, 2, 1, true);
@@ -488,10 +446,164 @@ void ui_pending(unsigned size, unsigned due)
     rectangle(200, y + 10, 2, 2, true);
 }
 
+static void banner(UiRect box)
+{
+    rectangle(box.x, box.y, box.w, box.h, true);
+}
+
+typedef struct {
+    const char *name;
+    uint32_t bit;
+} FeatureRow;
+
+static void feature_list(const Layout *layout, UiRect heading, const FeatureRow *features,
+                         uint32_t supported, uint32_t ready, uint32_t enabled)
+{
+    int top = heading.y + heading.h;
+    rectangle(12, top, TEXT_WIDTH, 1, true);
+    int count = 0;
+    while (count < 6 && features[count].bit) ++count;
+    UiRect area = {12, top + 2, TEXT_WIDTH, layout->button - top - 8};
+    for (int i = 0; i < count; ++i) {
+        uint32_t bit = features[i].bit;
+        const char *value = !(supported & bit) ? "Unsupported" : !(ready & bit) ? "Not ready" :
+                            !(enabled & bit) ? "Blocked" : "Ready";
+        UiRect row = ui_stack(area, count, 0, i);
+        ui_text(row, features[i].name, layout->caption, UI_LEFT, true);
+        ui_text(row, value, layout->caption, UI_RIGHT, true);
+    }
+}
+
+static void battery_row(const Layout *layout, UiRect row, unsigned battery, bool charging)
+{
+    const char *value = "Unknown";
+    char percent[] = "000%";
+    if (battery <= 100) {
+        percent[0] += battery / 100;
+        percent[1] += battery / 10 % 10;
+        percent[2] += battery % 10;
+        value = percent + (battery == 100 ? 0 : battery >= 10 ? 1 : 2);
+        ui_progress((UiRect){row.x, row.y + row.h - 8, row.w, UI_PROGRESS_HEIGHT}, battery, 100);
+    }
+    row.h -= 8;
+    ui_text(row, battery <= 100 && charging ? "Charging" : "Battery", layout->body, UI_LEFT, true);
+    ui_text(row, value, layout->body, UI_RIGHT, true);
+}
+
+static void field(const Layout *layout, int row, const char *name, const char *value)
+{
+    int center = HEIGHT / 2 + (row - 1) * (layout->menu_height + 8);
+    int gap = (layout->pitch - cap_height(layout->body)) / 2;
+    label(12, center - gap - cap_height(layout->caption), name, layout->caption, true);
+    label(12, center + gap, value, layout->body, true);
+}
+
+static void splash_mark(const Layout *layout)
+{
+    (void)layout;
+    for (int y = 0; y < 41; ++y)
+        for (int i = 0; i < 14; ++i) pixels[139 + y][8 + i] = wordmark[y][i];
+}
+
+static void centered_label(const Layout *layout, int top, const char *value)
+{
+    label((WIDTH - measure(value, layout->body)) / 2, top, value, layout->body, true);
+}
+
+static void centered_caption(const Layout *layout, int center, const char *value)
+{
+    Face face = layout->caption;
+    label((WIDTH - measure(value, face)) / 2, center - cap_height(face) / 2, value, face, true);
+}
+
+static void preset_label(const Layout *layout, int center, const char *value, bool editable)
+{
+    int y = center - cap_height(layout->body) / 2;
+    centered_label(layout, y, value);
+    if (editable) {
+        label(27, y, "<", layout->body, true);
+        label(201, y, ">", layout->body, true);
+    }
+}
+
+static void countdown(const Layout *layout, unsigned remaining)
+{
+    const char digits[] = {'0' + remaining / 600, '0' + (remaining / 60) % 10, ':',
+                           '0' + (remaining % 60) / 10, '0' + remaining % 10, 0};
+    // Scale the device's own bitmap by a whole number of pixels.
+    int x = (WIDTH - 2 * measure(digits, layout->title)) / 2;
+    for (unsigned i = 0; digits[i]; ++i) {
+        const Glyph *g = font_glyph(digits[i], layout->title);
+        for (int j = 0; j < g->height * g->advance; ++j) {
+            if (bitmap[g->offset + j / 8] & (0x80u >> (j % 8)))
+                rectangle(x + 2 * (j % g->advance), 130 + 2 * (j / g->advance - g->top), 2, 2, true);
+        }
+        x += 2 * g->advance;
+    }
+}
+
+// The compiled views compose Tasc UI controls. The adapters below own only
+// the public ABI, bounded state, labels and formatting for the current frame.
+#include "ui_screens.h"
+
+void ui_widgets(const WidgetLayout *keys, const char *value, const char *caption, unsigned focus, unsigned size)
+{
+    const Layout *layout = ui_begin(size);
+    if (!keys || !keys->columns || keys->columns > 4 || !keys->count ||
+        keys->count > 5 * keys->columns || keys->count % keys->columns) return;
+    view_AppGrid(layout, keys, keys->title, value, caption, focus);
+}
+
+void ui_sheet(const char *lines, unsigned size)
+{
+    view_Organizer(ui_begin(size), lines);
+}
+
+static void launcher(const Layout *layout, unsigned selection, const char *app)
+{
+    static const char *positions[] = {"1 / 6", "2 / 6", "3 / 6", "4 / 6", "5 / 6", "6 / 6"};
+    if (selection >= sizeof positions / sizeof positions[0]) selection = 0;
+    view_Home(layout, selection, app ? app : "Timer", positions[selection]);
+}
+
+void ui_launcher(unsigned selection, unsigned size, const char *app)
+{
+    launcher(ui_begin(size), selection, app);
+}
+
+void ui_calendar(const char *now, const char *stamp, const char *title, const char *hint,
+                 unsigned mode, unsigned lead, unsigned size)
+{
+    static const char *steps[] = {"Appointment", "Title", "Date  YYYY-MM-DD", "Time  HH:MM",
+                                  "Reminder", "Delete event?"};
+    if (mode >= sizeof steps / sizeof steps[0]) mode = 0;
+    const Layout *layout = ui_begin(size);
+    UiRect clock = {12, layout->header, TEXT_WIDTH, 30};
+    UiRect content = {12, clock.y + clock.h + 3, TEXT_WIDTH, 236 - clock.y - clock.h};
+    bool empty = !mode && !*stamp;
+    bool due = (lead & 512) != 0;
+    char date[11];
+    calendar_date(stamp, date);
+    const char *time = calendar_time(stamp);
+    unsigned minutes = lead & 255;
+    const char *alarm = due ? "Due" : (lead & 256) ? "Acknowledged" :
+        minutes == 255 ? "Reminder off" : minutes == 60 ? "1 hour before" :
+        minutes == 10 ? "10 min before" : "At start";
+    view_Calendar(layout, clock, *now ? now : "Clock not set", empty, content, steps[mode],
+                  *title ? title : "_", *date ? date : "YYYY-MM-DD", *time ? time : "HH:MM", alarm, hint, mode, due);
+    view_CalendarActions(layout, !mode, !mode && !empty, !mode && !empty && due,
+                         mode <= 4, mode == 4, mode == 4 ? "<" : "Bk",
+                         mode == 5 ? "Del" : mode == 4 ? "Save" : "Next");
+}
+
+void ui_pending(unsigned size, unsigned due)
+{
+    view_Pending(layout_for(size), due != 0);
+}
+
 void ui_reminder(const char *title, const char *stamp, unsigned size)
 {
     const Layout *layout = layout_for(size);
-    rectangle(0, HEIGHT - 48, WIDTH, 48, true);
     // Bound a UTF-8 preview by actual cell width and keep complete code points.
     char preview[84];
     int width = 0;
@@ -504,9 +616,7 @@ void ui_reminder(const char *title, const char *stamp, unsigned size)
     unsigned n = (unsigned)(end-title);
     for (unsigned i = 0; i < n; ++i) preview[i] = title[i];
     preview[n] = 0;
-    ui_text((UiRect){12, HEIGHT - 48, TEXT_WIDTH, 24}, preview, layout->body, UI_LEFT, false);
-    ui_text((UiRect){12, HEIGHT - 24, 60, 24}, calendar_time(stamp), layout->caption, UI_LEFT, false);
-    ui_text((UiRect){142, HEIGHT - 24, 86, 24}, "Open >", layout->caption, UI_RIGHT, false);
+    view_Reminder(layout, preview, calendar_time(stamp));
 }
 
 unsigned ui_adjust(unsigned action, unsigned value)
@@ -528,58 +638,19 @@ void ui_settings(unsigned selection, unsigned size, unsigned theme, bool error)
     const char *scale = layout->size == 12 ? "12 px" : layout->size == 14 ? "14 px" :
                         layout->size == 17 ? "17 px" : "15 px";
     const char *palette = theme == UI_DARK ? "Dark" : theme == UI_LIGHT ? "Light" : "System";
-    toolbar(layout, italian ? "Impostazioni" : "Settings", true);
-    UiRect list = {12, 54, TEXT_WIDTH, 214};
-    ui_select(layout, ui_stack(list, 6, 2, 0), italian ? "Corpo" : "Size", scale, selection == 0);
-    ui_select(layout, ui_stack(list, 6, 2, 1), italian ? "Tema" : "Theme", palette, selection == 1);
-    const char *names[] = {italian ? "Dispositivo" : "Device", italian ? "Energia" : "Power",
-        italian ? "Data e ora" : "Date & time", italian ? "Preferenze" : "Preferences"};
-    for (unsigned i = 2; i < 6; ++i) {
-        UiRect row = ui_stack(list, 6, 2, i);
-        row_frame(row, selection == i);
-        link_row(layout, row, names[i - 2], selection == i);
-    }
-    if (selection == 4 && !error) system_footer(layout, "Clock", "Save to apply");
-    else system_footer(layout, "Display", error ? "Not saved" : "Auto-save");
+    view_Settings(layout, selection, scale, palette, selection == 4 && !error, error ? "Not saved" : "Auto-save");
 }
 
 void ui_clock(const char *stamp, const char *zone, const char *hint, unsigned mode,
               unsigned automatic, unsigned size)
 {
     const Layout *layout = ui_begin(size);
-    toolbar(layout, "Date & time", true);
-    UiRect fields = {12, 62, TEXT_WIDTH, 156};
-    ui_toggle(layout, ui_stack(fields, 4, 4, 0), "Source", automatic, "GPS auto", "Manual", mode == 0);
-    UiRect offset = ui_stack(fields, 4, 4, 1);
-    row_frame(offset, mode == 1);
-    ui_icon(layout, offset.x + UI_CHEVRON_INSET, 120, UI_PREV, mode != 1);
-    ui_icon(layout, offset.x + offset.w - UI_CHEVRON_INSET, 120, UI_NEXT, mode != 1);
-    ui_text(offset, zone, layout->body, UI_CENTER, mode != 1);
-
     char date[11];
     calendar_date(stamp, date);
     const char *time = calendar_time(stamp);
-    for (unsigned i = 2; i <= 3; ++i) {
-        UiRect row = ui_stack(fields, 4, 4, i);
-        bool focus = !automatic && mode == i;
-        if (!automatic) row_frame(row, focus);
-        UiRect box = padded(row, UI_ROW_INSET);
-        const char *value = i == 2 ? (*date ? date : "YYYY-MM-DD") : (*time ? time : "HH:MM");
-        ui_text(box, i == 2 ? "Date" : "Time", layout->caption, UI_LEFT, !focus);
-        ui_text(box, value, layout->body, UI_RIGHT, !focus);
-    }
-    ui_text((UiRect){12, 220, TEXT_WIDTH, 38}, hint, layout->caption, UI_CENTER, true);
-    UiRect actions = {0, 258, WIDTH, 53};
-    ui_button(layout, padded(ui_grid(actions, 3, 1, 0, 0), 2), "Cancel", false, true);
-    if (!automatic && (mode == 2 || mode == 3))
-        ui_button(layout, padded(ui_grid(actions, 3, 1, 0, 1), 2), "Bk", false, true);
-    ui_button(layout, padded(ui_grid(actions, 3, 1, 0, 2), 2), "Save", mode == 4, true);
+    view_DateTime(layout, mode, automatic, zone, *date ? date : "YYYY-MM-DD", *time ? time : "HH:MM",
+                  hint, !automatic && (mode == 2 || mode == 3), mode == 4);
 }
-
-typedef struct {
-    const char *name;
-    uint32_t bit;
-} FeatureRow;
 
 void ui_device(unsigned selection, unsigned size, uint32_t supported, uint32_t ready, uint32_t enabled)
 {
@@ -608,56 +679,21 @@ void ui_device(unsigned selection, unsigned size, uint32_t supported, uint32_t r
     };
     if (selection >= sizeof pages / sizeof pages[0]) selection = 0;
     const Layout *layout = ui_begin(size);
-    toolbar(layout, pages[selection].name, true);
     char position[] = "1 / 5";
     position[0] += selection;
     UiRect heading = {12, layout->header, TEXT_WIDTH, layout->header - 6};
-    ui_text(heading, pages[selection].detail, layout->caption, UI_LEFT, true);
-    ui_text(heading, position, layout->caption, UI_RIGHT, true);
-    int top = heading.y + heading.h;
-    rectangle(12, top, TEXT_WIDTH, 1, true);
-    const FeatureRow *features = pages[selection].rows;
-    int count = 0;
-    while (count < 6 && features[count].bit) ++count;
-    UiRect area = {12, top + 2, TEXT_WIDTH, layout->button - top - 8};
-    for (int i = 0; i < count; ++i) {
-        uint32_t bit = features[i].bit;
-        const char *value = !(supported & bit) ? "Unsupported" : !(ready & bit) ? "Not ready" :
-                            !(enabled & bit) ? "Blocked" : "Ready";
-        UiRect row = ui_stack(area, count, 0, i);
-        ui_text(row, features[i].name, layout->caption, UI_LEFT, true);
-        ui_text(row, value, layout->caption, UI_RIGHT, true);
-    }
     UiRect actions = {12, layout->button, TEXT_WIDTH, 310 - layout->button};
-    ui_button(layout, ui_grid(actions, 2, 1, 8, 0), "Prev", false, true);
-    ui_button(layout, ui_grid(actions, 2, 1, 8, 1), "Next", true, true);
+    view_Device(layout, pages[selection].name, pages[selection].detail, position, heading,
+                pages[selection].rows, supported, ready, enabled, actions);
 }
 
 void ui_power(unsigned selection, unsigned size, unsigned flags, unsigned battery)
 {
     const Layout *layout = ui_begin(size);
-    toolbar(layout, "Power", true);
-    UiRect row = menu_row(layout, 0);
-    const char *value = "Unknown";
-    char percent[] = "000%";
-    if (battery <= 100) {
-        percent[0] += battery / 100;
-        percent[1] += battery / 10 % 10;
-        percent[2] += battery % 10;
-        value = percent + (battery == 100 ? 0 : battery >= 10 ? 1 : 2);
-        ui_progress((UiRect){row.x, row.y + row.h - 8, row.w, UI_PROGRESS_HEIGHT}, battery, 100);
-    }
-    row.h -= 8;
-    ui_text(row, battery <= 100 && (flags & POWER_CHARGING) ? "Charging" : "Battery", layout->body, UI_LEFT, true);
-    ui_text(row, value, layout->body, UI_RIGHT, true);
-    ui_toggle(layout, menu_row(layout, 1), "Battery saver", flags & POWER_SAVER, "On", "Off", selection == 0);
-    ui_toggle(layout, menu_row(layout, 2), "Sensors", flags & POWER_BLOCK_SENSORS, "Block", "Allow", selection == 1);
-    UiRect sleep = menu_row(layout, 3);
-    row_frame(sleep, selection == 2);
-    link_row(layout, sleep, "Sleep now", selection == 2);
     const char *mode = flags & UI_POWER_ERROR ? "Not saved" : flags & POWER_SAVER ? "Saver on" :
                        flags & POWER_SAVING ? "Auto saver" : "Normal";
-    system_footer(layout, flags & POWER_SENSORS_BLOCKED ? "Sensors off" : "Policy", mode);
+    view_Power(layout, selection + 1, battery, flags & POWER_SAVER, flags & POWER_BLOCK_SENSORS,
+               flags & POWER_CHARGING, flags & POWER_SENSORS_BLOCKED ? "Sensors off" : "Policy", mode);
 }
 
 void ui_sleep(unsigned size)
@@ -665,15 +701,7 @@ void ui_sleep(unsigned size)
     const Layout *layout = ui_begin(size);
     int height = 2 * layout->header;
     UiRect box = {12, (HEIGHT - height) / 2, TEXT_WIDTH, height};
-    ui_dialog(layout, box, "Asleep", "Tap or press a key");
-}
-
-static void field(const Layout *layout, int row, const char *name, const char *value)
-{
-    int center = HEIGHT / 2 + (row - 1) * (layout->menu_height + 8);
-    int gap = (layout->pitch - cap_height(layout->body)) / 2;
-    label(12, center - gap - cap_height(layout->caption), name, layout->caption, true);
-    label(12, center + gap, value, layout->body, true);
+    view_Sleep(layout, box);
 }
 
 void ui_system(Page page, unsigned selection, unsigned size, unsigned identity,
@@ -682,80 +710,60 @@ void ui_system(Page page, unsigned selection, unsigned size, unsigned identity,
     const Layout *layout = ui_begin(size);
     switch (page) {
     case SPLASH:
-        for (int y = 0; y < 41; ++y)
-            for (int i = 0; i < 14; ++i) pixels[139 + y][8 + i] = wordmark[y][i];
-        return;
+        view_Splash(layout);
+        break;
     case HOME:
         launcher(layout, selection, NULL);
-        return;
+        break;
     case STATUS:
-        toolbar(layout, "Status", true);
-        field(layout, 0, "Core", identity == CORE_RUST ? "Rust" : "TinyGo");
-        field(layout, 1, target ? "Heap free" : "Runtime", target ? detail : "WebAssembly");
-        field(layout, 2, target ? "Storage" : "Browser storage", storage ? "Ready" : "Unavailable");
+        view_Status(layout, identity == CORE_RUST ? "Rust" : "TinyGo", target ? "Heap free" : "Runtime",
+                    target ? detail : "WebAssembly", target ? "Storage" : "Browser storage",
+                    storage ? "Ready" : "Unavailable");
         break;
     case ABOUT:
-        toolbar(layout, "About", true);
-        field(layout, 0, "System", "Tasc");
-        field(layout, 1, target ? "Firmware" : "Runtime", target ? detail : "WebAssembly");
-        field(layout, 2, "Model", BOARD_MODEL);
+        view_About(layout, target ? "Firmware" : "Runtime", target ? detail : "WebAssembly",
+                   BOARD_MODEL, BOARD_TECHNOLOGY);
         break;
     default:
-        return;
+        break;
     }
-    system_footer(layout, page == ABOUT ? BOARD_TECHNOLOGY : "Display", page == ABOUT ? "B/W touch" : "240 x 320");
 }
 
 // The guest owns the countdown. Only bounded view values cross into this renderer.
 void ui_timer(unsigned remaining, unsigned duration, unsigned flags, unsigned size)
 {
     const Layout *layout = ui_begin(size);
-    toolbar(layout, "Timer", true);
     if (!duration || duration > 3600 || remaining > duration) {
-        field(layout, 1, "Not installed", "Open App Manager");
-        system_footer(layout, "Timer", "Unavailable");
+        view_TimerMissing(layout);
         return;
     }
     bool running = flags & 1;
     const char *status = !remaining ? "Complete" : running ? "Running" :
                          remaining == duration ? "Ready" : "Paused";
-    Face face = layout->body;
-    label((WIDTH - measure(status, face)) / 2, 64, status, face, true);
-    const char digits[] = {'0' + remaining / 600, '0' + (remaining / 60) % 10, ':',
-                           '0' + (remaining % 60) / 10, '0' + remaining % 10, 0};
-    // Scale the device's own bitmap by a whole number of pixels.
-    int x = (WIDTH - 2 * measure(digits, layout->title)) / 2;
-    for (unsigned i = 0; digits[i]; ++i) {
-        const Glyph *g = font_glyph(digits[i], layout->title);
-        for (int j = 0; j < g->height * g->advance; ++j) {
-            if (bitmap[g->offset + j / 8] & (0x80u >> (j % 8)))
-                rectangle(x + 2 * (j % g->advance), 130 + 2 * (j / g->advance - g->top), 2, 2, true);
-        }
-        x += 2 * g->advance;
-    }
-    ui_progress((UiRect){12, 148, TEXT_WIDTH, UI_PROGRESS_HEIGHT}, duration - remaining, duration);
     unsigned minutes = duration / 60;
     char preset[] = {'0' + minutes / 10, '0' + minutes % 10, ' ', 'm', 'i', 'n', 0};
-    const char *value = preset + (minutes < 10);
-    label((WIDTH - measure(value, face)) / 2, 184 - cap_height(face) / 2, value, face, true);
-    if (!running) {
-        label(27, 184 - cap_height(face) / 2, "<", face, true);
-        label(201, 184 - cap_height(face) / 2, ">", face, true);
-    }
     const char *access = flags & 4 ? "Not saved" : flags & 2 ? "Auto-save on" : "Auto-save off";
-    rectangle(12, 211, TEXT_WIDTH, 1, true);
-    label((WIDTH - measure(access, layout->caption)) / 2, 235 - cap_height(layout->caption) / 2,
-          access, layout->caption, true);
-    ui_button(layout, (UiRect){12, layout->button, 130, 310 - layout->button}, running ? "Pause" : !remaining ? "Again" : "Start", true, true);
-    ui_button(layout, (UiRect){150, layout->button, 78, 310 - layout->button}, "Reset", false, true);
+    view_Timer(layout, status, remaining, duration - remaining, duration, preset + (minutes < 10),
+               running, access, running ? "Pause" : !remaining ? "Again" : "Start");
 }
 
 void ui_notes(const char *text, unsigned start, unsigned end, unsigned flags, unsigned size)
 {
     const Layout *layout = ui_begin(size);
-    toolbar(layout, "Notes", true);
-    unsigned bytes = ui_input_field(layout, text, start, end, flags);
-    status(bytes, flags, layout);
+    unsigned bytes = 0;
+    while (text[bytes]) ++bytes;
+    bool writable = flags & UI_WRITABLE, dirty = flags & UI_DIRTY;
+    const char *message = flags & UI_UNAVAILABLE ? "No storage" : !writable ? "Read only" :
+                          dirty ? (bytes ? "Unsaved" : "Use Clear") : bytes ? "Saved" : "Empty";
+    char counter[] = "   /512";
+    unsigned count = bytes;
+    int pos = 3;
+    do {
+        counter[--pos] = (char)('0' + count % 10);
+        count /= 10;
+    } while (count && pos);
+    view_Notes(layout, text, start, end, flags, message, counter + pos, writable && dirty && bytes,
+               writable && (bytes || dirty));
 }
 
 unsigned ui_input_field(const Layout *layout, const char *text, unsigned start, unsigned end, unsigned flags)

@@ -1,6 +1,8 @@
 # Native Tasc UI
 
-The browser and firmware use the same [C renderer](ui.c). Its [widget API](ui_widgets.h) draws into a 240 × 320 logical frame. Each row has 30 bytes with the leftmost pixel in the most significant bit. The display adapter handles delivery and palette. The UI does not allocate memory, read hardware or take ownership of strings. The widget API is for trusted firmware code. Event apps can request the [countdown](../../experiments/timer-wasm/) or a [button grid](#guest-button-grids).
+The browser and firmware use the same [C renderer](ui.c). Its [widget API](ui_widgets.h) draws into a 240 × 320 logical frame. Each row has 30 bytes with the leftmost pixel in the most significant bit. The display adapter handles delivery and palette. The UI does not allocate memory, read hardware or take ownership of strings.
+
+The [system TSX templates](../../src/ui/) describe the screens rendered by the host, including the Notes editor, Timer countdown and Organizer sheets. App packages provide data and actions through their interfaces. The [guest button grid](#guest-button-grids) is a separate, restricted TSX format. Only trusted firmware code calls the widget API directly.
 
 ## Share controls with the website
 
@@ -8,20 +10,21 @@ The browser and firmware use the same [C renderer](ui.c). Its [widget API](ui_wi
 
 ## Compose a screen
 
-Call `ui_begin(size)` once per frame. It clears the frame and selects a [Tasc Terminal layout](../fonts/) for 12, 14, 15 or 17 px, with 15 px as the fallback. Every component draws immediately. Use logical pixel coordinates and valid UTF-8. Keep labels short enough for the largest body size. Single-line text that cannot fit is omitted. Keep bounds within the logical panel. A true ink value draws the foreground in either palette.
+Compose [system screens](../../src/ui/screens.tsx) with Tasc UI. The compiler reserves a cell for each child, including hidden actions. For example, these two buttons share one row and a focus state.
 
-```c
-#include "ui_widgets.h"
-
-void draw_choice(unsigned size, bool accepted)
-{
-    const Layout *layout = ui_begin(size);
-    UiRect actions = {12, layout->button, 216, 310 - layout->button};
-    ui_dialog(layout, (UiRect){12, 100, 216, 110}, "Apply?", "Choose an action");
-    ui_button(layout, ui_grid(actions, 2, 1, 8, 0), "Cancel", !accepted, true);
-    ui_button(layout, ui_grid(actions, 2, 1, 8, 1), "Apply", accepted, true);
-}
+```tsx
+export const Choice = (accepted: boolean) => (
+  <Screen>
+    <Dialog box="12 100 216 110" title="Apply?" message="Choose an action" />
+    <Grid box="12 258 216 52" columns={2} gap={8}>
+      <Button label="Cancel" primary={!accepted} />
+      <Button label="Apply" primary={accepted} />
+    </Grid>
+  </Screen>
+);
 ```
+
+The [generation guide](../../src/ui/#regenerate-and-verify) covers the native header and browser build. A native adapter calls `ui_begin(size)` once per frame to clear the framebuffer and select a [Tasc Terminal layout](../fonts/) for 12, 14, 15 or 17 px, with 15 px as the fallback. Overlays reuse the current frame. The adapter passes values into the generated view. Keep input strings valid UTF-8 and labels short enough for the largest body size. Single-line text that cannot fit is omitted.
 
 | Component | Entry point | Example |
 | --- | --- | --- |

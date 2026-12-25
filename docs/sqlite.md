@@ -1,6 +1,8 @@
 # Private SQLite storage
 
-**Experimental · local ESP32-S3 QEMU firmware** · [SDK examples](../sdk/#versioned-tables-and-typed-queries) · [Calculator](../examples/calculator/) · [Storage contract](https://github.com/tasc-run/specs/blob/main/decisions/0007-private-sqlite.md)
+**Experimental** · [SDK examples](../sdk/#versioned-tables-and-typed-queries) · [Calculator](../examples/calculator/) · [Storage contract](https://github.com/tasc-run/specs/blob/main/decisions/0007-private-sqlite.md)
+
+The local ESP32-S3 firmware in QEMU stores app databases in emulated flash. [System Core](https://sim.tasc.run/core/) normally keeps app rows in browser storage. When you select portable Calculator history or Contacts, both environments use the same SQLite image format on the [virtual cartridge](virtual-cartridges.md). Export and import the cartridge to exchange sample data between them.
 
 ## Calculator on a virtual cartridge
 
@@ -14,7 +16,7 @@
 
 ## Paged access with Ledger
 
-[Open Ledger](https://sim.tasc.run/core/?app=ledger) or install its [Rust and Go packages](../examples/ledger/) on a local SQL3 build. Choose **Enable saving** in QEMU. Press **8**, **Set**, **+1**, **1st**. Expect `10000002251`. Restart, open Ledger and select page 8 again. The browser has separate local data. Only the firmware uses SQLite.
+[Open Ledger](https://sim.tasc.run/core/?app=ledger) or install its [Rust and Go packages](../examples/ledger/) on a local SQL3 build. Choose **Enable saving** in QEMU. Press **8**, **Set**, **+1**, **1st**. Expect `10000002251`. Restart, open Ledger and select page 8 again. Ledger stays on the selected device and uses SQLite only in firmware.
 
 A schema with `"pages": 8` gives each table eight ranges of its declared row count. The [SDK](../sdk/#versioned-tables-and-typed-queries) selects one range across all tables at a time. Ledger fits 32 rows in the guest’s 512-byte window and 256 across eight windows (4,096 bytes of logical data). Page and row indices in the SDK start at zero. Ledger labels its pages 1–8. The file stores `position = page * table.rows + local_position`. Queries see the current page, including unsaved edits. There is no implicit cross-page search.
 

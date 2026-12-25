@@ -4,11 +4,27 @@ Early development — establishing the foundations.
 
 [Try Secure Storage](secure-storage.md) with separate device and cartridge recovery codes. Existing profiles remain unencrypted.
 
-The implemented host tool checks a decoded JSON manifest and prints its application IDs in order. The [cartridge format](https://github.com/tasc-run/specs/blob/main/rfcs/0001-cartridge-manifest.md) is experimental. No code is installed, fetched or executed from a manifest.
+## Choose a starting point
+
+| Goal | Start here |
+| --- | --- |
+| Run apps without installing tools | [System Core](https://sim.tasc.run/core/) runs the Rust or TinyGo Core, native renderer and reviewed WebAssembly apps in the browser. [Simulator controls](../simulator/) |
+| Understand the modular OS | Compare [Core implementations](../experiments/), [device capabilities](../firmware/drivers/) and the [services available to apps](../sdk/#organizer-services). |
+| Build a declarative interface | Compare [Calculator’s TSX](../examples/calculator/ui.tsx) with [HTML and native pixels](https://ui.tasc.run/) and [build an event app](#build-an-event-app). |
+| Install a trusted package | Start the [local QEMU monitor](https://lab.tasc.run/) and try [App Manager](../firmware/#app-manager) without rebuilding the firmware for each app. |
+| Move apps and data offline | [Insert a virtual cartridge](https://sim.tasc.run/core/#cartridge-lab) and [carry sample data between two simulated devices](virtual-cartridges.md). |
+
+The [roadmap](https://github.com/tasc-run/specs/blob/main/docs/roadmap.md) tracks work on physical hardware, removable media, UI composition and connectivity.
 
 ## Try it locally
 
+To run the [simulator](../simulator/#run), use `node simulator/server.ts` from Core and open [System Core](http://127.0.0.1:4177/core/). The separate [profile demo](http://127.0.0.1:4177/) switches between Essential and Focus.
+
 Use Node.js 22.23.4 or newer. From this checkout run `node --test` for the standalone tests. No package installation is required.
+
+### Inspect a catalog manifest
+
+The host tool checks a decoded JSON [cartridge manifest](https://github.com/tasc-run/specs/blob/main/rfcs/0001-cartridge-manifest.md) and prints its application IDs in order. This catalog example contains no executable packages. The inspector does not fetch or install apps.
 
 With sibling checkouts of [Specs](https://github.com/tasc-run/specs) and [Registry](https://github.com/tasc-run/registry), run the following commands.
 
@@ -56,9 +72,11 @@ node src/ui/sheet.mjs light > docs/components-light.svg
 node src/ui/sheet.mjs dark > docs/components-dark.svg
 ```
 
-These standalone SVGs can be copied into a static site. They illustrate states without handling input. The host supplies fonts. These examples predate the native Notes renderer. The full component library, device focus model and physical validation remain open.
+These standalone SVGs illustrate control states without handling input. The host supplies fonts. Use the [interactive UI catalog](https://ui.tasc.run/) to compare focus and input in HTML and the native bitmap. Physical input and e-paper behavior still need validation.
 
-The [native widget API](../firmware/main/ui.md) and the [Astro components](https://github.com/tasc-run/web/tree/main/src/components) use these metrics through generated C and CSS. Edit the JSON here and run `pnpm ui:sync` in Workspace. Then rebuild the UI Wasm module if its output changes. Try the controls in the [Notes preview](https://docs.tasc.run/#note-preview). The browser uses semantic HTML for text entry, dialogs and keyboard focus. Firmware draws controls into a bitmap. The guest compiler currently supports only a fixed button grid with two text fields.
+The [native widget API](../firmware/main/ui.md) and the [Astro components](https://github.com/tasc-run/web/tree/main/src/components) use these metrics through generated C and CSS. Edit the JSON here and run `pnpm ui:sync` in Workspace. Then rebuild the UI Wasm module if its output changes. The [Notes preview](https://docs.tasc.run/#note-preview) uses semantic HTML for text entry, dialogs and keyboard focus.
+
+The [system TSX templates](../src/ui/) describe native screens, including Notes, Timer and the Organizer sheets. Firmware and System Core render them into a bitmap. The app SDK compiles a separate, restricted TSX layout with two bound text fields and a button grid. Each package can change its labels and actions without gaining access to the framebuffer.
 
 ## Build an event app
 
@@ -92,7 +110,7 @@ Home, Status, About, Notes, Settings, Date & time, Calendar, Device, Power, Slee
 
 The [Core simulator](https://sim.tasc.run/core/) runs the [Rust and TinyGo sources compiled to WebAssembly](../simulator/wasm/). On either engine, open **Home → Settings** to change text size and theme. Open **Device** in Settings for feature states or **Power** to change sensor policy. The [panel adapter](../firmware/main/panel.md) converts the logical frame for a display driver. Open Status to check the Core identity. Save a note, switch engines, then reopen Notes. Browser storage and the QEMU flash are separate.
 
-The TypeScript [browser simulator](../simulator/) runs independent host-side app prototypes. The [ESP32-S3 firmware](../firmware/) boots a Rust or TinyGo Core with common C drivers. The [QEMU monitor](../tools/emulator/) reads the one-bit framebuffer and can restart the virtual device with the other Core. Switch between the two [bundled WebAssembly implementations of Notes](../firmware/#webassembly-apps) without rebooting. See [the shared interface](../firmware/main/core.h) and [compatibility checks](../experiments/).
+The [ESP32-S3 firmware](../firmware/) boots a Rust or TinyGo Core with common C drivers. The [QEMU monitor](../tools/emulator/) reads the one-bit framebuffer and can restart the virtual device with the other Core. Switch between the two [bundled WebAssembly implementations of Notes](../firmware/#webassembly-apps) without rebooting. See [the shared interface](../firmware/main/core.h) and [compatibility checks](../experiments/).
 
 Open **Home → Timer** to run the [event SDK example](../experiments/timer-wasm/). Enable auto-save, select a preset, start and pause the countdown. In **Hardware lab**, choose the Go release. The remaining time survives the switch and write access starts disabled for the new release. Turn off the timer service to test how Core handles missing requirements. The [driver guide](../firmware/drivers/) covers panel modes and virtual sensor states.
 
