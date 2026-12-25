@@ -4,7 +4,26 @@ ESP-IDF application for Espressif's ESP32-S3 QEMU target. This early build start
 
 ## Protected local profiles
 
-Use [Secure Storage](../docs/secure-storage.md) on the separate loopback monitor at port 4179. Both firmware cores protect private values and database pages. The local virtual media driver encrypts the complete cartridge. A guest receives a disposable device in RAM. The regular devices on port 4178 stay unencrypted.
+Use [Secure Storage](../docs/secure-storage.md) on the separate loopback monitor at port 4179. Both firmware cores protect private values and database pages. The firmware authenticates and rewrites the complete encrypted cartridge on a disposable FAT volume in PSRAM. A guest receives a disposable device in RAM. The regular devices on port 4178 stay unencrypted.
+
+## Experimental T-Deck Pro builds
+
+From [Workspace](https://github.com/tasc-run/workspace), select the PCB explicitly. Each combination uses a separate build directory under `core/firmware/build/`. These commands compile only. They never connect to a serial port or flash a device.
+
+```sh
+TASC_BOARD=tdeck-pro-v10 pnpm firmware:board --core rust
+TASC_BOARD=tdeck-pro-v11 pnpm firmware:board --core tinygo
+```
+
+Run the following command from Workspace after building one or more board targets. It boots each matching binary on disposable QEMU flash and checks enrollment, reboot, a wrong code and refusal of nonblank legacy storage. This checks the board build's boot policy only. The test never opens SPI or a physical port.
+
+```sh
+docker compose run --rm --no-deps -T firmware sh -ec 'node /emulator/board-smoke.mjs build/tdeck-pro-v1*-*/'
+```
+
+Both revisions support either Core at build time. They select [the microSD driver](drivers/cartridge/) in place of QEMU's disposable FAT disk. The 4 MiB development layout and quad PSRAM mode are assumptions pending inspection of the exact board. Octal memory conflicts with the assumed bus pins. Stop if the board differs. Protect the original firmware and follow the [first-board protocol](../docs/hardware/t-deck-pro.md) before considering any write.
+
+The board requires protected storage and a trusted private UART0 connection. See [enrollment, mounting and ejection](../tools/board/). Use independent recovery codes. First enrollment requires all five data partitions to be blank. There is no automatic flash conversion, card formatting or physical hot-plug detection. Device unlock through the keyboard, display refresh and power management remain unverified.
 
 ## Choose a Core
 
@@ -114,7 +133,7 @@ The [Docker image](../docker/firmware/) pins ESP-IDF 6.1.1, Espressif's [QEMU fo
 
 ```sh
 idf.py -B build/rust -DTASC_CORE=rust build
-idf.py -B build/rust qemu --qemu-extra-args='-nic none' monitor
+idf.py -B build/rust qemu --qemu-extra-args='-m 16M -nic none' monitor
 ```
 
 Use `build/tinygo` and `-DTASC_CORE=tinygo` for TinyGo. Each build directory has its own generated configuration, `tasc.elf`, `tasc.bin`, bootloader and partition table. The GUI builds under `build/screen/<core>/`. Generated configurations with the previous 6, 24 or 32 KiB main stack are backed up as `sdkconfig.pre-organizer` and updated to 40 KiB. The native wasm3 call limit is 32 KiB. The interpreter stack remains 8 KiB. Service actions have a separate 20 million unit fuel cap. Exit IDF Monitor with Ctrl+].

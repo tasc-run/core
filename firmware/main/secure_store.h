@@ -9,10 +9,11 @@
 enum { SECURE_IV = 12, SECURE_TAG = 16, SECURE_OVERHEAD = SECURE_IV + SECURE_TAG };
 
 #ifdef ESP_PLATFORM
-// Before shell_boot: opt in only on a freshly provisioned virtual device.
+// Before shell_boot: mandatory on boards, opt-in on fresh QEMU profiles.
 // The key lives in an opaque volatile PSA slot until power-off.
 bool secure_store_boot(void);
 bool secure_store_enabled(void);
+bool secure_store_nonce(uint8_t wire[SECURE_IV]);
 esp_err_t secure_get_blob(nvs_handle_t handle, const char *space, const char *key,
                           void *out, size_t *size);
 esp_err_t secure_set_blob(nvs_handle_t handle, const char *space, const char *key,

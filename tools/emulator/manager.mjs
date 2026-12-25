@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { inspect, runDevice } from './console.mjs';
+import { inspect, runDevice, sendBlocks } from './console.mjs';
 import { featureProbe } from './feature-probe.mjs';
 import { createUI } from '../../simulator/wasm/ui.ts';
 import { createPackage, maxModuleBytes } from '/project/apps/package.ts';
@@ -20,10 +20,7 @@ const note = 'Caffè a Torino\nGiovedì → 08:30';
 
 async function stage(device, bytes, partial = false) {
   await device.pm(['update', id, bytes.length, inspect(second).digest].join(' '));
-  for (let offset = 0; offset < bytes.length; offset += 384) {
-    await device.pm('data ' + bytes.subarray(offset, offset + 384).toString('hex'));
-    if (partial) return;
-  }
+  await sendBlocks(device, 'data', partial ? bytes.subarray(0, 56) : bytes);
 }
 
 // A valid Wasm module with the wrong Notes calling convention. The generic

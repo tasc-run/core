@@ -15,6 +15,14 @@ const { board, describeDisplay, featureMask, features, namesFor } = await import
 
 export const panel = describeDisplay(board);
 
+// Include the command, hexadecimal expansion and LF in a single 128-byte
+// UART FIFO, then wait for the firmware acknowledgement before the next block.
+export async function sendBlocks(device, command, bytes) {
+  const size = 56;
+  for (let offset = 0; offset < bytes.length; offset += size)
+    await device.pm(command + ' ' + bytes.subarray(offset, offset + size).toString('hex'));
+}
+
 export function deviceReport(lines) {
   const found = lines.filter(line => line.startsWith('DEVICE '));
   const match = /^DEVICE (\d+) ([a-z0-9-]+) ([a-f0-9]{8}) ([a-f0-9]{8}) (.+)$/.exec(found[0]);
@@ -261,7 +269,16 @@ class Console {
 
   async pm(command) {
     this.send('pm ' + command);
-    const lines = await this.until('PM END');
+    // QEMU may leave the tail of a serial burst pending until the next RX
+    // interrupt. An empty line is inert in shell_receive. Never resend data
+    // or a commit, and keep the original deadline and acknowledgement checks.
+    const transfer = /^(?:cart (?:data|block)|data) /.test(command);
+    const wake = transfer && setInterval(() => {
+      if (!this.failed && this.child.stdin.writable) this.child.stdin.write('\n');
+    }, 500);
+    let lines;
+    try { lines = await this.until('PM END'); }
+    finally { if (wake) clearInterval(wake); }
     const error = lines.find(line => line.startsWith('PM ERROR '));
     if (error?.includes('Storage unconfirmed')) throw new Error('Storage unconfirmed');
     if (error) throw rejected(error.slice(9));
@@ -278,9 +295,7 @@ class Console {
       if (info.digest !== approvedDigest) throw rejected('Package changed. Inspect it again before continuing.');
       ({ id, revision } = info);
       await this.pm([action, id, bytes.length, info.digest].join(' '));
-      for (let offset = 0; offset < bytes.length; offset += 384) {
-        await this.pm('data ' + bytes.subarray(offset, offset + 384).toString('hex'));
-      }
+      await sendBlocks(this, 'data', bytes);
       await this.pm('commit');
     } else {
       id = payload.toString('utf8');

@@ -94,7 +94,7 @@ export function prepareFlash({ image }, path, secure = false) {
 }
 
 export function qemuCommand(build, path, frozen = process.env.TASC_FROZEN === '1') {
-  if (!frozen) return ['idf.py', '-B', build, 'qemu', '--flash-file=' + resolve(path), '--qemu-extra-args=-nic none'];
+  if (!frozen) return ['idf.py', '-B', build, 'qemu', '--flash-file=' + resolve(path), '--qemu-extra-args=-m 16M -nic none'];
   // ESP-IDF 6.1.1 makes the qemu action depend on the 'all' build target,
   // even with --flash-file. Start the same emulator directly on frozen runs.
   // Match qemu_ext.py's ESP32-S3 rev 0.3 eFuse defaults on disposable media.
@@ -105,7 +105,7 @@ export function qemuCommand(build, path, frozen = process.env.TASC_FROZEN === '1
     writeFileSync(efuse, defaults, { flag: 'wx', mode: 0o600 });
   }
   const drive = name => 'file=' + name.replaceAll(',', ',,');
-  return ['qemu-system-xtensa', '-M', 'esp32s3', '-m', '32M',
+  return ['qemu-system-xtensa', '-M', 'esp32s3', '-m', '16M',
     '-drive', drive(resolve(path)) + ',if=mtd,format=raw',
     '-drive', drive(efuse) + ',if=none,format=raw,id=efuse',
     '-global', 'driver=nvram.esp32s3.efuse,property=drive,value=efuse',

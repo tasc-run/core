@@ -1,6 +1,6 @@
 # Tasc Secure Storage
 
-Experimental · Browser simulator and local QEMU only
+Experimental · Browser and local QEMU · Physical board validation pending
 
 Try a [protected device](https://sim.tasc.run/core/?secure=1#cartridge-lab) or the [Secure Note sample](https://sim.tasc.run/core/?secure=1&app=secure-note). Use synthetic data. Existing devices and cartridges stay in their original, **unencrypted** profiles. Opening secure mode creates a separate storage area. It does not migrate, erase or protect previous data or downloads.
 
@@ -27,7 +27,7 @@ The browser needs Web Crypto, Web Locks and available site storage. A failed wri
 | Storage | Protected contents | Scope |
 | --- | --- | --- |
 | Device | Notes, settings, app grants and data, local SQLite and Organizer records | Local device and profile. Rust and TinyGo can reopen the same device. |
-| Virtual cartridge | The complete media image including its catalog, note, agenda, files and selected Calculator and Contacts databases | A portable encrypted file with its own code. Only selected sources replace local data while inserted. |
+| Protected cartridge | The complete media image including its catalog, note, agenda, files and selected Calculator and Contacts databases | A portable encrypted file with its own code. Only selected sources replace local data while inserted. |
 | SDK secret slots | Four private binary slots, each up to 123 bytes | Device only in this version. No keys enter a guest. |
 
 Read the [Rust and Go SDK contract](../sdk/secure-storage.md) and [sample app](../examples/secure-note/README.md). Apps that require encryption declare `storage.protected`. Storage protection preserves the normal access, ownership, package review and read-only checks. It does not automatically make arbitrary app data portable.
@@ -46,9 +46,17 @@ Open [the local protected monitor](http://127.0.0.1:4179/). Its files live in `.
 
 The browser and monitor share the same cartridge format. Device flash and browser profiles are different storage formats. Import only the encrypted cartridge. A plain `TASCART` file is refused by the protected importer.
 
+## From the virtual slot to microSD
+
+A protected export is the same `TASCSEC/1` file in the browser, local QEMU and the experimental T-Deck Pro driver. The firmware authenticates it before binding any app, note, Organizer record or database. It checks the inner image digest and the selected app and data formats. Save replaces the encrypted image and increments its generation. It preserves unselected content, including attachments. Keep a separate backup and edit one copy at a time.
+
+- **QEMU** uses a disposable FAT volume in 16 MiB of emulated PSRAM. The monitor transports encrypted image bytes over the local UART and verifies returned revisions before publishing them. The firmware handles key unwrapping, authenticated reads and encrypted file rotation. The monitor still has access to the code and to unlocked content.
+- **T-Deck Pro V1.0 and V1.1** use an explicit [SDSPI target](../firmware/#experimental-t-deck-pro-builds). Start with an independently backed-up FAT card and copy an encrypted export to its root as `TASC.SEC`. The driver never formats the card. Reserve space for the active, staged and backup copies. See [media preparation and recovery](../firmware/drivers/cartridge/).
+- **On a second board**, boot with that board's own device code. Supply the separate cartridge code to the [local UART tool](../tools/board/). A's device code stays on A. The disposable guest boot is currently specific to the browser and QEMU. Physical keyboard unlock, safe removal under power, recovery after interruption and the exact SPI and memory configuration require [first-board validation](hardware/t-deck-pro.md).
+
 ## Security boundary
 
-- Browser profiles and the virtual cartridge driver use Web Crypto. For each save, Core seals the snapshot with a fresh AES-256-GCM key and wraps that key with AES-256-KW. Device A, device B and cartridge snapshots have distinct authenticated contexts. The browser stores ciphertext in a separate namespace. The QEMU driver writes ciphertext to the media file, temporary replacements and import backups.
+- The browser and monitor use Web Crypto. The firmware uses PSA and Mbed TLS. For each save, Core seals the snapshot with a fresh AES-256-GCM key and wraps that key with AES-256-KW. Device A, device B and cartridge snapshots have distinct authenticated contexts. The browser stores ciphertext in a separate namespace. The QEMU driver writes ciphertext to the media file, temporary replacements and import backups.
 - ESP-IDF firmware uses volatile PSA keys and AES-256-GCM for private NVS values, SQLite blocks and Organizer records. Record context binds the NVS namespace and field or the partition, offset and index. A new boot receives its device key and fresh host randomness through the trusted local monitor. A 1,024-byte SQLite page uses 1,052 bytes on flash. Each 96 KiB zone holds 93 protected records.
 - This protects data **at rest**. Firmware, installed packages, partition layout, some field names, lengths and activity remain visible. While unlocked, the host, browser, local UART and application memory may contain plaintext. An authorized update can read the app's data. Do not expose the monitor, install untrusted code or use real credentials in these experiments.
 - This experiment provides no hardware root of trust, secure boot, guaranteed memory erasure, protection from a compromised host or rollback protection against a restored full snapshot. Physical media, hardware key custody and power-loss behavior still require validation on a real device.

@@ -6,7 +6,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { cartridge, encryptedExport, importProtected } from './cartridge.mjs';
-import { createCode, parseKey } from '../../simulator/secure.ts';
+import { createCode, parseKey, openBytes, sealBytes } from '../../simulator/secure.ts';
 import { serialDiagnostic } from './console.mjs';
 import { compileSchema } from '../../sdk/sqlite.ts';
 import { sqliteCodec } from '../../simulator/wasm/sqlite.ts';
@@ -219,6 +219,32 @@ test('reject invalid names, phones and hidden bytes in the last Contacts window'
     const contacts = Buffer.from(db.encode(contactsSchema(), rows)).toString('base64');
     await assert.rejects(encodeMedium({ ...medium, databases: { contacts } }), /[Cc]ontact/);
   }
+});
+
+test('the protected UART exchanges sealed images and confirms only authenticated saves', async t => {
+  const { dir, device, commands } = await setup(t);
+  const path = join(dir, 'protected.tascart');
+  const code = createCode(), key = await parseKey(code);
+  const card = await cartridge(path, key);
+  const before = encryptedExport(path);
+  device.protected = true;
+  await card.mount(device, options, code);
+  const blocks = commands.filter(line => line.startsWith('cart block '));
+  assert.ok(blocks.length > 1);
+  assert.ok(blocks.every(line => Buffer.byteLength('pm ' + line + '\n') <= 128));
+  assert.deepEqual(Buffer.from(blocks.map(line => line.slice(11)).join(''), 'hex'), before);
+  assert.ok(!commands.some(line => /^cart (file|data) /.test(line)));
+  const medium = await decodeMedium(await openBytes(before, key, 'cartridge'));
+  medium.generation++;
+  medium.note = 'Authenticated save';
+  const after = Buffer.from(await sealBytes(await encodeMedium(medium), key, 'cartridge'));
+  await device.mediaWrite('CART WRITE sealed ' + after.toString('hex'));
+  assert.deepEqual(encryptedExport(path), after);
+  const bad = Buffer.from(after);
+  bad[bad.length - 1] ^= 1;
+  await assert.rejects(device.mediaWrite('CART WRITE sealed ' + bad.toString('hex')), /unconfirmed/);
+  assert.deepEqual(encryptedExport(path), after);
+  await card.eject(device);
 });
 
 test('protected media and recovery copies stay sealed, and mismatched devices cannot mount them', async t => {

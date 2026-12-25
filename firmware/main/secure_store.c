@@ -7,8 +7,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-// The console and QEMU host are trusted. A real device needs a separate
-// hardware-backed unlock provider. Never put keys in boot args, logs or NVS.
+// The provisioning UART and host are trusted in these development builds.
+// Never put keys in boot args, logs or NVS.
 static psa_key_id_t device_key;
 static uint8_t boot_mask[SECURE_IV];
 static const uint8_t marker[16] = "TASC-SECURE-1\n";
@@ -22,13 +22,19 @@ static void wipe(void *data, size_t size)
     while (size--) *p++ = 0;
 }
 
-static bool seal(const char *domain, const void *in, size_t size, uint8_t *wire)
+bool secure_store_nonce(uint8_t wire[SECURE_IV])
 {
-    size_t written = 0;
-    if (psa_generate_random(wire, SECURE_IV) != PSA_SUCCESS) return false;
+    if (!secure_store_enabled() || psa_generate_random(wire, SECURE_IV) != PSA_SUCCESS) return false;
     // QEMU may reproduce a device's RNG after restoring a flash snapshot.
     // Also use an independent OS-generated random mask on every boot.
     for (unsigned i = 0; i < SECURE_IV; i++) wire[i] ^= boot_mask[i];
+    return true;
+}
+
+static bool seal(const char *domain, const void *in, size_t size, uint8_t *wire)
+{
+    size_t written = 0;
+    if (!secure_store_nonce(wire)) return false;
     return psa_aead_encrypt(device_key, PSA_ALG_GCM, wire, SECURE_IV,
                             (const uint8_t *)domain, strlen(domain), in, size,
                             wire + SECURE_IV, size + SECURE_TAG, &written) == PSA_SUCCESS &&
@@ -109,12 +115,21 @@ bool secure_store_boot(void)
     } check;
     if (!p || esp_partition_read(p, 0, first, sizeof first) != ESP_OK ||
         esp_partition_read(p, CHECK_AT, &check, sizeof check) != ESP_OK) return false;
+#if TASC_BOARD_REV
+    // A board never falls back to plaintext. Only a wholly erased volume
+    // can be enrolled. A torn marker or verifier must fail closed.
+    bool create = erased(first, sizeof first);
+    if (!create && memcmp(first, marker, sizeof marker)) return false;
+    const unsigned start = 0;
+#else
     if (memcmp(first, marker, strlen((const char *)marker))) {
         return memcmp(first, "TASC", 4) && memcmp(check.magic, marker, sizeof marker);
     }
     bool create = erased((uint8_t *)&check, sizeof check);
+    const unsigned start = strlen((const char *)marker);
+#endif
     if (create) {
-        if (!fresh_partition("appdb", strlen((const char *)marker)) ||
+        if (!fresh_partition("appdb", start) ||
             !fresh_partition("nvs", 0) || !fresh_partition("apps", 0) ||
             !fresh_partition("appblocks", 0) || !fresh_partition("organizer", 0)) return false;
     } else if (memcmp(check.magic, marker, sizeof marker)) return false;
@@ -132,6 +147,12 @@ bool secure_store_boot(void)
     uint8_t clear[sizeof marker];
     if (!open_record(domain, check.verifier, sizeof clear, clear) || memcmp(clear, marker, sizeof clear))
         return false;
+#if TASC_BOARD_REV
+    // Publish the header only after verifying the newly written record.
+    if (create && (esp_partition_write(p, 0, marker, sizeof marker) != ESP_OK ||
+                   esp_partition_read(p, 0, first, sizeof first) != ESP_OK ||
+                   memcmp(first, marker, sizeof marker))) return false;
+#endif
     puts("SECURE READY");
     return true;
 }

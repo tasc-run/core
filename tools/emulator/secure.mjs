@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { cartridge, importProtected } from './cartridge.mjs';
 import { controls } from './contact-checks.mjs';
 import { verifyProfiles } from './secure-profiles.mjs';
-import { inspect, runDevice } from './console.mjs';
+import { inspect, runDevice, sendBlocks } from './console.mjs';
 import { buildImage, cores } from './flash.mjs';
 import { mount, mediaKey } from '../../simulator/core/cartridge.ts';
 import { encryptedCopy, openVolume, protectedName, readCartridge } from '../../simulator/core/protected.ts';
@@ -61,6 +61,14 @@ const images = await Promise.all(cores.map(core => buildImage(core)));
 const digests = () => images.flatMap(l => ['tasc.bin', 'qemu_flash.bin', 'tasc.elf'].map(f => hash(join(l.build, f))));
 const initial = digests();
 
+// Exercise native authentication directly, without the monitor preflight.
+async function refuse(d, bytes, code) {
+  await d.pm('cart begin 66');
+  await d.pm('cart disk ' + bytes.length);
+  await sendBlocks(d, 'cart block', bytes);
+  await assert.rejects(d.pm('cart unlock ' + code), /Cannot authenticate cartridge/);
+}
+
 async function cycle(primary) {
   const secondary = cores.find(name => name !== primary);
   const layouts = [primary, secondary].map(core => images.find(image => image.core === core));
@@ -112,7 +120,7 @@ async function cycle(primary) {
     await local(d, a, 'A');
     await assert.rejects(d.pm('cart begin 1'), /protection mismatch/);
     const before = hash(a);
-    await first.mount(d, all);
+    await first.mount(d, all, code);
     await d.snapshot('save', 'Travel note');
     await d.snapshot('tasks'); await d.snapshot('open'); await d.snapshot('org-left');
     await d.snapshot('cal-type', 'Travel agenda'); await d.snapshot('open');
@@ -150,7 +158,10 @@ async function cycle(primary) {
   await runDevice(layouts[1], b, async d => {
     await local(d, b, 'B');
     const before = hash(b);
-    await second.mount(d, all);
+    await refuse(d, bytes, createCode());
+    await refuse(d, damaged, code);
+    assert.equal(hash(b), before);
+    await second.mount(d, all, code);
     const frame = await d.snapshot('notes');
     assert.equal(frame.note, 'Travel note');
     assert.equal(frame.calendar.count, 1);
@@ -172,7 +183,7 @@ async function cycle(primary) {
   await runDevice(layouts[0], a, async d => {
     const before = hash(a);
     d.send('sync 2028-02-29 08:00');
-    await first.mount(d, { ...all, readOnly: true });
+    await first.mount(d, { ...all, readOnly: true }, code);
     assert.equal((await d.snapshot('notes')).note, 'Travel note B');
     await d.manage('launch', 'contacts');
     assert.equal((await d.snapshot('event-write')).event.access, 'read');

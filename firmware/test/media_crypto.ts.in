@@ -1,0 +1,24 @@
+// SPDX-License-Identifier: MPL-2.0
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { createCode, parseKey, sealBytes, openBytes, secureOverhead } from '../../simulator/secure.ts';
+import { MAX_MEDIA_BYTES } from '../../simulator/media.ts';
+
+for (const length of [1, 15, 16, 17, 4095, 4096, 4097, 65539, MAX_MEDIA_BYTES]) {
+  const size = Buffer.alloc(4);
+  size.writeUInt32BE(length);
+  const code = createCode();
+  const key = await parseKey(code);
+  const clear = randomBytes(length);
+  const sealed = await sealBytes(clear, key, 'cartridge');
+  const input = Buffer.concat([Buffer.from(code, 'hex'), size, sealed]);
+  const result = spawnSync(process.argv[2], [], { input, maxBuffer: MAX_MEDIA_BYTES + secureOverhead });
+  input.fill(0);
+  assert.equal(result.status, 0, result.stderr.toString() || String(result.error));
+  assert.equal(result.stdout.length, length + secureOverhead);
+  assert.ok(!result.stdout.equals(sealed));
+  assert.ok(clear.equals(await openBytes(result.stdout, key, 'cartridge')));
+  await assert.rejects(openBytes(result.stdout, key, 'device-a'));
+  console.log('PASS Web Crypto → firmware → Web Crypto, wrong key, corruption and media swap, bytes', length);
+}

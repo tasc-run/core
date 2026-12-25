@@ -33,7 +33,15 @@ Do not erase or write until the exact target, supported recovery procedure and m
 
 Record the source URL and immutable revision, toolchain versions, target configuration, exact build and write commands or UI settings, offsets and recovery sequence **before** proceeding. Use the instructions for that exact board and image. A command copied from another variant could overwrite the wrong region. Do not publish device dumps.
 
-When a Tasc target exists, specify its expected boot marker and build ID. Confirm both from the running unit, then repeat the checks above. If boot fails, retain the failure evidence, follow the prepared recovery procedure and verify the restored image against the original baseline. Keep the failed run in the record.
+For a Tasc build, specify its expected boot marker and build ID. Confirm both from the running unit, then repeat the checks above. If boot fails, retain the failure evidence, follow the prepared recovery procedure and verify the restored image against the original baseline. Keep the failed run in the record.
+
+### Encrypted microSD run after the baseline
+
+1. Check the [board build assumptions](../../firmware/#experimental-t-deck-pro-builds), module markings, flash size, PSRAM mode and size, UART0 routing and voltage, shared bus wiring and pin reservations. Reject a mismatch. Record free internal memory and the largest free PSRAM block before and during a save. Test a small fixture before the 3 MiB limit.
+2. On a recovered, disposable development unit, test the [private serial boot](../../tools/board/) and confirm an unmarked nonblank device refuses enrollment. Never capture UART transmissions containing recovery material.
+3. Follow [card preparation](../../firmware/drivers/cartridge/). Compare all reserved files before and after a wrong code and a read-only mount. Check a sentinel file outside the reserved names. Record boot and mount results separately for both cores.
+4. Save a synthetic note, agenda entry and contact. Eject, power down, move the card to a second unit or read its encrypted image through the simulator. Verify the edits and the original local records on return. Record which steps used a real second board.
+5. On spare media with verified backups, test interrupted writes, missing or full media, recovery from the last confirmed revision and bus contention. Report failures separately from normal insertion. Never run these trials on personal data.
 
 ## 4. Report observations
 

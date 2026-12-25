@@ -2,6 +2,8 @@
 #include "cartridge.h"
 #ifdef ESP_PLATFORM
 #include "secure_store.h"
+#include "media_volume.h"
+#include "psa/crypto.h"
 #endif
 #include "core.h"
 #include "organizer.h"
@@ -52,15 +54,23 @@ static Media *media;
 
 unsigned cart_flags(void) { return media && media->mounted ? media->flags : 0; }
 
-void cart_abort(void)
+static void discard_media(void)
 {
-    if (!media || media->mounted) return;
     for (unsigned i = 0; i < NOTE_FILE; ++i) free(media->apps[i]);
     for (unsigned i = DATABASE_FILE; i < FILES; i++) free(media->databases[i - DATABASE_FILE]);
     free(media->image);
     memset(media, 0, sizeof *media);
     free(media);
     media = NULL;
+}
+
+void cart_abort(void)
+{
+    if (!media || media->mounted) return;
+#ifdef ESP_PLATFORM
+    volume_close();
+#endif
+    discard_media();
 }
 
 AppRecord *cart_database(const char *id)
@@ -211,6 +221,30 @@ static const char *file(char *args)
     return accept();
 }
 
+#ifdef ESP_PLATFORM
+bool cart_load(unsigned index, const uint8_t *data, size_t size)
+{
+    if (!media || media->mounted || index >= FILES || !size) return index == NOTE_FILE && !size;
+    uint8_t digest[PACKAGE_DIGEST];
+    if (index < NOTE_FILE) {
+        if (size < PACKAGE_DIGEST) return false;
+        memcpy(digest, data + size - PACKAGE_DIGEST, PACKAGE_DIGEST);
+    } else {
+        size_t used;
+        if (psa_hash_compute(PSA_ALG_SHA_256, data, size, digest, sizeof digest, &used) != PSA_SUCCESS ||
+            used != sizeof digest) return false;
+    }
+    char args[128];
+    int n = snprintf(args, sizeof args, "%s %zu ", names[index], size);
+    if (n <= 0 || (size_t)n + 2 * PACKAGE_DIGEST >= sizeof args) return false;
+    for (unsigned i = 0; i < PACKAGE_DIGEST; ++i) snprintf(args + n + 2*i, 3, "%02x", digest[i]);
+    if (file(args) || !media->target) return false;
+    memcpy(media->target, data, size);
+    media->used = size;
+    return accept() == NULL;
+}
+#endif
+
 static const char *append(const char *data)
 {
     size_t n = strlen(data) / 2;
@@ -265,15 +299,19 @@ static void switch_media(bool mount, const char *current, char *restored)
     org_reset(1);
     if (mount && (media->flags & CART_ORGANIZER) && (media->flags & CART_READ_ONLY)) org_read_only();
     media->mounted = mount;
-    if (!mount) cart_abort();
+    if (!mount) discard_media();
 }
 
 const char *cart_command(char *command, bool trusted_notes, const char *current, char *restored)
 {
     if (cart_flags()) {
         if (strcmp(command, "eject")) return "Cartridge mounted";
+        bool released = true;
+#ifdef ESP_PLATFORM
+        if (volume_active()) released = volume_close();
+#endif
         switch_media(false, current, restored);
-        return NULL;
+        return released ? NULL : "Cartridge detached. Power off before removal";
     }
     if (!strcmp(command, "abort")) {
         cart_abort();
@@ -311,6 +349,12 @@ const char *cart_command(char *command, bool trusted_notes, const char *current,
     }
     if (!media) return "No cartridge transfer";
     const char *error = NULL;
+#ifdef ESP_PLATFORM
+    if ((media->flags & CART_PROTECTED) && strcmp(command, "mount")) {
+        error = volume_command(command, media->flags);
+    } else if ((media->flags & CART_PROTECTED) && !volume_active()) error = "Unlock cartridge first";
+    else
+#endif
     if (!strncmp(command, "file ", 5)) error = file(command + 5);
     else if (!strncmp(command, "data ", 5)) error = append(command + 5);
     else if (!strcmp(command, "mount")) {
@@ -326,8 +370,11 @@ const char *cart_command(char *command, bool trusted_notes, const char *current,
 
 // Each write is a complete replacement, consumed by the monitor before
 // returning a successful frame. Never emit portable bytes in status reports.
-static void emit(const char *id, const uint8_t *data, size_t size)
+static bool emit(const char *id, const uint8_t *data, size_t size)
 {
+#ifdef ESP_PLATFORM
+    if (cart_flags() & CART_PROTECTED) return volume_save(id, data, size);
+#endif
     static const char digits[] = "0123456789abcdef";
     printf("CART WRITE %s ", id);
     if (!size) putchar('-');
@@ -343,6 +390,7 @@ static void emit(const char *id, const uint8_t *data, size_t size)
         size -= n;
     }
     putchar('\n');
+    return true;
 }
 
 void cart_read_note(char *text) { strcpy(text, media->note); }
@@ -360,8 +408,8 @@ bool cart_save_database(AppRecord *db, unsigned page, const uint8_t *rows)
     memcpy(target, rows, DB_VIEW);
     const DbSchema *schema = &db->database.schema;
     size_t size = db_encode_pages(schema, all, db_pages(schema), image);
+    if (size && !emit(db->id, image, size)) size = 0;
     if (size) {
-        emit(db->id, image, size);
         db->database.length = size;
         if (!page) memcpy(db->data, rows, DB_VIEW);
     } else memcpy(target, previous, DB_VIEW);
@@ -372,14 +420,13 @@ bool cart_save_database(AppRecord *db, unsigned page, const uint8_t *rows)
 bool cart_save_note(const char *text)
 {
     if (!(cart_flags() & CART_NOTE) || (cart_flags() & CART_READ_ONLY) || strlen(text) > NOTE_BYTES) return false;
+    if (!emit("note", (const uint8_t *)text, strlen(text))) return false;
     strcpy(media->note, text);
-    emit("note", (const uint8_t *)text, strlen(text));
     return true;
 }
 
 bool cart_save_records(void)
 {
     if (!(cart_flags() & CART_ORGANIZER) || (cart_flags() & CART_READ_ONLY)) return false;
-    emit("organizer", org_records(), ORG_BYTES);
-    return true;
+    return emit("organizer", org_records(), ORG_BYTES);
 }

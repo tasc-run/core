@@ -786,7 +786,8 @@ bool manager_command(char *args, const char *current, char *restored)
         bool mounted = cart_flags() != 0;
         if (mounted && !strcmp(args + 5, "eject")) close_portable();
         error = cart_command(args + 5, running >= 0 && !apps[running].record.bank, current, restored);
-        refresh = !error && mounted != (cart_flags() != 0);
+        // A failed physical unmount still drops the unlocked session.
+        refresh = mounted != (cart_flags() != 0);
         // Release a large foreground guest before staging the three packages.
         // Its committed state remains in its slot if insertion later fails.
         if (!error && guest.vm && !strncmp(args + 5, "begin ", 6)) {

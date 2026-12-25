@@ -375,6 +375,7 @@ static bool execute(Shell *shell)
         const char *line = shell->input;
         if (!strncmp(line, "pm ", 3)) {
             p->line("PM ERROR Wake the device first");
+            memset(shell->input, 0, sizeof shell->input);
             p->line("PM END");
             return false;
         }
@@ -486,6 +487,7 @@ static bool execute(Shell *shell)
         if (media && !shell->organizer_ready) p->line("PM ERROR Organizer storage unavailable");
         else if (shell->core.storage) refresh = p->manage(shell->input + 3, shell->core.note, restored);
         else p->line("PM ERROR Storage unavailable");
+        if (media) memset(shell->input, 0, sizeof shell->input);
         p->line("PM END");
         if (refresh) {
             tasc_step(BOOT, &shell->core, (const uint8_t *)restored, strlen(restored), shell->draft);

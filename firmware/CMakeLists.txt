@@ -19,6 +19,17 @@ if(SDKCONFIG STREQUAL "${CMAKE_BINARY_DIR}/sdkconfig" AND EXISTS "${SDKCONFIG}")
         endforeach()
         file(WRITE "${SDKCONFIG}" "${config}")
     endif()
+    if(config MATCHES "Automatically generated file" AND
+       config MATCHES "\n# default:\n# CONFIG_SPIRAM is not set\n" AND
+       config MATCHES "\n# default:\n# CONFIG_MBEDTLS_NIST_KW_C is not set\n")
+        if(NOT EXISTS "${SDKCONFIG}.pre-media")
+            file(COPY_FILE "${SDKCONFIG}" "${SDKCONFIG}.pre-media")
+        endif()
+        foreach(key CONFIG_SPIRAM CONFIG_MBEDTLS_NIST_KW_C)
+            string(REPLACE "# default:\n# ${key} is not set\n" "${key}=y\n" config "${config}")
+        endforeach()
+        file(WRITE "${SDKCONFIG}" "${config}")
+    endif()
     # Migrate only the generated single-app default. Custom tables are
     # user-owned, and their compatibility is checked by the launcher.
     if(config MATCHES "Automatically generated file" AND
@@ -42,6 +53,14 @@ set(TASC_CORE "rust" CACHE STRING "Tasc system core")
 set_property(CACHE TASC_CORE PROPERTY STRINGS rust tinygo)
 if(NOT TASC_CORE STREQUAL "rust" AND NOT TASC_CORE STREQUAL "tinygo")
     message(FATAL_ERROR "TASC_CORE must be rust or tinygo")
+endif()
+# Keep board settings and generated files in a distinct build directory.
+set(TASC_BOARD "qemu" CACHE STRING "qemu, tdeck-pro-v10 or tdeck-pro-v11")
+if(NOT TASC_BOARD MATCHES "^(qemu|tdeck-pro-v10|tdeck-pro-v11)$")
+    message(FATAL_ERROR "Select a supported TASC_BOARD revision")
+endif()
+if(NOT TASC_BOARD STREQUAL "qemu")
+    set(SDKCONFIG_DEFAULTS "sdkconfig.defaults;sdkconfig.tdeck")
 endif()
 set(PROJECT_VER "0.1.0-dev")
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)

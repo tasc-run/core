@@ -1,7 +1,18 @@
-idf_component_register(SRCS "main.c" "secure_store.c" "calendar.c" "shell.c" "screen.c" "ui.c" "panel.c" "notes_vm.c" "package.c"
+idf_component_register(SRCS "main.c" "media_crypto.c" "media_volume.c" "../drivers/cartridge/media_file.c" "secure_store.c" "calendar.c" "shell.c" "screen.c" "ui.c" "panel.c" "notes_vm.c" "package.c"
                             "app_manager.c" "cartridge.c" "app_store.c" "capabilities.c" "app_db.c" "organizer_store.c" "organizer.c" "app_pager.c" "sqlite_build.c"
                        INCLUDE_DIRS "."
-                       PRIV_REQUIRES esp_driver_uart esp_timer nvs_flash esp_app_format esp_system mbedtls esp_partition)
+                       PRIV_REQUIRES esp_driver_uart esp_timer nvs_flash esp_app_format esp_system mbedtls esp_partition esp_psram fatfs sdmmc esp_driver_sdspi esp_driver_spi esp_driver_gpio)
+
+if(TASC_BOARD STREQUAL "qemu")
+    target_sources(${COMPONENT_LIB} PRIVATE "../drivers/cartridge/ram_card.c")
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE TASC_BOARD_REV=0)
+elseif(TASC_BOARD STREQUAL "tdeck-pro-v10")
+    target_sources(${COMPONENT_LIB} PRIVATE "../drivers/cartridge/tdeck_sd.c")
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE TASC_BOARD_REV=1)
+else()
+    target_sources(${COMPONENT_LIB} PRIVATE "../drivers/cartridge/tdeck_sd.c")
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE TASC_BOARD_REV=2)
+endif()
 
 if(CONFIG_ESP_MAIN_TASK_STACK_SIZE LESS 40960)
     message(FATAL_ERROR "WebAssembly needs the new stack defaults. Regenerate this build directory's sdkconfig.")

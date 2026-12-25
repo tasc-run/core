@@ -4,6 +4,12 @@ set -eu
 cd "$(dirname "$0")/.."
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
+"${CC:-cc}" -std=c17 -Wall -Wextra -Werror -pedantic drivers/cartridge/media_file.c \
+    drivers/cartridge/media_file_test.c -o "$out/media"
+"$out/media"
+if [ -n "${IDF_PATH:-}" ] && [ -f /project/test/media_crypto.c ] && [ -f /simulator/secure.ts ]; then
+    sh test/media_crypto.sh
+fi
 run_suite() {
     "${CC:-cc}" -std=c17 -Wall -Wextra -Werror -pedantic -Imain -DEXPECTED_ID="$1" \
         main/shell.c main/organizer.c test/organizer_stubs.c main/calendar.c main/screen.c main/ui.c main/panel.c main/capabilities.c test/shell_test.c "$out/$2.a" -lpthread -ldl -lm -o "$out/check"

@@ -2,6 +2,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { closeSync, constants, fsyncSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { sendBlocks } from './console.mjs';
 
 const container = import.meta.dirname === '/emulator';
 const { appIds, databaseIds, createMedium, validateOptions, decodeMedium, encodeMedium, MAX_MEDIA_BYTES } =
@@ -60,8 +61,7 @@ function factory() {
 async function sendFile(device, id, bytes, app = false) {
   const pin = app ? bytes.subarray(-32).toString('hex') : createHash('sha256').update(bytes).digest('hex');
   await device.pm('cart file ' + id + ' ' + bytes.length + ' ' + pin);
-  for (let offset = 0; offset < bytes.length; offset += 384)
-    await device.pm('cart data ' + bytes.subarray(offset, offset + 384).toString('hex'));
+  await sendBlocks(device, 'cart data', bytes);
 }
 
 const locked = new Set();
@@ -145,6 +145,21 @@ export async function cartridge(path, key, { existingOnly = false } = {}) {
   async function commit(line) {
     try {
       ensureCurrent();
+      if (key) {
+        const prefix = 'CART WRITE sealed ';
+        const hex = line.slice(prefix.length);
+        if (options.readOnly || !line.startsWith(prefix) || hex.length % 2 ||
+            hex.length > (MAX_MEDIA_BYTES + secureOverhead) * 2 || !/^[0-9a-f]+$/.test(hex))
+          throw Error('Expected encrypted media from firmware');
+        const bytes = Buffer.from(hex, 'hex');
+        const next = await decode(bytes);
+        if (next.id !== medium.id || next.generation !== medium.generation + 1)
+          throw Error('Unexpected cartridge revision');
+        publish(path, raw, bytes);
+        medium = next;
+        raw = bytes;
+        return;
+      }
       const parts = /^CART WRITE (note|organizer|calculator|contacts) (-|(?:[0-9a-f]{2}){1,16384})$/.exec(line);
       if (!parts || options.readOnly || !(databaseIds.includes(parts[1])
         ? selectedDatabase(options, parts[1]) : options[parts[1]]))
@@ -179,7 +194,7 @@ export async function cartridge(path, key, { existingOnly = false } = {}) {
         ...(fault ? { error: fault } : {}),
       };
     },
-    async mount(device, requested) {
+    async mount(device, requested, code) {
       validateOptions(requested);
       detached();
       if (!!key !== !!device.protected) throw Error('Cartridge protection mismatch');
@@ -192,19 +207,30 @@ export async function cartridge(path, key, { existingOnly = false } = {}) {
         const flags = +options.apps + 2 * options.note + 4 * options.organizer + 8 * options.readOnly +
           (options.database ? 16 : 0) + (options.contacts ? 32 : 0) + (key ? 64 : 0);
         await device.pm('cart begin ' + flags);
-        if (options.apps) for (const id of appIds) await sendFile(device, id, Buffer.from(medium.apps[id], 'base64'), true);
-        if (options.note && medium.note) await sendFile(device, 'note', Buffer.from(medium.note));
-        if (options.organizer) await sendFile(device, 'organizer', Buffer.from(medium.organizer, 'base64'));
         const selected = databaseIds.filter(id => selectedDatabase(options, id));
-        for (const id of selected) {
-          if (medium.databases?.[id]) await sendFile(device, id, Buffer.from(medium.databases[id], 'base64'));
+        if (key) {
+          // Simulate the removable disk with its ciphertext. The firmware runs
+          // the same FAT, authenticated codec and database path as the board.
+          if (!/^[0-9a-f]{64}$/i.test(code)) throw Error('Missing cartridge code');
+          await device.pm('cart disk ' + raw.length);
+          await sendBlocks(device, 'cart block', raw);
+          await device.pm('cart unlock ' + code.toLowerCase());
+        } else {
+          if (options.apps) for (const id of appIds) await sendFile(device, id, Buffer.from(medium.apps[id], 'base64'), true);
+          if (options.note && medium.note) await sendFile(device, 'note', Buffer.from(medium.note));
+          if (options.organizer) await sendFile(device, 'organizer', Buffer.from(medium.organizer, 'base64'));
+          for (const id of selected) {
+            if (medium.databases?.[id]) await sendFile(device, id, Buffer.from(medium.databases[id], 'base64'));
+          }
         }
         ensureCurrent();
         await device.pm('cart mount');
         device.mediaWrite = commit;
         device.mediaApps = selected;
       } catch (error) {
-        try { await device.pm('cart abort'); } finally { release(); }
+        try { if (!device.failed) await device.pm('cart abort'); }
+        catch { /* Preserve the original transfer failure if the UART went offline. */ }
+        finally { release(); }
         throw error;
       }
     },

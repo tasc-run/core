@@ -4,6 +4,8 @@ This experiment runs in [System Core](https://sim.tasc.run/core/#cartridge-lab) 
 
 A and B are separate devices. Switching between Rust and TinyGo changes the Core inside the selected device. Each device keeps its own installed apps, note, agenda, settings and permissions. A uses the original device storage. B starts separately.
 
+For the [encrypted transfer](secure-storage.md#from-the-virtual-slot-to-microsd), choose **Secure Storage** first. Firmware handles the same encrypted file in a QEMU FAT volume and in the experimental [T-Deck Pro microSD driver](../firmware/drivers/cartridge/). Physical behavior remains unverified. Standard plaintext exports cannot be renamed into protected images.
+
 ## Try a round trip
 
 1. On Device A, save “Desk” in Notes before inserting anything. In **Virtual cartridge**, keep the three default sources checked and choose **Insert cartridge**.

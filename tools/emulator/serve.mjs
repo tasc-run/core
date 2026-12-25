@@ -244,11 +244,12 @@ export async function serve({ directory = '/data', port = Number(process.env.POR
       || command === 'app-rust' || command === 'app-go' || command === 'reboot' || displayWrites.has(command);
     const preview = command === 'preview';
     if (!url.startsWith('/input/') || !(commands.has(command) || write || manager || preview || download)) return reply(400);
-    let payload, cartKey;
+    let payload, cartKey, unlockCode;
     async function cartridgeKey(body) {
       const code = body.subarray(0, 64).toString();
       body.fill(0, 0, 64);
       if (code.toLowerCase() === deviceKey?.toString('hex')) throw Error('Use a separate cartridge code.');
+      if (command === 'cart-mount') unlockCode = code;
       return parseKey(code);
     }
     if (command === 'cart-mount') {
@@ -338,7 +339,7 @@ export async function serve({ directory = '/data', port = Number(process.env.POR
           }
           if (command === 'cart-mount') {
             if (protectedMode) cart = await cartridge(cartPath, cartKey, { existingOnly: !!guestDir });
-            await cart.mount(device, payload);
+            await cart.mount(device, payload, unlockCode);
           } else if (command === 'cart-eject') {
             await cart.eject(device);
             if (protectedMode) cart = null;
