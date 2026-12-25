@@ -213,7 +213,9 @@ static void check_events(const NotesStorage *drivers)
     assert(!event_action(0, 0));
     EventFrame frame;
     package.required &= ~FEATURE_TIMER;
-    Vm *restricted = event_vm_new(&package, 0, NULL, &frame, 0, NULL);
+    bool pressure = true;
+    Vm *restricted = event_vm_new(&package, 0, NULL, &frame, 0, NULL, &pressure);
+    assert(!pressure);
     assert(restricted && !event_vm_step(restricted, EVENT_TICK, 1, frame.state, &frame));
     assert(!event_vm_step(restricted, EVENT_TOGGLE, 0, frame.state, &frame));
     vm_free(restricted);

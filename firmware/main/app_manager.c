@@ -167,6 +167,23 @@ static int release_foreground(const Package *next)
     return previous;
 }
 
+static Vm *prepare_event(const Package *package, const AppRecord *record, EventFrame *frame,
+                         int slot, int *previous)
+{
+    *previous = release_foreground(package);
+    bool pressure;
+    Vm *vm = event_vm_new(package, record->state, record->data, frame, slot, read_page, &pressure);
+    // Even a small upgrade may lack a contiguous Wasm page after many launches.
+    // Retry once on allocator failure only. A malformed guest should leave the
+    // current editor intact. The durable selector stays unchanged until commit.
+    if (!vm && pressure && guest.slot >= 0) {
+        *previous = guest.slot;
+        activate_event(-1, NULL, NULL, (EventFrame){0});
+        vm = event_vm_new(package, record->state, record->data, frame, slot, read_page, &pressure);
+    }
+    return vm;
+}
+
 static bool launch_event(int slot)
 {
     App *app = &apps[slot];
@@ -176,9 +193,9 @@ static bool launch_event(int slot)
     Package package;
     uint8_t *owned;
     if (!open_package(slot, app, &package, &owned)) return false;
-    int previous = release_foreground(&package);
+    int previous;
     EventFrame frame;
-    Vm *vm = event_vm_new(&package, app->record.state, app->record.data, &frame, slot, read_page);
+    Vm *vm = prepare_event(&package, &app->record, &frame, slot, &previous);
     if (!vm || !compatible_database(&app->record, vm)) {
         vm_free(vm);
         free(owned);
@@ -624,7 +641,7 @@ static const char *finish(const char *current, char *restored)
         app.record.database = apps[slot].record.database;
         memcpy(app.record.data, apps[slot].record.data, sizeof app.record.data);
     }
-    int previous = app.abi == ABI_EVENTS ? release_foreground(&package) : -1;
+    int previous = -1;
     // Two large Notes modules, their 64 KiB linear memories and the native
     // service stack cannot fit concurrently. At this point the new bank has
     // passed integrity checks. Its NVS selector is still the old one.
@@ -634,7 +651,7 @@ static const char *finish(const char *current, char *restored)
         old_notes = running;
         activate(-1, NULL, NULL);
     }
-    Vm *candidate = app.abi == ABI_EVENTS ? event_vm_new(&package, app.record.state, app.record.data, &frame, slot, read_page)
+    Vm *candidate = app.abi == ABI_EVENTS ? prepare_event(&package, &app.record, &frame, slot, &previous)
                                          : vm_prepare(&package, NOTES_READ, current, restored);
     if (!candidate) {
         free(owned);

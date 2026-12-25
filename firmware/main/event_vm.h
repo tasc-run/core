@@ -20,7 +20,7 @@ typedef struct {
 
 typedef bool (*ReadPage)(unsigned slot, unsigned page, uint8_t *rows);
 Vm *event_vm_new(const Package *package, uint32_t saved, const uint8_t *data, EventFrame *out,
-                 unsigned slot, ReadPage read_page);
+                 unsigned slot, ReadPage read_page, bool *pressure);
 unsigned service_kind(const Vm *vm);
 int service_step(Vm *vm, unsigned action, uint8_t *mail);
 unsigned event_vm_page(const Vm *vm);

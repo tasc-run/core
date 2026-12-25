@@ -137,6 +137,8 @@ The [Node launcher](../tools/emulator/flash.mjs) supplies a private writable ima
 
 The [manager](main/app_manager.c) uses eight slots, including the two factory defaults. Each has two 68 KiB banks. A transfer writes only the inactive bank. The firmware rereads it, verifies the complete package, validates a candidate VM and restores the current note before committing and reading back one NVS record. A restart before commit keeps the prior selection. An unreadable installed package retains its slot for explicit removal. Removing an app writes a tombstone so factory defaults stay removed across boots. Removal is logical and does not securely erase old bytes.
 
+Before an upgrade, finish the current edit. Large modules and Organizer may need to release the foreground VM to leave room for a candidate. For small event packages Core first tries to retain the current session. If the allocator cannot provide a contiguous Wasm page or code space, Core releases the foreground VM and tries once more. A rejected candidate can then reopen the previous bank with its saved state. Unsaved fields, the clipboard and a running stopwatch may be lost. An unconfirmed NVS commit requires a reboot.
+
 ## Serial controls
 
 Send lowercase commands followed by CR, LF or CRLF. Input is not echoed. Backspace and Delete remove a character. Non-note commands have a 23-byte limit. An invalid or oversized line is discarded through the delimiter.

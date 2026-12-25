@@ -213,17 +213,19 @@ static bool widget_buffer(Vm *vm, const char *name, size_t length, uint8_t **out
     return true;
 }
 
-static bool link_app(Vm *vm)
+static bool link_app(Vm *vm, bool *pressure)
 {
     const bool events = vm->package.abi == ABI_EVENTS;
     bool queries = false, pages = false;
     if (!events && !(vm->grants & NOTES_READ)) return false;
     vm->env = m3_NewEnvironment();
-    if (!vm->env) return false;
+    if (!vm->env) { *pressure = true; return false; }
     vm->runtime = m3_NewRuntime(vm->env, 8192, vm);
-    if (!vm->runtime) return false;
+    if (!vm->runtime) { *pressure = true; return false; }
 #define CHECK(expression) do { M3Result e = (expression); if (e) { \
-    printf("WASM %s: %s\n", #expression, e); return false; } } while (0)
+    if (e == m3Err_mallocFailed || e == m3Err_mallocFailedCodePage) *pressure = true; \
+    else printf("WASM %s: %s\n", #expression, e); \
+    return false; } } while (0)
     CHECK(m3_SetResourceLimit(vm->runtime, c_m3Limit_MemoryBytes, PAGE_BYTES));
     CHECK(m3_SetResourceLimit(vm->runtime, c_m3Limit_GasUnits, events ? EVENT_GAS : GAS));
     if (events) CHECK(m3_SetResourceLimit(vm->runtime, c_m3Limit_TableElements, 256));
@@ -301,7 +303,7 @@ static bool link_app(Vm *vm)
         if (descriptor) {
             if (!vm->data) return false;
             vm->schema = malloc(sizeof *vm->schema);
-            if (!vm->schema) return false;
+            if (!vm->schema) { *pressure = true; return false; }
             memcpy(vm->schema, descriptor, sizeof *vm->schema);
             if (!db_valid(vm->schema)) return false;
         }
@@ -366,7 +368,8 @@ Vm *vm_prepare(const Package *package, uint8_t grants, const char *current, char
     if (!next) return NULL;
     next->package = *package;
     next->grants = package_grants(package, grants);
-    if (!link_app(next) || !load(next, restored) || (current && strcmp(restored, current))) {
+    bool pressure = false;
+    if (!link_app(next, &pressure) || !load(next, restored) || (current && strcmp(restored, current))) {
         vm_free(next);
         return NULL;
     }
@@ -499,16 +502,19 @@ void event_vm_saved(Vm *vm)
 }
 
 Vm *event_vm_new(const Package *package, uint32_t saved, const uint8_t *data, EventFrame *out,
-                 unsigned slot, ReadPage read_page)
+                 unsigned slot, ReadPage read_page, bool *pressure)
 {
+    *pressure = false;
     if (package->abi != ABI_EVENTS || device_missing(package->required)) return NULL;
     Vm *vm = calloc(1, sizeof *vm);
-    if (!vm) return NULL;
+    if (!vm) { *pressure = true; return NULL; }
     vm->package = *package;
-    if (!link_app(vm) || (vm->data && !data)) goto invalid;
+    if (!link_app(vm, pressure) || (vm->data && !data)) goto invalid;
     if (vm->data) memcpy(vm->data, data, EVENT_DATA_BYTES);
     if (db_pages(vm->schema) > 1) {
-        if (!read_page || !(vm->cursor = calloc(1, sizeof(Cursor)))) goto invalid;
+        if (!read_page) goto invalid;
+        vm->cursor = calloc(1, sizeof(Cursor));
+        if (!vm->cursor) { *pressure = true; goto invalid; }
         vm->cursor->slot = slot;
         vm->cursor->read = read_page;
         event_vm_saved(vm);
