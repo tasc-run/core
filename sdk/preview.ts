@@ -6,6 +6,7 @@ type Guest = {
   memory: WebAssembly.Memory;
   _initialize?(): void;
   tasc_ui(): number;
+  tasc_clipboard?(): number;
   tasc_event(event: number, value: number, state: number): number;
   tasc_view(state: number, field: number): number;
 };
@@ -33,6 +34,23 @@ async function start(build: Build) {
   const step = widgetEvents(guest, queries, (ptr, max) =>
     text(new Uint8Array(guest.memory.buffer).subarray(ptr, ptr + max + 1)));
   let view = step(0);
+  const contacts = build.id === 'contacts' && !!guest.tasc_clipboard;
+  const editing = () => contacts && /^(Name|Find|Phone)\b/.test(view.caption);
+  function insert(value: string) {
+    if (!/^[ -~]{1,31}$/.test(value)) return;
+    const clip = new Uint8Array(guest.memory.buffer, guest.tasc_clipboard!(), 32);
+    clip.fill(0);
+    try {
+      clip.set(new TextEncoder().encode(value));
+      view = step(13);
+      draw();
+    } finally { clip.fill(0); }
+  }
+  document.onpaste = event => {
+    if (!editing()) return;
+    event.preventDefault();
+    insert(event.clipboardData?.getData('text/plain') ?? '');
+  };
   const bytes = new Uint8Array(guest.memory.buffer, guest.tasc_ui(), 144).slice();
   const columns = bytes[4], count = bytes[5];
   if (String.fromCharCode(...bytes.subarray(0, 4)) !== 'TUI1' ||
@@ -50,6 +68,7 @@ async function start(build: Build) {
     button.classList.toggle('primary', bytes[offset + 1] === 1);
     button.onclick = () => {
       view = step(7, bytes[offset]);
+      for (let i = 0; contacts && view.caption === 'Searching / OK' && i < 16; i++) view = step(9);
       draw();
     };
     return button;
@@ -64,9 +83,16 @@ async function start(build: Build) {
   const aliases = new Map([['Backspace', 'B'], ['Delete', 'C'], [',', '.']]);
   document.onkeydown = event => {
     if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing || event.repeat) return;
+    if (editing() && event.key.length === 1) {
+      event.preventDefault();
+      insert(event.key);
+      return;
+    }
     const index = buttons.findIndex(button => button === document.activeElement);
     const step = delta.get(event.key);
-    const key = buttons.some(b => b.dataset.key === event.key) ? event.key : aliases.get(event.key) ?? event.key;
+    const key = contacts && event.key === 'Escape' ? 'X' :
+      contacts && event.key === 'Enter' && (editing() || view.caption.startsWith('Delete?')) ? 'K' :
+      buttons.some(b => b.dataset.key === event.key) ? event.key : aliases.get(event.key) ?? event.key;
     const target = buttons.find(b => b.dataset.key === key) ?? buttons.find(b => b.dataset.key === key.toUpperCase());
     if (step) {
       const row = index - index % columns;

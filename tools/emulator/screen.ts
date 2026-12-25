@@ -47,6 +47,7 @@ const access = document.querySelector<HTMLElement>('#access')!;
 const notes = document.querySelector<HTMLButtonElement>('[data-key=notes]')!;
 const homeItems = ['Status', 'About', 'Notes', 'Settings', 'Timer'];
 const dataAccess = document.querySelector<HTMLButtonElement>('#data-access')!;
+const contactInput = document.querySelector<HTMLInputElement>('#contact-input')!;
 const timerAccess = document.querySelector<HTMLButtonElement>('#timer-access')!;
 const buttons = [...document.querySelectorAll<HTMLButtonElement>('main [data-key]')];
 const selectors = buttons.filter(button => button.hasAttribute('aria-pressed'));
@@ -185,6 +186,10 @@ function renderProfile({ model, id, supported, enabled }: Device['device']) {
   document.querySelector<HTMLElement>('#device-profile')!.hidden = false;
 }
 
+function contactField(ui: GuestUI) {
+  return /^(Name|Phone|Find)\b/.exec(ui.caption)?.[1];
+}
+
 function renderApps({ package: pkg, apps, device, event, launcher }: Device) {
   const guest = apps.find(app => app.events && app.id === event?.id);
   const ui = event?.ui;
@@ -195,9 +200,18 @@ function renderApps({ package: pkg, apps, device, event, launcher }: Device) {
   document.querySelector<HTMLElement>('#timer-controls')!.hidden = !event || !!ui;
   document.querySelector<HTMLElement>('#guest-ui')!.hidden = !ui;
   document.querySelector<HTMLElement>('#guest-actions')!.hidden = !ui || !guest?.requested.includes('write');
+  const field = guest?.id === 'contacts' && ui ? contactField(ui) : undefined;
+  contactInput.hidden = !field;
+  if (field) {
+    contactInput.style.top = layoutFor(display.size).header / canvas.height * 100 + '%';
+    contactInput.inputMode = field === 'Phone' ? 'tel' : 'text';
+    contactInput.enterKeyHint = field === 'Name' ? 'next' : field === 'Find' ? 'search' : 'done';
+    contactInput.setAttribute('aria-label', 'Contacts · ' + field);
+  } else contactInput.value = '';
   if (ui) {
-    document.querySelector<HTMLElement>('#calculator-actions')!.hidden = guest?.id === 'ledger';
+    document.querySelector<HTMLElement>('#calculator-actions')!.hidden = guest?.id === 'ledger' || guest?.id === 'contacts';
     document.querySelector<HTMLElement>('#ledger-help')!.hidden = guest?.id !== 'ledger';
+    document.querySelector<HTMLElement>('#contacts-help')!.hidden = guest?.id !== 'contacts';
     dataAccess.textContent = event.access === 'write' ? 'Disable saving' : 'Enable saving';
     document.querySelector('#guest-caption')!.textContent = ui.caption;
     document.querySelector('#guest-value')!.textContent = ui.value;
@@ -214,7 +228,9 @@ function renderApps({ package: pkg, apps, device, event, launcher }: Device) {
     : pkg.requested.includes('write') ? 'Each app has its own access to the shared note.'
     : 'This package only requests read access to the shared note.';
   if (event) document.querySelector('#app-hint')!.textContent = ui
-    ? 'Tap a key, type its shortcut or move with the arrows and press Enter. Press Escape to return Home.'
+    ? guest?.id === 'contacts'
+      ? 'Browse with Left and Right. Tap a field to type. Press Ctrl or ⌘ + C to copy the selected number.'
+      : 'Tap a key, type its shortcut or move with the arrows and press Enter. Press Escape to return Home.'
     : 'Up and Down change the preset. Enter starts or pauses. Auto-save stores private progress on this device.';
   access.hidden = !pkg || !!event;
   const bundled = apps.filter(app => app.bundled);
@@ -442,7 +458,8 @@ async function send(key: string, payload?: string | File | ArrayBuffer, digest?:
     if (key === 'copy' && frame.clipboard) {
       try {
         await navigator.clipboard.writeText(frame.clipboard);
-        state.textContent = 'Copied ' + frame.clipboard + ' on device and computer.';
+        state.textContent = active.event?.id === 'contacts' ? 'Number copied on device and computer.'
+          : 'Copied ' + frame.clipboard + ' on device and computer.';
       } catch { window.prompt('Copied on device. Copy this value to your computer', frame.clipboard); }
     }
     if (active.event?.error) state.textContent = 'App command failed. Check access and input.';
@@ -471,7 +488,8 @@ async function send(key: string, payload?: string | File | ArrayBuffer, digest?:
   }
 }
 
-dataAccess.onclick = timerAccess.onclick = () => send(active?.event?.access === 'write' ? 'event-read' : 'event-write');
+dataAccess.onclick = () => guestInput(active?.event?.access === 'write' ? 'event-read' : 'event-write');
+timerAccess.onclick = () => send(active?.event?.access === 'write' ? 'event-read' : 'event-write');
 window.setInterval(() => {
   if (active?.event?.running && !manager.open && !busy && !document.hidden) void send('frame');
 }, 1000);
@@ -479,14 +497,62 @@ for (const button of buttons) button.addEventListener('click', () => send(button
 // The UART allows one request at a time. Preserve rapid keystrokes while
 // discarding queued input after a session change or an app exit.
 let guestQueue = Promise.resolve();
-function guestInput(command: string, value?: string) {
+function queueGuest(request: (ui: GuestUI) => Promise<void> | undefined) {
   const guest = active?.event;
   const core = active?.core;
   guestQueue = guestQueue.then(async () => {
     if (!manager.open && active?.event?.ui && active.core === core && active.event.id === guest?.id)
-      await send(command, value);
+      await request(active.event.ui);
   });
 }
+function guestInput(command: string, value?: string) {
+  queueGuest(() => send(command, value));
+}
+
+// Resolve each key against the last acknowledged frame. A fast typist can
+// already be entering the phone number while Name is still on the display.
+function contactKey(key: string, textOnly = false) {
+  if (active?.event?.id !== 'contacts') return;
+  queueGuest(ui => {
+    const editing = contactField(ui);
+    const confirming = ui.caption.startsWith('Delete?');
+    const press = (action: string) => send('key-' + action.charCodeAt(0));
+    if (textOnly || (editing && key.length === 1)) {
+      if (!editing) return;
+      const input = (ui.value === '_' ? '' : ui.value) + key;
+      if (!/^[ -~]{1,16}$/.test(input)) {
+        state.textContent = 'Enter up to 16 printable ASCII characters.';
+        return;
+      }
+      if (ui.caption.startsWith('Phone') && !/^\+?\d*$/.test(input)) {
+        state.textContent = 'Enter digits with an optional leading +.';
+        return;
+      }
+      return send('paste', key);
+    }
+    if (editing && key === 'Backspace') return press('B');
+    if ((editing || confirming) && key === 'Enter') return press('K');
+    if ((editing || confirming || ui.caption.startsWith('*')) && key === 'Escape') return press('X');
+    if (!editing && !confirming && (key === 'ArrowLeft' || key === 'ArrowRight'))
+      return press(key === 'ArrowLeft' ? '<' : '>');
+    if (key.length === 1 && ui.actions.includes(key.toUpperCase())) return press(key.toUpperCase());
+    const navigation = navigate('Timer', { source: 'keyboard', key });
+    if (navigation) return send(navigation);
+  });
+}
+
+// The field opens a touch keyboard. The app owns the displayed text.
+contactInput.addEventListener('beforeinput', event => {
+  if (event.inputType === 'deleteContentBackward') {
+    event.preventDefault();
+    contactKey('Backspace');
+  }
+});
+contactInput.addEventListener('input', event => {
+  if (event instanceof InputEvent && event.isComposing) return;
+  if (contactInput.value) contactKey(contactInput.value, true);
+  contactInput.value = '';
+});
 
 function pasteNumber(input: string) {
   const value = input.trim();
@@ -506,7 +572,9 @@ document.querySelector<HTMLButtonElement>('#paste-value')!.onclick = async () =>
 document.addEventListener('paste', event => {
   if (manager.open || !active?.event?.ui || active.event.id === 'ledger' || !event.clipboardData) return;
   event.preventDefault();
-  pasteNumber(event.clipboardData.getData('text/plain'));
+  const text = event.clipboardData.getData('text/plain');
+  if (active.event.id === 'contacts') contactKey(text, true);
+  else pasteNumber(text);
 });
 
 canvas.addEventListener('click', async event => {
@@ -584,6 +652,7 @@ document.addEventListener('keydown', event => {
   }
   if (!editor.hidden && event.key !== 'Escape') return;
   if (active?.event?.ui && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'c' && !window.getSelection()?.toString()) {
+    if (active.event.id === 'contacts' && !/^[#*]\d\d /.test(active.event.ui.caption)) return;
     event.preventDefault();
     guestInput('copy');
     return;
@@ -597,6 +666,17 @@ document.addEventListener('keydown', event => {
   if (event.key === 'Enter' && event.target instanceof Element && event.target.matches('button,summary')) return;
   const ui = active?.event?.ui;
   if (ui) {
+    if (active?.event?.id === 'contacts') {
+      if (event.key.length === 1 || event.key === 'Backspace' || navigate('Timer', { source: 'keyboard', key: event.key })) {
+        event.preventDefault();
+        // A recent click on Enable saving can still own keyboard focus.
+        // Return it to the device before Enter can toggle that grant.
+        if (event.target instanceof Element && event.target.matches('button,summary'))
+          canvas.focus({ preventScroll: true });
+        contactKey(event.key);
+      }
+      return;
+    }
     const aliases = new Map([['Backspace', 'B'], ['Delete', 'C'], [',', '.']]);
     const typed = event.key.length === 1 && !ui.actions.includes(event.key) && ui.actions.includes(event.key.toLowerCase())
       ? event.key.toLowerCase() : event.key;

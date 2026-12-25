@@ -46,7 +46,8 @@ export function attachKeyboard(editor: HTMLTextAreaElement, navigate: (action: M
   const menu = document.getElementById('menu')!;
   const settings = document.getElementById('display-settings');
   const timer = document.getElementById('timer-app');
-  const inMenu = () => !!document.querySelector('[data-navigation]:not([hidden])') || menu.getClientRects().length > 0 || !!settings?.getClientRects().length || !!timer?.getClientRects().length;
+  const inMenu = () => document.getElementById('contact-input')?.hidden !== false && (
+    !!document.querySelector('[data-navigation]:not([hidden])') || menu.getClientRects().length > 0 || !!settings?.getClientRects().length || !!timer?.getClientRects().length);
   const keys: HTMLButtonElement[] = [];
   let layer: Layer = null;
 

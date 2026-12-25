@@ -52,6 +52,8 @@
             <p hidden id="details"></p>
             <section id="widget-app" hidden data-navigation aria-labelledby="page">
               <output id="widget-output" aria-live="polite"></output>
+              <input id="contact-input" hidden aria-label="Contact" aria-describedby="widget-output"
+                type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
               <div id="widget-keys"></div>
             </section>
             <section id="timer-app" hidden aria-label="Timer">
@@ -84,6 +86,7 @@
         <button data-app="timer" aria-pressed="true">Timer</button>
         <button data-app="calculator" aria-pressed="false">Calculator</button>
         <button data-app="ledger" aria-pressed="false">Ledger</button>
+        <button data-app="contacts" aria-pressed="false">Contacts</button>
       </div>
       <div id="widget-releases" class="engines" role="group" aria-label="Calculator package" hidden>
         <button data-widget="rust">Rust · v5</button>
@@ -95,6 +98,7 @@
         <p>H / J browse · R recalls · Y copies · V pastes. Use Alt for the number keys.</p>
       </section>
       <p id="ledger-help" hidden>Choose page 1–8. Set fills it with 32 sample entries. +1 edits the first entry. Use 1st and 32 to query the first and last balances.</p>
+      <p id="contacts-help" hidden>Use sample data only. Choose New (N), then type or tap the field to open your keyboard. On the device keyboard, tap Alt before each digit. Use up to 16 ASCII characters per field, digits and an optional leading + for phone numbers. OK or Enter advances and saves. F searches, E edits and D asks before deleting. Browse with ← and →. Backspace corrects, Esc cancels.</p>
       <p id="storage" role="status">Loading the Core…</p>
       <button id="restart">Restart Core</button>
       <details class="display-scale">

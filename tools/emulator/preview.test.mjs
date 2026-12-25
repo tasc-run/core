@@ -1,7 +1,24 @@
 // SPDX-License-Identifier: MPL-2.0
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { deviceReport, displayReport, previewCommand, runtimeReport, widgetReport } from './console.mjs';
+import { contactChunks, deviceReport, displayReport, previewCommand, runtimeReport, serialDiagnostic, widgetReport } from './console.mjs';
+
+test('the monitor decodes private Contacts frames without logging fields, clip data or pixels', () => {
+  const frame = 'WIDGET contacts 0 3 write 3c463e4e454458424b 436f6e7461637473 2b313233 23303120416461';
+  assert.equal(widgetReport(frame).ui.caption, '#01 Ada');
+  for (const line of [frame, 'CLIP 2b313233', 'paste-416461', 'NOTE 416461', 'f'.repeat(60)])
+    assert.equal(serialDiagnostic(line), false);
+  for (const line of ['LAUNCHER Contacts', 'EVENT ERROR', 'SQLITE opens=1 writes=1'])
+    assert.equal(serialDiagnostic(line), true);
+});
+
+test('long Contacts fields fit UART lines without partially accepting invalid edits', () => {
+  const ui = {caption:'Phone / OK save', value:'_'};
+  assert.deepEqual(contactChunks(ui, '+123456789012345'), ['+1234567','89012345']);
+  assert.deepEqual(contactChunks({caption:'Name / OK next',value:'Ada'}, ' Lovelace'), [' Lovelac','e']);
+  assert.throws(() => contactChunks(ui, '123456789x'), /Invalid Contacts/);
+  assert.throws(() => contactChunks({...ui, value:'12345678'}, '123456789'), /Invalid Contacts/);
+});
 
 test('the monitor accepts one known device and a subset of its supported features', () => {
   const report = 'DEVICE 1 lilygo-t-deck-pro 00017fff 0000000f LILYGO T-Deck Pro';

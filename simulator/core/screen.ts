@@ -8,7 +8,7 @@ import { attachController, navigate } from '../input.ts';
 import { power, powerSettings } from './power.ts';
 import { attachLab } from '../lab.ts';
 import { features, type Feature } from '../../firmware/drivers/device.ts';
-import { loadWidget, moveFocus, type HistoryAction, type WidgetApp } from './widgets.ts';
+import { loadWidget, moveFocus, type HistoryAction, type WidgetApp, type WidgetName } from './widgets.ts';
 import { fetchTimer, openTimer, type Release, type actions } from './events.ts';
 
 const element = (id: string) => document.getElementById(id)!;
@@ -16,6 +16,7 @@ const button = (id: string) => element(id) as HTMLButtonElement;
 const choices = [...document.querySelectorAll<HTMLButtonElement>('[data-engine]')];
 const menu = [...document.querySelectorAll<HTMLButtonElement>('#menu button')];
 const editor = element('note') as HTMLTextAreaElement;
+const contactInput = element('contact-input') as HTMLInputElement;
 let display: Awaited<ReturnType<typeof connectDisplay>> | undefined;
 const resetKeyboard = attachKeyboard(editor, line => {
   const action = device && navigate(device.state.page, { source: 'button', action: line });
@@ -26,7 +27,7 @@ let device: Awaited<ReturnType<typeof startCore>> | undefined;
 let loading = false;
 let store: Storage | undefined;
 let guest: Awaited<ReturnType<typeof openTimer>> | undefined;
-let widget: { app: WidgetApp; focus: number; name: 'calculator' | 'ledger' } | undefined;
+let widget: { app: WidgetApp; focus: number; name: WidgetName } | undefined;
 let widgetLanguage: Release = 'rust';
 const appChoices = [...document.querySelectorAll<HTMLButtonElement>('[data-app], [data-widget]')];
 let lastTick = 0;
@@ -117,7 +118,7 @@ async function selectApp(name: string, language: Release) {
   loading = true;
   render();
   try {
-    const selected = name === 'ledger' ? 'ledger' : 'calculator';
+    const selected = name === 'ledger' || name === 'contacts' ? name : 'calculator';
     const app = await loadWidget(selected, language, enabled);
     widget = { app, focus: 0, name: selected };
     widgetLanguage = language;
@@ -157,6 +158,25 @@ function pressWidget(index: number) {
 
 function widgetKey(key: string) {
   if (!widget || device?.state.page !== 'Timer' || loading) return false;
+  if (widget.name === 'contacts') {
+    const editing = !contactInput.hidden;
+    if (editing && key.length === 1 && key !== '\n') {
+      applyWidget(app => app.paste(key));
+      return true;
+    }
+    const caption = widget.app.view().caption;
+    const confirming = caption.startsWith('Delete?');
+    let action = key.toUpperCase();
+    if (key === 'Escape' && (editing || confirming || caption.startsWith('*'))) action = 'X';
+    if (key === 'Backspace' && editing) action = 'B';
+    if ((key === 'Enter' || key === '\n') && (editing || confirming)) action = 'K';
+    if (key === 'ArrowLeft' && !editing) action = '<';
+    if (key === 'ArrowRight' && !editing) action = '>';
+    const index = widget.app.buttons.findIndex(b => b.action === action);
+    if (index < 0) return false;
+    pressWidget(index);
+    return true;
+  }
   if (widget.name === 'ledger') {
     const index = widget.app.buttons.findIndex(b => b.action === key.toLowerCase());
     if (index < 0) return false;
@@ -206,13 +226,30 @@ button('paste-value').onclick = async () => {
   catch { input = window.prompt('Paste a number', clipboard); }
   if (input !== null && active === widget) applyWidget(app => app.paste(input));
 };
+// Mobile keyboards may send input without keydown. The guest owns the draft.
+contactInput.oninput = event => {
+  if (event instanceof InputEvent && event.isComposing) return;
+  const text = contactInput.value;
+  contactInput.value = '';
+  if (text && !contactInput.hidden) applyWidget(app => app.paste(text));
+};
+contactInput.onbeforeinput = event => {
+  if (event.inputType === 'deleteContentBackward') {
+    event.preventDefault();
+    widgetKey('Backspace');
+  }
+};
 document.addEventListener('paste', event => {
-  if (widget?.name !== 'calculator' || device?.state.page !== 'Timer' || !event.clipboardData) return;
+  if (device?.state.page !== 'Timer' || !event.clipboardData ||
+      (widget?.name !== 'calculator' && contactInput.hidden) ||
+      (event.target instanceof Element && event.target.closest('aside,header'))) return;
   event.preventDefault();
   applyWidget(app => app.paste(event.clipboardData!.getData('text/plain')));
 });
 document.addEventListener('copy', event => {
-  if (widget?.name !== 'calculator' || device?.state.page !== 'Timer' || !event.clipboardData || window.getSelection()?.toString()) return;
+  if (device?.state.page !== 'Timer' || !event.clipboardData || window.getSelection()?.toString() ||
+      (event.target instanceof Element && event.target.closest('aside,header'))) return;
+  if (widget?.name !== 'calculator' && !(widget?.name === 'contacts' && /^[#*]\d\d /.test(widget.app.view().caption))) return;
   event.preventDefault();
   applyWidget(app => event.clipboardData!.setData('text/plain', app.copy()));
 });
@@ -302,11 +339,20 @@ function render(focus = false) {
   builds.hidden = !!widget;
   element('widget-releases').hidden = !widget;
   const ledger = widget?.name === 'ledger';
+  const contacts = widget?.name === 'contacts' && state?.page === 'Timer';
+  const field = contacts && widget?.app.view().caption.match(/^(Name|Phone|Find)\b/)?.[1];
+  contactInput.hidden = !field;
+  if (field) {
+    contactInput.setAttribute('aria-label', 'Contacts · ' + field);
+    contactInput.inputMode = field === 'Phone' ? 'tel' : 'text';
+    contactInput.enterKeyHint = field === 'Name' ? 'next' : field === 'Find' ? 'search' : 'done';
+  } else contactInput.value = '';
+  element('contacts-help').hidden = !contacts;
   element('widget-actions').hidden = widget?.name !== 'calculator' || state?.page !== 'Timer';
   element('ledger-help').hidden = !ledger || state?.page !== 'Timer';
   const releases = element('widget-releases');
-  releases.setAttribute('aria-label', (ledger ? 'Ledger' : 'Calculator') + ' package');
-  const versions = ledger ? ['Rust · v1', 'Go · v2'] : ['Rust · v5', 'Go · v6'];
+  releases.setAttribute('aria-label', (widget?.app.title ?? 'App') + ' package');
+  const versions = widget?.name === 'calculator' ? ['Rust · v5', 'Go · v6'] : ['Rust · v1', 'Go · v2'];
   for (const [i, button] of [...releases.children].entries()) button.textContent = versions[i];
   for (const item of appChoices) {
     item.disabled = loading || !state || state.page === 'Sleep';
@@ -348,14 +394,16 @@ function render(focus = false) {
     state.page === 'Power' ? 'Auto saver starts at 10% or less when unplugged. Saver suspends sensor access.' :
     state.page === 'Device' ? 'Use Prev and Next to inspect all five groups. Virtual inputs and services are listed in Hardware lab.' :
     state.page === 'Timer' && widget ? widget.app.title + ' · ' + versions[widgetLanguage === 'go' ? 1 : 0].replace(' · ', ' ') +
-      (widget.app.persistent ? (ledger ? '. Sample entries saved in this browser.' : '. Last 10 operations saved in this browser.') :
+      (widget.app.persistent ? (contacts ? '. Up to 64 contacts saved in this browser.' :
+        ledger ? '. Sample entries saved in this browser.' : '. Last 10 operations saved in this browser.') :
         '. Session only. Reload to reconnect storage.') :
     state.page === 'Timer' ? 'Timer · ' + (release === 'go' ? 'Go v2' : 'Rust v1') +
     '. Auto-save stores private progress. Leaving Timer pauses it.' :
     state.storage && lab.storage === 'ready' ? name + ' Core running locally. Your note stays in this browser.' :
     'Storage unavailable. Allow browser storage, then restart Core.';
   feedback();
-  if (focus) (home ? menu[state.selection] : state.page === 'Notes' ? editor : element('page')).focus({ preventScroll: true });
+  if (focus && (contactInput.hidden || document.activeElement !== contactInput))
+    (home ? menu[state.selection] : state.page === 'Notes' ? editor : element('page')).focus({ preventScroll: true });
 }
 
 async function start(kind: CoreKind, appName: string | null = widget?.name ?? null) {
@@ -379,7 +427,7 @@ async function start(kind: CoreKind, appName: string | null = widget?.name ?? nu
     return;
   }
   loading = false;
-  if (appName === 'calculator' || appName === 'ledger') return selectApp(appName, widgetLanguage);
+  if (appName === 'calculator' || appName === 'ledger' || appName === 'contacts') return selectApp(appName, widgetLanguage);
   render();
 }
 
@@ -496,7 +544,11 @@ document.addEventListener('keydown', event => {
     return;
   }
   if (event.target instanceof Element && event.target.closest('aside,header')) return;
-  if (event.key === 'Escape') { event.preventDefault(); send('back'); return; }
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    if (!widgetKey(event.key)) send('back');
+    return;
+  }
   if (event.target === editor || event.metaKey || event.ctrlKey || event.altKey) return;
   if (event.key === 'Enter' && event.target instanceof Element && event.target.closest('button,a')) return;
   if (widgetKey(event.key)) { event.preventDefault(); return; }

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { calculatorReleases, hitTest, moveFocus, openWidgets, readLayout } from './widgets.ts';
+import { calculatorReleases, contactsReleases, hitTest, moveFocus, openWidgets, readLayout } from './widgets.ts';
 
 function release(kind: keyof typeof calculatorReleases) {
   const { url, pin } = calculatorReleases[kind];
@@ -19,6 +19,40 @@ test('the browser rejects unreviewed code and unavailable services', async () =>
   assert.throws(() => app.press('5'), /unavailable/);
   new Uint8Array(bytes)[90] ^= 1;
   await assert.rejects(openWidgets(bytes, pin, () => 9), /Unrecognized/);
+});
+
+test('pinned Contacts guests share saved data but keep drafts and clipboard transfers transient', async () => {
+  const store = new Map<string, string>();
+  const load = (language: keyof typeof contactsReleases) => {
+    const { url, pin } = contactsReleases[language];
+    const bytes = readFileSync(new URL('../../examples/contacts/dist/' + url.slice(3), import.meta.url));
+    return openWidgets(Uint8Array.from(bytes).buffer, pin, () => 9, {
+      getItem: key => store.get(key) ?? null,
+      setItem: (key, value) => { store.set(key, value); },
+    });
+  };
+  const rust = await load('rust');
+  rust.press('N');
+  for (const invalid of ['a\nb', 'A\0B', 'é', 'x'.repeat(32)]) assert.throws(() => rust.paste(invalid), /ASCII/);
+  rust.paste('Ada');
+  rust.paste(' ');
+  assert.equal(rust.paste('Test').value, 'Ada Test');
+  rust.press('K');
+  rust.paste('+12025550123');
+  assert.equal(store.size, 0);
+  rust.press('K');
+  assert.deepEqual([...store.keys()], ['tasc.app.contacts.data.v1']);
+  const saved = store.get('tasc.app.contacts.data.v1');
+  const go = await load('go');
+  assert.equal(go.copy(), '+12025550123');
+  go.press('F');
+  go.paste('ada');
+  assert.equal(go.press('K').caption, '*01 Ada Test');
+  go.press('E');
+  go.paste('X');
+  go.press('X');
+  assert.equal(store.get('tasc.app.contacts.data.v1'), saved);
+  assert.equal((await load('rust')).view().caption, '#01 Ada Test');
 });
 
 test('native hit regions, focus wrapping and malformed layouts', async () => {

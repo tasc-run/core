@@ -26,7 +26,7 @@ Choose **Partial preview** to inspect changed regions and the five-update limit.
 
 ## Calculator in System Core
 
-[Launch Calculator](https://sim.tasc.run/core/?app=calculator) or append `?app=calculator` to the local `/core/` URL. The fifth Home entry opens the selected event app, Timer, Calculator or Ledger. Compare Rust v5 with Go v6 on either Core. Use the on-screen keys or move focus with the arrows and press Enter. Check `0.1+0.2=` → `0.3`, then clear and try `9/0=` → `Error`. A new digit starts a fresh calculation.
+[Launch Calculator](https://sim.tasc.run/core/?app=calculator) or append `?app=calculator` to the local `/core/` URL. The fifth Home entry opens the selected event app, Timer, Calculator, Ledger or Contacts. Compare Rust v5 with Go v6 on either Core. Use the on-screen keys or move focus with the arrows and press Enter. Check `0.1+0.2=` → `0.3`, then clear and try `9/0=` → `Error`. A new digit starts a fresh calculation.
 
 System Core runs the pinned [Calculator packages](../examples/calculator/) with the [native renderer](../firmware/main/ui.md). Calculator requires display and storage and requests `data.read` and `data.write`. The two releases share the last ten operations in `tasc.app.calculator.data.v1` on this browser origin. Saves are automatic when storage is available. A failed write or a change in another tab stops saving in this session. The live calculation resets on reload. The [query adapter](core/query.ts) evaluates SQL2 comparisons against the same typed rows. Only the [local firmware](../docs/sqlite.md) runs SQL through SQLite. Browser history stays on this origin.
 
@@ -35,6 +35,14 @@ Use **H** for older entries, **J** for newer ones and **R** to recall a result i
 Use **Y** to copy the visible number and **V** to paste a decimal. The guest exchanges text through a 32-byte RAM buffer. The browser may ask for clipboard access or show a manual prompt. Your operating system controls the lifetime of text copied to its clipboard.
 
 In QEMU, choose **Enable saving** after each install or update. Switching previews leaves local QEMU flash untouched. For installation, updates and removal use the [firmware monitor](../firmware/#calculator). The [web catalog](https://ui.tasc.run/) shows the same app alongside the shared controls.
+
+## Contacts
+
+[Open Contacts](https://sim.tasc.run/core/?app=contacts) on either Core. Use synthetic data only. Rust v1 and Go v2 share up to 64 records in `tasc.app.contacts.data.v1` on this browser origin. Browser storage is unencrypted and independent of QEMU. Switching guests or reloading discards unfinished edits.
+
+Choose **New** or press **N**. Type `Ada Test`, press **Enter**, type `+12025550123` and press **Enter** again. On a phone, tap the active field for the system keyboard and use **OK** to advance or save. The simulated hardware keyboard also accepts these entries. Each field accepts up to 16 printable ASCII characters. A phone number accepts digits with an optional leading `+`. Characters append at the end. Use **Backspace** to correct them.
+
+Press **F**, enter `ada` and confirm to search. Browse matches with the left and right arrows. **Esc** clears a filter or cancels an edit. Press **E** to edit the current entry. **D** asks for confirmation before deleting it. Use **Ctrl+C** or **Cmd+C** while browsing to copy the selected number. Contacts uses the guest’s clipboard buffer to accept text without automatically reading the system clipboard.
 
 ## Ledger and paged data
 

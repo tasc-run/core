@@ -14,6 +14,9 @@ figure{margin:0}
 @media(min-width:721px) and (min-height:560px){figure{position:sticky;top:24px;align-self:start}}
 canvas{display:block;width:100%;image-rendering:pixelated;background:var(--bg);outline:1px solid var(--fg);outline-offset:-1px;touch-action:manipulation}
 canvas.interactive{cursor:pointer}
+.panel{position:relative}
+#contact-input{position:absolute;left:5%;width:90%;height:16.25%;background:transparent;color:transparent;caret-color:transparent;border:0;border-radius:0;font:16px monospace;cursor:text}
+#contact-input:focus-visible{outline:2px solid #ff5626;outline-offset:-2px}
 canvas:focus-visible{outline:2px solid #ff5626;outline-offset:3px}
 #guest-ui{display:grid;grid-template-columns:1fr auto;align-items:center;gap:4px 12px;border-block:1px solid var(--line);padding:12px 0;font:14px/1.4 ui-monospace,monospace}
 #guest-value{grid-row:2;grid-column:1/-1;font-size:clamp(20px,4vw,27px);overflow-wrap:anywhere}
@@ -87,4 +90,5 @@ dialog p{margin:14px 0;font-size:15px}
 }
 @media(max-width:720px){header{gap:12px;font-size:15px;padding:14px 0}main{display:flex;flex-direction:column;gap:28px;padding:26px 0}section{max-width:410px;width:100%}figure{width:min(65vw,260px)}small{font-size:10px;text-align:right}header strong{width:60px}button{font-size:15px;padding:0 9px}.screen-spec{font-size:10px}}
 #guest-actions { margin-top:10px }
+#guest-actions .core-hint { margin-top:12px }
 #guest-actions #data-access, #guest-actions .shortcuts:last-of-type button:last-child { grid-column:1/-1; width:100% }

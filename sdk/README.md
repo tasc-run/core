@@ -182,6 +182,8 @@ The host function takes zero-based table and column indices, an operator code (0
 
 Add a top-level `"pages": 8` to a versioned `sqlite.json` to opt into SQL3. Choose 2–64 pages or omit the field to keep SQL2. Earlier SQL3 builds accept at most eight pages. Keep the page count fixed when updating an installed app. Each page repeats the same table layout and shares a single 512-byte window across its tables. For example, [Ledger](../examples/ledger/) stores 32 records of 16 bytes per page, giving 256 records across eight pages. An empty `queries` array works with paging too.
 
+[Contacts](../examples/contacts/) uses four pages and 16 rows per page to store 64 synthetic names and phone numbers. Its Rust and Go guests search one 512-byte window at a time and save only on confirmation. The [example](../examples/contacts/#storage-and-search) describes the packed fields and how the host resumes a search.
+
 At 64 pages the [capacity example](../examples/ledger/capacity/) stores 32 KiB of rows, exposing 512 bytes at a time. The entire SQLite file has a separate 64 KiB limit, including table and index overhead. Sparse layouts can fit even when filling every position would exceed that limit. Test the densest data you expect to store. If a save exceeds 64 KiB, Core retains the previous checkpoint.
 
 Each fresh guest starts on page zero. Opening an already running app resumes its current page. Switching pages replaces the contents of `tasc_data`. Row positions, query offsets and prepends apply only to the selected page. To identify a row across pages, keep both its page and position. Never retain a Rust reference to the buffer across a page switch.

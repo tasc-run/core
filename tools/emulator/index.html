@@ -12,7 +12,11 @@
   <header><strong role="img" aria-label="Tasc"></strong><span>Firmware monitor</span><small>ESP32-S3 / QEMU</small></header>
   <main>
     <figure>
-      <canvas tabindex="0" width="240" height="320" aria-label="Monochrome screen received from firmware"></canvas>
+      <div class="panel">
+        <canvas tabindex="0" width="240" height="320" aria-label="Monochrome screen received from firmware"></canvas>
+        <input id="contact-input" hidden type="text" aria-label="Type into Contacts" aria-describedby="contacts-help"
+          autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+      </div>
       <figcaption>
         <div class="screen-spec">240 × 320 <span>1 bit per pixel · Tasc Terminal</span></div>
         <div id="device-profile" hidden>
@@ -54,6 +58,7 @@
       <section id="guest-actions" hidden aria-label="App data">
         <button id="data-access">Enable saving</button>
         <p id="ledger-help" class="core-hint" hidden>Choose page 1–8. Set (F) writes 32 samples. +1 (A) edits the first entry. Use Q and L to check the first and last balances.</p>
+        <p id="contacts-help" class="core-hint" hidden>Use sample data only. Enable saving after each install or update. Choose New (N), Edit (E), Find (F) or Delete (D). Enter confirms, Backspace removes a character and Esc cancels. Store up to 64 contacts. Each field takes 16 ASCII characters. Numbers accept digits and an optional leading +.</p>
         <div id="calculator-actions" hidden>
         <div class="shortcuts">
           <button data-key="older">Older</button>
@@ -114,6 +119,8 @@
       <button data-example="calculator-go.tasc">Calculator · Go v6</button>
       <button data-example="ledger.tasc">Ledger · Rust v1</button>
       <button data-example="ledger-go.tasc">Ledger · Go v2</button>
+      <button data-example="contacts.tasc">Contacts · Rust v1</button>
+      <button data-example="contacts-go.tasc">Contacts · Go v2</button>
       <button data-example="timer.tasc">Timer · Rust v1</button>
       <button data-example="timer-go.tasc">Timer · Go v2</button>
     </div>

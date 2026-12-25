@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "pages": 4,
+  "tables": [
+    {
+      "since": 1,
+      "table": "people",
+      "rows": 16,
+      "columns": [
+        { "name": "n0", "type": "i64" },
+        { "name": "n1", "type": "i64" },
+        { "name": "p0", "type": "i64" },
+        { "name": "p1", "type": "i64" }
+      ]
+    }
+  ],
+  "queries": []
+}

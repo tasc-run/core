@@ -62,6 +62,12 @@ sdk/tasc install examples/calculator/dist/calculator-go.tasc
 
 From Workspace, run `pnpm firmware:widgets` with both compatible images already built. The [test](../tools/emulator/widgets.mjs) uses disposable flash and checks the firmware binary, ELF, pristine flash image and running firmware partition for changes. It compares native frames on Rust and TinyGo, including focus changes, calculations, error recovery, rejected layouts and relaunch. The test also removes Calculator and checks its absence after reboot. Physical input and e-paper behavior remain unverified.
 
+### Contacts
+
+In the [local monitor](http://127.0.0.1:4178/) on SQL3 firmware, install **Contacts · Rust v1**, choose **Enable saving** and launch the app. Press **N**, type `Ada`, press Enter, type `+00128` and press Enter again. Update to **Contacts · Go v2** and grant saving again. Restart on the other Core, launch Contacts and search for `128` with **F**. Use synthetic data only. Uninstalling clears that app’s data.
+
+[See the controls and test commands](../examples/contacts/). `pnpm firmware:contacts` in Workspace checks both Cores on disposable flash with the existing binaries mounted read-only.
+
 ### Ledger
 
 In App Manager install **Ledger · Rust v1** on a build supporting SQL3. Choose **Enable saving**. Select **8**, **Set**, **+1**, **1st**. The first balance on page eight should be `10000002251`. Update to **Ledger · Go v2** or switch Core, launch Ledger again and check page eight. Both guests use the same private file. A fresh VM opens on page one. Reopening the running VM preserves the cursor. For the [full paging test](../docs/sqlite.md#paged-access-with-ledger), run `pnpm firmware:pages` from Workspace with both images already built.

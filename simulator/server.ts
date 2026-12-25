@@ -38,11 +38,10 @@ export function simulatorAssets() {
   for (const file of ['timer.tasc', 'timer-go.tasc']) {
     assets.set('/' + file, ['application/octet-stream', readFileSync(new URL('../firmware/apps/' + file, import.meta.url))]);
   }
-  for (const file of ['ledger.tasc', 'ledger-go.tasc']) {
-    assets.set('/' + file, ['application/octet-stream', readFileSync(new URL('../examples/ledger/dist/' + file, import.meta.url))]);
-  }
-  for (const file of ['calculator.tasc', 'calculator-go.tasc']) {
-    assets.set('/' + file, ['application/octet-stream', readFileSync(new URL('../examples/calculator/dist/' + file, import.meta.url))]);
+  for (const app of ['calculator', 'ledger', 'contacts']) {
+    for (const file of [app + '.tasc', app + '-go.tasc']) {
+      assets.set('/' + file, ['application/octet-stream', readFileSync(new URL('../examples/' + app + '/dist/' + file, import.meta.url))]);
+    }
   }
   assets.set('/device.ts', ['text/javascript', stripTypeScriptTypes(driver)]);
   assets.set('/TascTerminal-Regular.ttf', ['font/ttf', readFileSync(new URL('./TascTerminal-Regular.ttf', import.meta.url))]);

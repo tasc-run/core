@@ -47,6 +47,11 @@ export const commands = new Set([
 ]);
 export const limit = 512;
 
+// Hex-encoded app output is still private. Parse it for the live UI only.
+export function serialDiagnostic(line) {
+  return !/^(?:NOTE |CLIP |WIDGET contacts |paste-|[0-9a-f]{60}$|PM OK$)/.test(line);
+}
+
 const pages = ['Splash', 'Home', 'Status', 'About', 'Notes', 'Settings', 'Timer', 'Device', 'Power', 'Sleep'];
 export function runtimeReport(lines) {
   const reports = lines.filter(line => line.startsWith('RUNTIME '));
@@ -133,6 +138,19 @@ function inventory(lines, pkg) {
   return apps;
 }
 
+// Ordinary UART lines must be shorter than 24 bytes. Validate a long
+// Contacts edit as a whole before sending at most two eight-byte fragments.
+export function contactChunks(ui, input) {
+  if (input.length <= 8) return [input];
+  const field = ui?.caption.match(/^(Name|Find|Phone)\b/)?.[1];
+  const value = ui?.value === '_' ? '' : ui?.value;
+  if (!field || value.length + input.length > 16 ||
+      (field === 'Phone' && !/^\+?\d+$/.test(value + input))) {
+    throw Object.assign(new Error('Invalid Contacts input'), {code: 'INVALID_PREVIEW'});
+  }
+  return [input.slice(0, 8), input.slice(8)];
+}
+
 class Console {
   constructor({ build, core }, path) {
     this.core = core;
@@ -170,8 +188,7 @@ class Console {
         if (line.includes('Guru Meditation') || line === 'System degraded.') {
           throw new Error('Firmware boot failure');
         }
-        // Never log a note or its framebuffer, even when a test fails.
-        if (!line.startsWith('NOTE ') && !/^[0-9a-f]{60}$/.test(line) && line !== 'PM OK') console.log(line);
+        if (serialDiagnostic(line)) console.log(line);
         lines.push(line);
       }
       throw new Error('UART stopped before ' + marker);
@@ -193,7 +210,7 @@ class Console {
     const report = appReport(lines);
     if (report && (report.reads !== 1 || report.writes !== 0)) throw new Error('Invalid startup app');
     inventory(lines, report && packageReport(lines, report.app));
-    this.banner = [...lines.slice(lines.indexOf(build)).filter(line => !/^(WASM |PACKAGE |INSTALLED |NO APP$)/.test(line)), 'System ready.'];
+    this.banner = [...lines.slice(lines.indexOf(build)).filter(line => serialDiagnostic(line) && !/^(WASM |PACKAGE |INSTALLED |NO APP$)/.test(line)), 'System ready.'];
   }
 
   async pm(command) {
@@ -235,6 +252,19 @@ class Console {
   }
 
   async snapshot(command, note) {
+    let frame = await this.readFrame(command, note);
+    // Finish a Contacts search in bounded read-only steps after a key press.
+    // The guest also accepts OK to continue from a bare serial terminal.
+    if (command === 'open' || command.startsWith('key-')) {
+      for (let i = 0; i < 16 && frame.event?.id === 'contacts' &&
+        !frame.event.error && frame.event.ui?.caption === 'Searching / OK'; i++) {
+        frame = await this.readFrame('newer');
+      }
+    }
+    return frame;
+  }
+
+  async readFrame(command, note) {
     const select = command === 'app-rust' || command === 'app-go';
     const changeAccess = command === 'access-read' || command === 'access-write';
     if (select) {
@@ -243,7 +273,9 @@ class Console {
       this.send('access ' + command.slice(7));
     } else if (command === 'paste' && note !== undefined) {
       if (typeof note !== 'string' || !/^[ -~]{1,31}$/.test(note)) throw Error('Invalid clipboard');
-      this.send('paste-' + Buffer.from(note).toString('hex'));
+      const chunks = this.lastEvent?.id === 'contacts'
+        ? contactChunks(this.lastEvent.ui, note) : [note];
+      for (const chunk of chunks) this.send('paste-' + Buffer.from(chunk).toString('hex'));
     } else if (command === 'preview') {
       this.send(previewCommand(note));
     } else if (command === 'save') {
@@ -315,11 +347,12 @@ class Console {
       if (line.startsWith('NOTE ')) {
         if (!/^NOTE (?:[0-9a-f]{2}){0,512}$/.test(line)) throw new Error('Notes unavailable');
         state.note = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(Buffer.from(line.slice(5), 'hex'));
-      } else state.output.push(line);
+      } else if (serialDiagnostic(line)) state.output.push(line);
     }
     if (command !== 'preview' && command !== 'paste' && note !== undefined && (!log.includes('Saved.') || state.note !== note)) {
       throw new Error('Firmware did not confirm the write');
     }
+    this.lastEvent = state.event;
     return state;
   }
 }

@@ -2,6 +2,10 @@
 
 **Experimental · local ESP32-S3 QEMU firmware** · [SDK examples](../sdk/#versioned-tables-and-typed-queries) · [Calculator](../examples/calculator/) · [Storage contract](https://github.com/tasc-run/specs/blob/main/decisions/0007-private-sqlite.md)
 
+## Search and edit with Contacts
+
+[Try Contacts](https://sim.tasc.run/core/?app=contacts) with invented records. The [Rust and Go guests](../examples/contacts/) share four SQL3 pages of 16 rows each. Search runs in the guest over packed names and numbers. Read-only navigation and cancelled edits leave the SQLite file untouched. The simulator stores records in browser storage. Use `TASC_DB_STRESS=1 pnpm firmware:contacts` from Workspace to test the real SQLite file on both emulated Cores, including a full directory and slot reuse.
+
 ## Paged access with Ledger
 
 [Open Ledger](https://sim.tasc.run/core/?app=ledger) or install its [Rust and Go packages](../examples/ledger/) on a local SQL3 build. Choose **Enable saving** in QEMU. Press **8**, **Set**, **+1**, **1st**. Expect `10000002251`. Restart, open Ledger and select page 8 again. The browser has separate local data. Only the firmware uses SQLite.
