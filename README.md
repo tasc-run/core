@@ -30,7 +30,7 @@ The simulator starts with the three packages installed. In local QEMU, install t
 
 Try [Pack](https://sim.tasc.run/core/?app=pack) for a reusable packing list and [Units](https://sim.tasc.run/core/?app=units) for offline conversions. In the [Field lab](docs/field-lab.md) read a simulated fix in [Trail](https://sim.tasc.run/core/?app=trail), exchange short messages in [Mesh](https://sim.tasc.run/core/?app=mesh) or review a one-shot test position in [Find Me](https://sim.tasc.run/core/?app=find-me).
 
-The browser only links virtual devices. The [USB bridge](tools/board/mesh/) targets separate Meshtastic and MeshCore companions. Real radios and GNSS are unverified. Find Me cannot contact emergency services.
+The browser only links virtual devices. The [USB bridge](tools/board/mesh/) targets separate Meshtastic and MeshCore companions. The [T-Deck Pro bench](firmware/drivers/gnss/) adds an onboard receiver and a read-only radio status check. GPS, USB and RF operation still need hardware validation. Find Me cannot contact emergency services.
 
 ## Declarative UI and device services
 

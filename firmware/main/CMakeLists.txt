@@ -1,7 +1,11 @@
 idf_component_register(SRCS "main.c" "media_crypto.c" "media_volume.c" "../drivers/cartridge/media_file.c" "secure_store.c" "calendar.c" "shell.c" "screen.c" "ui.c" "panel.c" "notes_vm.c" "package.c"
-                            "app_manager.c" "cartridge.c" "app_store.c" "capabilities.c" "peripherals.c" "app_db.c" "organizer_store.c" "organizer.c" "app_pager.c" "sqlite_build.c"
+                            "app_manager.c" "cartridge.c" "app_store.c" "capabilities.c" "peripherals.c" "../drivers/gnss/nmea.c" "app_db.c" "organizer_store.c" "organizer.c" "app_pager.c" "sqlite_build.c"
                        INCLUDE_DIRS "."
-                       PRIV_REQUIRES esp_driver_uart esp_timer nvs_flash esp_app_format esp_system mbedtls esp_partition esp_psram fatfs sdmmc esp_driver_sdspi esp_driver_spi esp_driver_gpio)
+                       PRIV_REQUIRES esp_driver_uart esp_driver_usb_serial_jtag esp_timer nvs_flash esp_app_format esp_system mbedtls esp_partition esp_psram fatfs sdmmc esp_driver_sdspi esp_driver_spi esp_driver_gpio)
+
+if(TASC_UART_FIXTURE)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE TASC_UART_FIXTURE=1)
+endif()
 
 if(TASC_BOARD STREQUAL "qemu")
     target_sources(${COMPONENT_LIB} PRIVATE "../drivers/cartridge/ram_card.c")
@@ -12,6 +16,13 @@ elseif(TASC_BOARD STREQUAL "tdeck-pro-v10")
 else()
     target_sources(${COMPONENT_LIB} PRIVATE "../drivers/cartridge/tdeck_sd.c")
     target_compile_definitions(${COMPONENT_LIB} PRIVATE TASC_BOARD_REV=2)
+endif()
+
+if(NOT TASC_BOARD STREQUAL "qemu")
+    target_sources(${COMPONENT_LIB} PRIVATE "../drivers/radio/sx1262.c")
+    if(NOT TASC_UART_FIXTURE)
+        target_sources(${COMPONENT_LIB} PRIVATE "../drivers/gnss/tdeck_gnss.c")
+    endif()
 endif()
 
 if(CONFIG_ESP_MAIN_TASK_STACK_SIZE LESS 40960)

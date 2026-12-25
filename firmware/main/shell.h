@@ -60,6 +60,8 @@ typedef struct {
     bool display_error;
     bool event_error;
     bool organizer_ready;
+    bool receiver_clock;
+    uint32_t paired_tick;
     uint8_t power_prefs;
     bool power_error;
     uint32_t power;

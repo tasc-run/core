@@ -14,7 +14,7 @@ Find Me is an experimental, one-shot position broadcast to channel 0 of **one** 
 
 ## Physical path
 
-The Rust app runs on either Core. It requests optional GNSS and LoRa and keeps no database. Its only radio path for physical testing is the [USB companion setup](../../tools/board/mesh/). This requires an external receiver, a configured radio companion, a host computer and separate, time-limited operator confirmation. The native SX1262 and onboard GNSS have not been brought up. No device or over-the-air test has been performed.
+The Rust app runs on either Core. It requests optional GNSS and LoRa and keeps no database. Its only radio path for physical testing is the [USB companion setup](../../tools/board/mesh/). Select a wired GNSS receiver or the [onboard receiver](../../firmware/drivers/gnss/) with `--onboard-gps`. Both require an external radio companion, a trusted host and separate, time-limited operator confirmation. The bridge checks the position again after confirmation. The SX1262 status probe cannot send messages. No device or over-the-air test has been performed.
 
 The wire text for a real fix uses `SOS <latitude> <longitude>` in signed decimal degrees. Six decimal places describe the encoding, not measured accuracy. The serial adapter rejects test alerts and requires an exact match to the trusted receiver sample. A 'To radio only' result indicates a serial write. It says nothing about reception. Failure after a partial transmission leaves delivery uncertain.
 

@@ -8,7 +8,11 @@
 
 #include <stdio.h>
 #include <string.h>
-#include "driver/uart.h"
+#include "console.h"
+#include "peripherals.h"
+#if TASC_BOARD_REV && !defined(TASC_UART_FIXTURE)
+#include "../drivers/gnss/tdeck_gnss.h"
+#endif
 #include "esp_app_desc.h"
 #include "esp_system.h"
 #include "esp_timer.h"
@@ -257,7 +261,7 @@ static void console_line(const char *text)
 void app_main(void)
 {
     setvbuf(stdout, NULL, _IONBF, 0);
-    ESP_ERROR_CHECK(uart_driver_install(UART_NUM_0, 2048, 0, 0, NULL, 0));
+    console_init();
     if (!secure_store_boot()) {
         puts("SECURE DENIED");
         return;
@@ -298,12 +302,23 @@ void app_main(void)
     };
     static Shell shell;
     shell_boot(&shell, &platform);
+#if TASC_BOARD_REV && !defined(TASC_UART_FIXTURE)
+    peripherals_attach(&tdeck_sensors);
+#endif
+    uint32_t last_poll = millis();
     for (;;) {
         unsigned char byte;
         unsigned poll_ms = (shell.power & POWER_SAVING) ? 1000 : 200;
-        TickType_t wait = shell.core.page == TIMER ? pdMS_TO_TICKS(poll_ms) :
+        // Keep consuming RX even during long console transfers.
+        if (peripherals_active() && millis() - last_poll >= 100) {
+            last_poll = millis();
+            shell_poll(&shell);
+        }
+        TickType_t wait = peripherals_active() ? pdMS_TO_TICKS(100) :
+            shell.core.page == TIMER ? pdMS_TO_TICKS(poll_ms) :
             shell.calendar.now ? pdMS_TO_TICKS(1000) : portMAX_DELAY;
-        if (uart_read_bytes(UART_NUM_0, &byte, 1, wait) != 1) {
+        if (console_read(&byte, wait) != 1) {
+            last_poll = millis();
             shell_poll(&shell);
         } else if (shell_receive(&shell, byte)) {
             esp_restart();

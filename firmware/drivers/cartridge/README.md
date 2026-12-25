@@ -25,6 +25,8 @@ These precautions address interrupted application-level writes. FAT metadata, fl
 
 The board definitions come from the [V1.0 factory pins](https://github.com/Xinyuan-LilyGO/T-Deck-Pro/blob/e3246046972716edd5f264a6047ba3572a851b23/examples/factory/utilities.h#L60-L86), [V1.1 factory pins](https://github.com/Xinyuan-LilyGO/T-Deck-Pro/blob/02b3e82a64926a1d9f907f3b5538a40d1e48795c/examples/factory/utilities.h#L55-L82) and [V1.1 schematic, page 6](https://wiki.lilygo.cc/products/t-deck-series/t-deck-pro/index/hardware/H693-H779-T-DeckPro-V1.1-25-09-15.pdf). Both revisions share SCK 36, MOSI 33 and MISO 47. The SD, e-paper and LoRa selects are GPIO 48, 34 and 3. No dedicated SD enable or card detection GPIO is assumed. The Pro MAX, T-Deck and T-Deck Plus are outside this mapping.
 
+An explicit [radio status check](../gnss/) temporarily attaches the radio to this bus on an active volume. It removes the SPI device before returning.
+
 The driver rejects unknown revisions, octal memory configurations and an already occupied SPI2 bus. Follow the [ESP-IDF shared SPI initialization order](https://docs.espressif.com/projects/esp-idf/en/stable/esp32s3/api-reference/peripherals/sdspi_share.html). Initialize the bus, hold all other selects high, and mount the card before any display or radio traffic. The initial ceiling is 4 MHz. Attach other devices after mounting and detach them before releasing SPI2.
 
 ## Local verification

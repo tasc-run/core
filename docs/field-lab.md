@@ -32,10 +32,10 @@ Use zero for unused values. The host discards staged bytes after an invalid fram
 
 ## Repeat the checks
 
-After a generic runtime update, build both QEMU images once in Workspace with `pnpm firmware:test`. Run `pnpm firmware:travel` and `pnpm firmware:field` against those frozen images. The latter uses two independent protected profiles, virtual message transfer and serial GGA samples. It deliberately invalidates alerts on both sides of the simulated serial poll. No test opens hardware or emits RF.
+After a generic runtime update, build both QEMU images once in Workspace with `pnpm firmware:test`. Run `pnpm firmware:travel` and `pnpm firmware:field` against those frozen images. The latter uses two independent protected profiles, virtual message transfer, simulated GGA/RMC replay, clock and zone checks, rejection of physical board commands and serial GGA samples. It deliberately invalidates alerts on both sides of the simulated serial poll. No test opens hardware or emits RF.
 
 In the local QEMU monitor install the packages from App Manager. Enable the virtual radio, select a GPS sample, then refresh the app. The automated test relays messages between separate QEMU processes. In a raw development console `debug on`, `gps-rome`, `debug status` and `debug off` exercise the source and policy without printing the coordinates in the status response.
 
 The terminal tools can install the three pinned field examples on a fresh bench unit and send app actions over the same UART that carries the companion commands. Use `show` only on a private terminal. Do not retain location output.
 
-For physical validation use the [first-board protocol](hardware/t-deck-pro.md) and [external USB companion instructions](../tools/board/mesh/). This is an experimental path for trusted bench equipment. The onboard GNSS and integrated radio still need drivers. No service monitors this channel for distress calls.
+For physical validation use the [first-board protocol](hardware/t-deck-pro.md) and [external USB companion instructions](../tools/board/mesh/). This is an experimental path for trusted bench equipment. The [T-Deck Pro bench](../firmware/drivers/gnss/) includes a receive-only GNSS driver, automatic UTC from paired GGA/RMC and a status probe for the onboard radio. The probe never enables mesh messaging. A separate radio companion is still required. No service monitors this channel for distress calls.

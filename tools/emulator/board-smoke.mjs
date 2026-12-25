@@ -19,10 +19,12 @@ async function boot(build, prompt, expected, code = key) {
   const closed = once(child, 'close');
   const timeout = setTimeout(() => child.kill(), 60000);
   let asked = false, ready = false;
+  const challenge = randomBytes(8).toString('hex');
   try {
     for await (const line of createInterface({ input: child.stdout })) {
-      if (line === 'SECURE CREATE' || line === 'SECURE UNLOCK') {
-        assert.equal(line, prompt);
+      if (line === 'BOARD CONSOLE') child.stdin.write('?' + challenge + '\n');
+      if (/^SECURE (CREATE|UNLOCK)/.test(line)) {
+        assert.equal(line, prompt + ' ' + challenge);
         assert.equal(asked, false);
         asked = true;
         child.stdin.write(Buffer.concat([code, randomBytes(32)]).toString('hex') + '\n');
@@ -47,6 +49,8 @@ try {
   const builds = process.argv.slice(2).filter(path => existsSync(join(path, 'tasc.elf')));
   assert.ok(builds.length, 'Pass a board build directory');
   for (const build of builds) {
+    assert.match(readFileSync(join(build, 'CMakeCache.txt'), 'utf8'), /^TASC_UART_FIXTURE:(?:BOOL|UNINITIALIZED)=ON$/m,
+      'Use a separate -DTASC_UART_FIXTURE=ON build. Physical USB consoles cannot run under QEMU.');
     const elf = readFileSync(join(build, 'tasc.elf'));
     assert.ok(elf.includes('tdeck_sd_mount') && !elf.includes('ram_card_mount'));
     const image = Buffer.alloc(0x400000, 255);

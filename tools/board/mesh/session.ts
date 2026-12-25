@@ -38,7 +38,7 @@ export function parseFix(sentence: string, now: number): Fix | undefined {
   return { sentence, sos: 'SOS ' + a + ' ' + b, until: now + 30000 - age };
 }
 
-export type Config = { protocol: Protocol; allowSOS: boolean; gps?: string };
+export type Config = { protocol: Protocol; allowSOS: boolean; gps?: string; onboard?: boolean; baud?: string };
 type IO = {
   command: (line: string) => Promise<string>;
   control?: () => Promise<void>;
@@ -50,6 +50,11 @@ type IO = {
   now: () => number;
 };
 
+async function onboardFix(io: IO) {
+  const reply = await io.command('bridge fix');
+  if (reply.startsWith('BRIDGE FIX ')) return parseFix(reply.slice(11), io.now());
+}
+
 export async function forward(config: Config, io: IO, reply: string, fix?: Fix) {
   if (reply === 'BRIDGE EMPTY') return;
   if (!reply.startsWith('BRIDGE TX ')) throw Error('Unexpected poll response');
@@ -60,9 +65,13 @@ export async function forward(config: Config, io: IO, reply: string, fix?: Fix) 
     if (!printable(text)) return;
     const emergency = text.startsWith('SOS ');
     const start = io.now();
-    const until = emergency ? fix?.until ?? 0 : start + 25000;
+    let until = start + 25000;
     if (emergency) {
-      if (!config.allowSOS || !config.gps || !io.gps || !fix || text !== fix.sos || start >= until) return;
+      if (!config.allowSOS || !io.running() || !/^SOS -?\d{1,2}\.\d{6} -?\d{1,3}\.\d{6}$/.test(text)) return;
+      if (config.onboard) fix = await onboardFix(io);
+      else if (!config.gps || !io.gps) return;
+      if (!fix || text !== fix.sos || io.now() >= fix.until) return;
+      until = fix.until;
     } else {
       const normalized = text.toUpperCase().replace(/[^A-Z0-9]/g, '');
       if (/S[O0]S|MAYDAY|DISTRESS|EMERGENCY|SIMULAT|GNSS|GPS|GGA/.test(normalized) ||
@@ -71,7 +80,11 @@ export async function forward(config: Config, io: IO, reply: string, fix?: Fix) 
     if (!io.running() || !await io.confirm(text, emergency, until)) return;
     if (!io.running() || io.now() >= until) return;
     // A receiver may lose its fix or move during the operator prompt.
-    if (emergency) {
+    if (emergency && config.onboard) {
+      const current = await onboardFix(io);
+      if (!current || current.sos !== text) return;
+      until = Math.min(until, current.until);
+    } else if (emergency) {
       for (const sentence of io.gps?.() ?? []) {
         if (!/^\$G[PN]GGA,/.test(sentence)) continue;
         const latest = parseFix(sentence, io.now());
@@ -93,14 +106,19 @@ export async function forward(config: Config, io: IO, reply: string, fix?: Fix) 
 }
 
 export async function session(config: Config, io: IO) {
+  if (config.onboard && (config.gps !== undefined || !['38400', '9600'].includes(config.baud ?? '38400')))
+    throw Error('Invalid onboard receiver configuration');
   const radio = companion(config.protocol, randomInt(1, 0x7fffffff), io.write);
   async function expect(command: string) {
     if (await io.command(command) !== 'BRIDGE OK') throw Error('Board rejected command');
   }
   let fix: Fix | undefined;
+  let started = false;
   // A refused start may mean that another session owns the board.
   await expect(config.protocol === 'meshtastic' ? 'bridge 2' : 'bridge 3');
   try {
+    if (config.onboard) await expect(config.baud === '9600' ? 'bridge onboard 9600' : 'bridge onboard');
+    started = true;
     radio.start();
     let heartbeat = io.now(), poll = 0;
     while (io.running()) {
@@ -111,7 +129,7 @@ export async function session(config: Config, io: IO) {
       }
       if (!radio.ready) { await sleep(20); continue; }
       if (now - heartbeat >= 15000) { radio.heartbeat(); heartbeat = now; }
-      for (const sentence of io.gps?.() ?? []) {
+      for (const sentence of config.gps ? io.gps?.() ?? [] : []) {
         if (!/^\$G[PN]GGA,/.test(sentence)) continue;
         fix = parseFix(sentence, io.now());
         await expect(fix ? 'bridge gps ' + fix.sentence : 'bridge lost');
@@ -125,6 +143,6 @@ export async function session(config: Config, io: IO) {
       await sleep(20);
     }
   } finally {
-    try { await expect('bridge off'); } finally { radio.close(); }
+    try { await expect('bridge off'); } finally { if (started) radio.close(); }
   }
 }

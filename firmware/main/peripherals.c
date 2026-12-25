@@ -15,30 +15,64 @@ typedef struct {
 } Radio;
 static Radio radios[2];
 static uint32_t (*ticks)(void);
-static struct {
-    int32_t lat, lon;
-    uint32_t stamp;
-    unsigned status;
-} fix;
+static Receiver fix;
+static const BoardSensors *board;
+static bool onboard, replay, blocked, asleep;
+static uint32_t heartbeat;
 static unsigned port; // 0 off, 1 virtual, 2 Meshtastic, 3 MeshCore
 
 static uint32_t now(void) { return ticks ? ticks() : 0; }
 
+void peripherals_attach(const BoardSensors *sensors) { board = sensors; }
+bool peripherals_active(void) { return onboard || replay; }
+bool peripherals_exclusive(void) { return onboard || port >= 2; }
+const Receiver *peripherals_receiver(void) { return peripherals_active() ? &fix : NULL; }
+
+static void stop_receiver(void)
+{
+    if (onboard) board->stop();
+    replay = onboard = false;
+    memset(&fix, 0, sizeof fix);
+    device_gnss(false);
+}
+
+void peripherals_power(uint32_t power)
+{
+    asleep = (power & POWER_SLEEPING) != 0;
+    blocked = asleep || (power & POWER_SENSORS_BLOCKED);
+    if (blocked && peripherals_active()) stop_receiver();
+    peripherals_poll();
+}
+
 void peripherals_reset(uint32_t (*millis)(void))
 {
+    if (onboard) board->stop();
     ticks = millis;
     port = 0;
+    board = NULL;
+    onboard = replay = blocked = asleep = false;
     memset(&fix, 0, sizeof fix);
     memset(radios, 0, sizeof radios);
     device_disable(FEATURE_LORA);
 }
 
+static bool start_receiver(unsigned baud)
+{
+    if (blocked || !board || onboard || replay || !board->start(baud)) return false;
+    onboard = true;
+    heartbeat = now();
+    device_gnss(true);
+    if (!(device_enabled() & FEATURE_GNSS)) {
+        stop_receiver();
+        return false;
+    }
+    receiver_lost(&fix);
+    return true;
+}
+
 static void select_port(unsigned next)
 {
-    if (port >= 2 || next >= 2) {
-        memset(&fix, 0, sizeof fix);
-        device_gnss(false);
-    }
+    if (port >= 2 || next >= 2 || replay) stop_receiver();
     memset(radios, 0, sizeof radios);
     port = next;
     device_radio(port != 0);
@@ -46,7 +80,9 @@ static void select_port(unsigned next)
 
 void peripherals_sample(bool present, int32_t lat, int32_t lon)
 {
-    if (port >= 2) return;
+    if (peripherals_exclusive()) return;
+    replay = false;
+    memset(&fix, 0, sizeof fix);
     fix.status = present ? 2 : 0;
     fix.lat = present ? lat : 0;
     fix.lon = present ? lon : 0;
@@ -55,8 +91,8 @@ void peripherals_sample(bool present, int32_t lat, int32_t lon)
 
 static int location(void)
 {
-    if (!port) return 0;
-    if (fix.status == 2 && now() - fix.stamp >= 30000) fix.status = 3;
+    if (!port && !onboard) return 0;
+    receiver_expire(&fix, now());
     if (fix.status && !(device_enabled() & FEATURE_GNSS)) return 4;
     return fix.status;
 }
@@ -73,6 +109,8 @@ static void expire(Radio *r)
 
 void peripherals_poll(void)
 {
+    if (onboard && (now() - heartbeat >= 60000 || !board->read(&fix, now()))) stop_receiver();
+    if (peripherals_active()) receiver_expire(&fix, now());
     if (!port) return;
     for (unsigned i = 0; i < 2; i++) expire(&radios[i]);
 }
@@ -135,57 +173,6 @@ static int hex(char c)
     return -1;
 }
 
-// Parse ddmm.mmmmmmm or dddmm.mmmmmmm without locale or float rounding.
-static bool coordinate(const char *s, const char *hemi, bool lat, int32_t *out)
-{
-    unsigned width = lat ? 2 : 3, degrees = 0, minutes = 0, scale = 1;
-    size_t size = strlen(s);
-    if (size < width + 4 || size > width + 10 || s[width + 2] != '.' ||
-        strlen(hemi) != 1 || !strchr(lat ? "NS" : "EW", *hemi)) return false;
-    for (unsigned i = 0; i < size; i++) {
-        if (i == width + 2) continue;
-        if (s[i] < '0' || s[i] > '9') return false;
-        if (i < width) degrees = degrees * 10 + s[i] - '0';
-        else {
-            minutes = minutes * 10 + s[i] - '0';
-            if (i > width + 2) scale *= 10;
-        }
-    }
-    unsigned max = lat ? 90 : 180;
-    if (minutes >= 60 * scale || degrees > max || (degrees == max && minutes)) return false;
-    int32_t result = (int32_t)(degrees * 1000000 + ((int64_t)minutes * 1000000 + 30 * scale) / (60 * scale));
-    *out = *hemi == 'S' || *hemi == 'W' ? -result : result;
-    return true;
-}
-
-static bool gga(const char *s)
-{
-    fix.status = 1;
-    fix.lat = fix.lon = 0;
-    device_gnss(true);
-    size_t n = strlen(s);
-    if (n > 82 || n < 20 || (strncmp(s, "$GPGGA,", 7) && strncmp(s, "$GNGGA,", 7)) ||
-        s[n-3] != '*' || hex(s[n-2]) < 0 || hex(s[n-1]) < 0) return false;
-    int sum = 0;
-    for (size_t i = 1; i < n-3; i++) sum ^= s[i];
-    if (sum != hex(s[n-2]) * 16 + hex(s[n-1])) return false;
-    char data[83], *f[7];
-    memcpy(data, s, n+1);
-    f[0] = data;
-    for (unsigned i = 0; i < 7; i++) {
-        char *end = strchr(f[i], ',');
-        if (!end) return false;
-        *end = 0;
-        if (i < 6) f[i+1] = end+1;
-    }
-    if (strlen(f[1]) < 6 || strspn(f[1], "0123456789") != 6 ||
-        (strcmp(f[6], "1") && strcmp(f[6], "2")) ||
-        !coordinate(f[2], f[3], true, &fix.lat) || !coordinate(f[4], f[5], false, &fix.lon)) return false;
-    fix.stamp = now();
-    fix.status = 2;
-    return true;
-}
-
 static bool receive(Radio *r, const char *text)
 {
     size_t n = strlen(text);
@@ -203,17 +190,39 @@ static bool receive(Radio *r, const char *text)
 
 bool peripherals_command(const char *command, void (*line)(const char *))
 {
+    // Drain queued loss or motion before replying to a fix, poll or final
+    // consent check. Never acknowledge a snapshot taken before the read.
+    if (onboard) peripherals_poll();
+    if (!strncmp(command, "board ", 6)) {
+        const char *op = command + 6;
+        if (!strcmp(op, "status")) {
+            if (onboard && !port) heartbeat = now();
+            static const char *const states[] = {"off", "searching", "fresh", "stale", "blocked"};
+            char info[64];
+            snprintf(info, sizeof info, "BOARD gps=%s utc=%s",
+                     onboard ? states[location()] : "off", onboard && receiver_utc(&fix) ? "paired" : "none");
+            line(info);
+        } else if (!strcmp(op, "radio") && board && !asleep) {
+            char info[48];
+            snprintf(info, sizeof info, "BOARD radio=%s", board->probe());
+            line(info);
+        } else if (!port && (!strcmp(op, "gps on") || !strcmp(op, "gps 9600")) &&
+                   start_receiver(op[4] == '9' ? 9600 : 38400)) line("BOARD OK");
+        else if (!port && !strcmp(op, "gps off") && onboard) { stop_receiver(); line("BOARD OK"); }
+        else line("BOARD ERROR");
+        return true;
+    }
     bool sim = !strncmp(command, "debug ", 6);
     if (!sim && strncmp(command, "bridge ", 7)) return false;
     const char *args = command + (sim ? 6 : 7);
     char reply[128];
     bool ok = false;
     if (!strcmp(args, "off")) {
-        if (!port || (port == 1) == sim) { select_port(0); ok = true; }
-    } else if (sim && !strcmp(args, "on") && port <= 1) {
+        if ((!port && !onboard) || (port && (port == 1) == sim)) { select_port(0); ok = true; }
+    } else if (sim && !strcmp(args, "on") && port <= 1 && !onboard) {
         if (!port) select_port(1);
         ok = true;
-    } else if (!sim && !port && (!strcmp(args, "2") || !strcmp(args, "3"))) {
+    } else if (!sim && !port && !onboard && (!strcmp(args, "2") || !strcmp(args, "3"))) {
         select_port((unsigned)(args[0] - '0'));
         ok = true;
     } else if (sim && !strcmp(args, "status")) {
@@ -223,6 +232,15 @@ bool peripherals_command(const char *command, void (*line)(const char *))
         line(reply);
         return true;
     } else if (port && (port == 1) == sim) {
+        if (sim && !blocked && !strncmp(args, "nmea ", 5)) {
+            if (!replay) receiver_lost(&fix);
+            replay = true;
+            device_gnss(true);
+            for (const char *p = args+5; *p; ++p) receiver_byte(&fix, (uint8_t)*p, now());
+            ok = receiver_byte(&fix, '\n', now());
+            goto done;
+        }
+        if (onboard && (!strcmp(args, "poll") || !strcmp(args, "fix"))) heartbeat = now();
         unsigned network = port;
         if (sim) {
             if ((args[0] != '2' && args[0] != '3') || args[1] != ' ') goto done;
@@ -231,10 +249,22 @@ bool peripherals_command(const char *command, void (*line)(const char *))
         }
         Radio *r = &radios[network-2];
         expire(r);
-        if (!sim && !strncmp(args, "gps ", 4)) ok = gga(args+4);
-        else if (!sim && !strcmp(args, "lost")) {
-            memset(&fix, 0, sizeof fix);
-            fix.status = 1;
+        if (!sim && (!strcmp(args, "onboard") || !strcmp(args, "onboard 9600")))
+            ok = start_receiver(args[7] ? 9600 : 38400);
+        else if (!sim && onboard && !strcmp(args, "fix")) {
+            if (location() != 2 || !*fix.gga) line("BRIDGE EMPTY");
+            else {
+                snprintf(reply, sizeof reply, "BRIDGE FIX %s", fix.gga);
+                line(reply);
+            }
+            return true;
+        } else if (!sim && !onboard && !strncmp(args, "gps ", 4)) {
+            device_gnss(true);
+            const char *s = args+4;
+            if (!strncmp(s, "$GPGGA,", 7) || !strncmp(s, "$GNGGA,", 7)) ok = receiver_sentence(&fix, s, now());
+            if (!ok) receiver_lost(&fix);
+        } else if (!sim && !onboard && !strcmp(args, "lost")) {
+            receiver_lost(&fix);
             device_gnss(true);
             ok = true;
         }
@@ -261,7 +291,7 @@ bool peripherals_command(const char *command, void (*line)(const char *))
         }
     }
 done:
-    peripherals_poll();
+    if (!onboard) peripherals_poll();
     line(sim ? (ok ? "DEBUG OK" : "DEBUG ERROR") : (ok ? "BRIDGE OK" : "BRIDGE ERROR"));
     return true;
 }

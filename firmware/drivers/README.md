@@ -48,7 +48,7 @@ A [v1 manifest](../apps/rust.json) declares `requires` and `optional`. Missing r
 
 A v1 guest can import `tasc.feature(i32) -> i32`. Pass a **single bit mask** such as `1 << 8` for GNSS. The result is 1 only for a declared and currently enabled feature. Zero, multiple bits, undeclared features and unavailable services return 0. A positive result grants neither access to the shared note nor a sensor reading. The [Timer manifest](../apps/timer.json) uses the event ABI and requires a display, private storage and timer service.
 
-[Field lab](../../docs/field-lab.md) supplies an opt-in GNSS and radio adapter for event apps. The same interface is used by the experimental [USB companion bridge](../../tools/board/mesh/). The bridge requires separate radio hardware. Integrated radio and GNSS drivers remain unverified.
+[Field lab](../../docs/field-lab.md) supplies an opt-in GNSS and radio adapter for event apps. The same interface is used by the experimental [USB companion bridge](../../tools/board/mesh/). The bridge requires separate radio hardware. The [onboard receiver and radio probe](gnss/) use the same capability gates. Only a configured companion enables real radio messaging. Physical validation remains open.
 
 In the serial console, try `features`, `feature display` and `feature gnss`. The current QEMU adapter reports `enabled` for display and `unavailable` for GNSS. Unknown names return `unsupported`.
 

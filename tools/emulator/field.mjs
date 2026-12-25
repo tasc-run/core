@@ -90,11 +90,22 @@ async function bridgeProof(device, protocol) {
   console.log(device.core + ' serial GNSS sample, one-shot polling and loss before consent OK');
 }
 
+function nmea(body) {
+  const check = Buffer.from(body).reduce((a, b) => a ^ b, 0).toString(16).padStart(2, '0');
+  return 'nmea $' + body + '*' + check;
+}
+
 async function prepare(device) {
   const frame = await device.snapshot('frame');
   assert.ok(frame.device.enabled.includes('storage.protected'));
   assert.ok(frame.display.saved);
   device.prefsMarker = 'DISPLAY ' + frame.display.size + ' ' + frame.display.theme + ' OK';
+  for (const command of ['gps on', 'radio', 'status']) {
+    device.send('board ' + command);
+    device.send('prefs');
+    const replies = (await device.until(device.prefsMarker)).filter(line => line.startsWith('BOARD '));
+    assert.deepEqual(replies, [command === 'status' ? 'BOARD gps=off utc=none' : 'BOARD ERROR']);
+  }
   await debug(device, 'on');
   for (const rev of [1, 2]) {
     await device.snapshot('gps-off');
@@ -104,6 +115,17 @@ async function prepare(device) {
     await debug(device, 'status', 'DEBUG source=sim gps=2 radio=virtual');
     await key(device, 'trail', 'R', 'Simulated latitude', '41.902800');
     await key(device, 'trail', 'O', 'Simulated longitude', '12.496400');
+    await debug(device, nmea('GNGGA,123519.00,4154.1680,N,01229.7840,E,1,08,0.9,1,M,1,M,,'));
+    await debug(device, nmea('GNRMC,123519.00,A,4154.1680,N,01229.7840,E,0.0,0.0,261226,,,A'));
+    await key(device, 'trail', 'L', 'Simulated latitude', '41.902800');
+    const { calendar } = await device.snapshot('frame');
+    assert.equal(calendar.gps, true);
+    assert.equal(calendar.now, Date.UTC(2026, 11, 26, 12, 35) / 60000);
+    assert.equal(calendar.offset, 60);
+    await debug(device, 'nmea $GPGGA,invalid*00', 'DEBUG ERROR');
+    await key(device, 'trail', 'R', 'Location', 'Searching');
+    assert.equal((await device.snapshot('frame')).calendar.gps, false);
+    await key(device, 'trail', 'O', 'Location', 'Searching');
     await device.snapshot('gps-london');
     await key(device, 'trail', 'R', 'Simulated longitude', '-0.127800');
     await device.snapshot('gps-off');
@@ -111,7 +133,7 @@ async function prepare(device) {
   }
   await install(device, 'find-me');
   await install(device, 'mesh');
-  console.log(device.core + ' Trail v1/v2, GPS refresh and loss of fix OK');
+  console.log(device.core + ' Trail v1/v2, GGA/RMC time and Rome zone, corrupt fix and board isolation OK');
 }
 
 async function relay(sender, peer, network, message) {

@@ -37,7 +37,7 @@ For a Tasc build, specify its expected boot marker and build ID. Confirm both fr
 
 ### Encrypted microSD run after the baseline
 
-1. Check the [board build assumptions](../../firmware/#experimental-t-deck-pro-builds), module markings, flash size, PSRAM mode and size, UART0 routing and voltage, shared bus wiring and pin reservations. Reject a mismatch. Record free internal memory and the largest free PSRAM block before and during a save. Test a small fixture before the 3 MiB limit.
+1. Check the [board build assumptions](../../firmware/#experimental-t-deck-pro-builds), module markings, flash size, PSRAM mode and size, native USB Serial/JTAG routing and GNSS pin assignments, shared bus wiring and pin reservations. Reject a mismatch. Record free internal memory and the largest free PSRAM block before and during a save. Test a small fixture before the 3 MiB limit.
 2. On a recovered, disposable development unit, test the [private serial boot](../../tools/board/) and confirm an unmarked nonblank device refuses enrollment. Never capture UART transmissions containing recovery material.
 3. Follow [card preparation](../../firmware/drivers/cartridge/). Compare all reserved files before and after a wrong code and a read-only mount. Check a sentinel file outside the reserved names. Record boot and mount results separately for both cores.
 4. Save a synthetic note, agenda entry and contact. Eject, power down, move the card to a second unit or read its encrypted image through the simulator. Verify the edits and the original local records on return. Record which steps used a real second board.
@@ -45,12 +45,12 @@ For a Tasc build, specify its expected boot marker and build ID. Confirm both fr
 
 ### Field lab after recovery has been verified
 
-Keep the first baseline independent of Tasc. Use [Field lab](../field-lab.md) and its [bridge checks](../../tools/board/mesh/) on a separate bench run. Record which USB receiver and radio were connected. Keep the integrated radio result separate.
+Keep the first baseline independent of Tasc. Use [Field lab](../field-lab.md) and its [bridge checks](../../tools/board/mesh/) on a separate bench run. Record the receiver type, baud rate and radio companion used. Keep the integrated radio result separate.
 
 1. With the bridge disconnected, confirm that both services start off. Exercise debug, denial, loss of fix and shutdown without an antenna transmission. Verify no queued message survives reboot.
 2. Connect a trusted external receiver and one companion in a controlled setup. Use Trail to compare axis and hemisphere with the reference. Disconnect or invalidate the fix before confirming a position. The alert must fail. Do not share coordinates in logs.
 3. For an authorized radio trial, exchange a harmless agreed marker with a controlled peer on each independently configured network. Check arrival on the peer separately from the serial write. Keep location broadcasting disabled. Never use a real distress message as a test.
-4. Record the observed limits, untested paths and any divergence from the virtual run. Validate the integrated GNSS and radio separately once native drivers are available.
+4. Record the observed limits, untested paths and any divergence from the virtual run. Run the [onboard bench](../../firmware/drivers/gnss/) separately on each revision. Check enumeration after reset, startup without a fix, time to first fix outdoors, UTC and zone in auto mode, manual override and shutdown on sensor denial. Verify that only the radio status opcode occurs on SPI and that microSD reads still work afterwards.
 
 ## 4. Report observations
 

@@ -2,6 +2,20 @@
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
+#include "../drivers/gnss/nmea.h"
+
+typedef struct {
+    bool (*start)(unsigned baud);
+    void (*stop)(void);
+    bool (*read)(Receiver *receiver, uint32_t tick);
+    const char *(*probe)(void);
+} BoardSensors;
+
+void peripherals_attach(const BoardSensors *sensors);
+void peripherals_power(uint32_t power);
+bool peripherals_active(void);
+bool peripherals_exclusive(void);
+const Receiver *peripherals_receiver(void);
 
 enum { RADIO_TEXT = 48 };
 typedef struct {

@@ -46,6 +46,13 @@ Use Pass, Fail or Unverified. Add rows for separate inputs and repeated runs. In
 | Internal heap and PSRAM | | | Unverified | |
 | Idle and refresh power | | | Unverified | |
 | Recovery and baseline comparison | | | Unverified | |
+| Private USB console after reset | Fresh challenge, correct mode, no keys logged | | Unverified | |
+| GNSS startup and UTC pairing | Searching, fresh, paired, manual override | | Unverified | |
+| Loss of fix, sensor denial, lost USB | No fresh position, host disconnect stops receiver within 60 s of last poll | | Unverified | |
+| Radio status and SD remount | Single status read, no RF, fixture intact | | Unverified | |
+| External companion | Controlled text only, separate peer observation | | Unverified | |
+
+Record the receiver type, baud rate, time to first fix and rail current. Omit coordinates, raw NMEA, device keys and personal messages.
 
 - Interaction sequence, repetitions and idle interval
 - Memory API, sample points, free and minimum free bytes by region

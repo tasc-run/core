@@ -14,6 +14,21 @@ function pm(io, command, secret) {
   if (rejected || ok !== 1) throw Error('Manager did not confirm operation');
 }
 
+function radioStatus(io) {
+  // While mounted this process owns the USB console. Accept only the fixed
+  // result vocabulary and require a complete, delimited response.
+  io.send(Buffer.from('board radio'));
+  io.send(Buffer.from('feature storage.protected'));
+  const replies = [];
+  io.until('FEATURE storage.protected enabled', line => {
+    if (line.startsWith('BOARD ')) replies.push(line);
+  });
+  if (replies.length !== 1 || !/^BOARD radio=(ready|busy|unmounted|io|invalid|cleanup)$/.test(replies[0]))
+    throw Error('Invalid radio diagnostic');
+  io.notice('Radio status only. ' + replies[0].slice(12) + '. No RF test.');
+  if (replies[0].endsWith('cleanup')) throw Error('Check radio bus before reuse');
+}
+
 function eject(io) {
   // A separately opened terminal must not accept a stale PM acknowledgement.
   io.send(Buffer.from('feature storage.protected'));
@@ -24,8 +39,10 @@ function eject(io) {
 
 export async function session(io, mode, access) {
   if (mode === '--eject') return eject(io);
-  io.notice('Reset the board now. Waiting for the protected boot prompt.');
-  io.until(mode === '--create' ? 'SECURE CREATE' : 'SECURE UNLOCK');
+  io.notice('Waiting for the protected USB console.');
+  const challenge = randomBytes(8).toString('hex');
+  io.send(Buffer.from('?' + challenge));
+  io.until((mode === '--create' ? 'SECURE CREATE ' : 'SECURE UNLOCK ') + challenge);
   const device = await io.readCode('Device');
   const fingerprint = createHash('sha256').update(device).digest();
   const wire = Buffer.alloc(128);
@@ -64,7 +81,7 @@ export async function session(io, mode, access) {
   pm(io, 'cart mount');
   try {
     io.notice(access === '--cart-rw' ? 'Cartridge mounted read/write.' : 'Cartridge mounted read-only.');
-    await io.waitEject();
+    await io.waitEject(() => radioStatus(io));
   } finally {
     eject(io);
   }

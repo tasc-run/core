@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-// Development only. UART0 and the attached host must be trusted.
+// Development only. USB Serial/JTAG and the attached host must be trusted.
 import { execFileSync } from 'node:child_process';
 import { session } from './session.mjs';
 import { closeSync, constants, fstatSync, openSync, readSync, writeSync } from 'node:fs';
@@ -59,18 +59,19 @@ function expect(fd, expected, observe) {
   throw Error('Timeout');
 }
 
-async function waitEject() {
+async function waitEject(probe) {
   stdin.setRawMode(true);
   try {
-    stderr.write('Keep the card inserted. Type eject and press Enter to finish. Input stays hidden.\n');
+    stderr.write('Keep the card inserted. Type radio for a status probe or eject to finish. Input stays hidden.\n');
     let command = '';
     for await (const chunk of stdin.iterator({ destroyOnReturn: false })) {
       for (const byte of chunk) {
         if (byte === 3 || byte === 4) return;
         if (byte === 13 || byte === 10) {
           if (command === 'eject') return;
+          if (command === 'radio') probe();
+          else if (command) stderr.write('Only radio and eject are accepted here.\n');
           command = '';
-          stderr.write('Only eject is accepted here.\n');
         } else if (byte === 8 || byte === 127) command = command.slice(0, -1);
         else if (command.length < 6) command += String.fromCharCode(byte);
       }

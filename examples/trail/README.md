@@ -4,6 +4,8 @@
 
 ## Read a position
 
+For a T-Deck Pro bench session, check the [onboard receiver](../../firmware/drivers/gnss/) first. The [companion console](../../tools/board/mesh/) supports `--onboard-gps` or a separate wired receiver. Hardware validation is open.
+
 Trail starts on latitude. Choose **Lat** (L) or **Lon** (O) to read the selected coordinate. Choose **GPS** (R) to refresh it. The caption identifies a simulated fix or receiver data. Coordinates use signed decimal degrees with six fractional digits. Negative values mean south or west. The number of digits describes the data format and gives no guarantee of GPS accuracy.
 
 The screen shows the last requested reading. Each action requests a fresh status from Core. A missing, blocked, stale, out-of-range or unknown fix clears the coordinate on that action. Wait for a valid fix and refresh. Trail supports devices without GNSS and requires no location history, clipboard, private storage or radio transmission. It has no background tracker. Physical receiver validation remains open.

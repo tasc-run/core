@@ -60,7 +60,12 @@ The command set excludes raw UART access, package changes, permission changes an
 
 ## Optional receiver
 
-Add `--gps /dev/ttyUSB1` for a separate, read-only wired GNSS receiver. The default is 9600 baud. `--gps-baud` also accepts 4800, 38400, 57600 and 115200. The bridge forwards valid GP/GN GGA samples to Tasc over the local USB connection. No position is automatically forwarded to the radio.
+Choose at most one receiver. Both options still require an external radio companion. No position is automatically forwarded to the radio.
+
+- Add `--onboard-gps` to use the T-Deck Pro receiver at 38400 baud. For a receiver configured at 9600 baud add `--gps-baud 9600`. Core reads the receiver locally. After selecting the companion, the bridge requests `bridge onboard` or `bridge onboard 9600` and stops if Core refuses. A clean `bridge off` also stops the receiver.
+- Add `--gps /dev/ttyUSB1` for a separate, read-only wired GNSS receiver. The default is 9600 baud. `--gps-baud` also accepts 4800, 38400, 57600 and 115200. The bridge forwards valid GP/GN GGA samples to Tasc over the local USB connection.
+
+With the onboard receiver, the bridge requests a raw GGA sentence over USB using `bridge fix` only for an outgoing SOS with `--allow-sos`. It validates the sample against the host clock and proposed message before prompting, then reads and validates a second sample after confirmation. A missing, stale, malformed or changed position cancels the broadcast. The original deadline still applies. The challenge displays the proposed coordinates on the private terminal.
 
 Position broadcasts from Find Me require **all** of the following.
 

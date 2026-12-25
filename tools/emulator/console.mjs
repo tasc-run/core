@@ -61,7 +61,7 @@ export const limit = 512;
 
 // Hex-encoded app output is still private. Parse it for the live UI only.
 export function serialDiagnostic(line) {
-  return !/^(?:CART |AGENDA |cal-type |clk-type |NOTE |CLIP |WIDGET |BRIDGE TX |bridge |DEBUG TX |debug |paste-|[0-9a-f]{60}$|PM OK$)/.test(line);
+  return !/^(?:CART |AGENDA |cal-type |clk-type |NOTE |CLIP |WIDGET |BRIDGE (?:TX|FIX) |bridge |DEBUG TX |debug |paste-|[0-9a-f]{60}$|PM OK$)/.test(line);
 }
 
 const pages = ['Splash', 'Home', 'Status', 'About', 'Notes', 'Settings', 'Timer', 'Device', 'Power', 'Sleep', 'Calendar', 'Clock'];

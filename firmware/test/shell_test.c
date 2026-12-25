@@ -299,6 +299,35 @@ static bool remove_app(char *args, const char *current, char *restored)
     return true;
 }
 
+static uint32_t gps_tick;
+static uint32_t receiver_ticks(void) { return gps_tick; }
+
+static void receiver_clock_test(void)
+{
+    device_configure(QEMU_READY, FEATURE_ALL);
+    power_prefs = 0;
+    const EventDriver events = {.millis = receiver_ticks};
+    Platform board = platform;
+    board.events = &events;
+    reset_output();
+    shell_boot(&shell, &board);
+    send("debug on\n");
+    send("debug nmea $GNGGA,123559.00,4154.1680,N,01229.7840,E,1,08,0.9,1,M,1,M,,*42\n");
+    send("debug nmea $GNRMC,123559.00,A,4154.1680,N,01229.7840,E,0.0,0.0,261226,,,A*42\n");
+    const uint32_t minute = tasc_minute((const uint8_t *)"2026-12-26 12:35");
+    assert(shell.calendar.now == minute);
+    gps_tick = 1500;
+    shell_poll(&shell);
+    assert(shell.calendar.now == minute + 1);
+    send("debug status\n");
+    assert(shell.calendar.now == minute + 1);
+    gps_tick = 30000;
+    shell_poll(&shell);
+    assert(!shell.calendar.now && !shell.calendar.clock.fix && !shell.calendar.clock.gps_utc);
+    send("debug off\n");
+    reset_output();
+}
+
 static void device_power_test(void)
 {
     device_configure(QEMU_READY | FEATURE_GNSS, FEATURE_ALL);
@@ -540,6 +569,7 @@ int main(void)
 
     calendar_test();
     notes();
+    receiver_clock_test();
     device_power_test();
     settings();
     reset_output();

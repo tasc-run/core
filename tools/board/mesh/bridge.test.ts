@@ -11,6 +11,7 @@ const args = ['--enable', '--tasc', '/dev/cu.usbmodemT', '--radio', '/dev/ttyACM
 const config = options(args);
 const mc = options([...args.slice(0, -1), 'meshcore', '--consume-inbox']);
 const sos = options([...args, '--gps', '/dev/ttyUSB0', '--allow-sos']);
+const onboard = options([...args, '--onboard-gps', '--allow-sos']);
 const now = Date.UTC(2026, 11, 25, 12, 35, 19);
 const gga = '$GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*47';
 const fix = parseFix(gga, now)!;
@@ -22,9 +23,13 @@ function sentence(body: string) {
 test('explicit, distinct USB ports and separate MeshCore queue and SOS consent', () => {
   for (const invalid of [args.slice(1), [...args, '--enable'], [...args, '--allow-sos'],
     [...args, '--gps', '/dev/ttyACM0'], [...args, '--gps', '/tmp/mock'], [...args, '--consume-inbox'],
-    [...args.slice(0, -1), 'meshcore'], [...args, '--gps-baud', '9600']])
+    [...args.slice(0, -1), 'meshcore'], [...args, '--gps-baud', '9600'],
+    [...args, '--gps', '/dev/ttyUSB0', '--onboard-gps'], [...args, '--onboard-gps', '--onboard-gps'],
+    [...args, '--onboard-gps', '--gps-baud', '115200']])
     assert.throws(() => options(invalid));
   assert.equal(sos.allowSOS, true);
+  assert.equal(sos.baud, '9600');
+  assert.equal(onboard.baud, '38400');
   assert.equal(mc.protocol, 'meshcore');
 });
 
@@ -154,6 +159,88 @@ test('SOS requires exact fresh receiver coordinates, dedicated opt-in and live c
   assert.deepEqual(approved.confirmations, [true]);
   assert.equal(approved.writes.length, 1);
   assert.deepEqual(approved.commands, ['bridge check', 'bridge sent']);
+});
+
+test('onboard receiver stays local for ordinary messages and when SOS is disabled', async () => {
+  const { io, commands, writes, confirmations } = mock();
+  await forward(options([...args, '--onboard-gps']), io, tx(fix.sos));
+  await forward(onboard, io, tx('SOS fake'));
+  await forward(onboard, io, tx('Hi'));
+  assert.deepEqual(commands, ['bridge fail', 'bridge fail', 'bridge check', 'bridge sent']);
+  assert.deepEqual(confirmations, [false]);
+  assert.deepEqual(writes, [outgoing('meshtastic', 'Hi', now / 1000)]);
+});
+
+test('onboard SOS rejects a lost, invalid, stale or moved fix before or after consent', async () => {
+  const changed = sentence('GNGGA,123519,4807.039,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,');
+  const stale = sentence('GNGGA,123449,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,');
+  for (const bad of ['BRIDGE EMPTY', 'BRIDGE ERROR', 'BRIDGE FIX ' + gga.slice(0, -2) + '00',
+    'BRIDGE FIX ' + changed, 'BRIDGE FIX ' + stale]) {
+    for (const after of [false, true]) {
+      const { io, commands, writes, confirmations } = mock();
+      const replies = after ? ['BRIDGE FIX ' + gga, bad] : [bad];
+      io.command = async line => {
+        commands.push(line);
+        return line === 'bridge fix' ? replies.shift()! : 'BRIDGE OK';
+      };
+      io.gps = () => { throw Error('External receiver must not be used'); };
+      await forward(onboard, io, tx(fix.sos), fix);
+      assert.deepEqual(commands, after ? ['bridge fix', 'bridge fix', 'bridge fail'] : ['bridge fix', 'bridge fail']);
+      assert.deepEqual(confirmations, after ? [true] : []);
+      assert.deepEqual(writes, []);
+    }
+  }
+});
+
+test('onboard SOS rechecks authorization and keeps the original deadline', async () => {
+  const next = sentence('GNGGA,123520,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,');
+  for (const expired of [true, false]) {
+    const { io, commands, writes } = mock();
+    io.confirm = async () => { io.now = () => now + 1000; return true; };
+    io.command = async line => {
+      commands.push(line);
+      if (line === 'bridge fix') return 'BRIDGE FIX ' + (commands.length === 1 ? gga : next);
+      if (line === 'bridge check') {
+        if (!expired) return 'BRIDGE ERROR';
+        io.now = () => fix.until;
+      }
+      return 'BRIDGE OK';
+    };
+    await forward(onboard, io, tx(fix.sos));
+    assert.deepEqual(commands, ['bridge fix', 'bridge fix', 'bridge check', 'bridge fail']);
+    assert.deepEqual(writes, []);
+  }
+});
+
+test('refused onboard setup closes only the new board session before radio startup', async () => {
+  const { io, commands, writes } = mock();
+  io.command = async line => { commands.push(line); return line === 'bridge onboard' ? 'BRIDGE ERROR' : 'BRIDGE OK'; };
+  await assert.rejects(session(onboard, io), /Board rejected/);
+  assert.deepEqual(commands, ['bridge 2', 'bridge onboard', 'bridge off']);
+  assert.deepEqual(writes, []);
+});
+
+test('onboard GPS starts explicitly and only reads GGA during a one-shot SOS workflow', async () => {
+  for (const baud of ['38400', '9600']) {
+    const { io, commands, writes, confirmations } = mock();
+    io.command = async line => {
+      commands.push(line);
+      if (line === 'bridge poll') return tx(fix.sos);
+      return line === 'bridge fix' ? 'BRIDGE FIX ' + gga : 'BRIDGE OK';
+    };
+    io.gps = () => { throw Error('External receiver must not be used'); };
+    io.running = () => !commands.includes('bridge sent') && !commands.includes('bridge fail');
+    io.read = () => {
+      const response = Buffer.from(writes[0]);
+      response[4] = 56;
+      return response;
+    };
+    await session(options([...args, '--onboard-gps', '--gps-baud', baud, '--allow-sos']), io);
+    assert.deepEqual(commands, ['bridge 2', baud === '9600' ? 'bridge onboard 9600' : 'bridge onboard',
+      'bridge poll', 'bridge fix', 'bridge fix', 'bridge check', 'bridge sent', 'bridge off']);
+    assert.deepEqual(confirmations, [true]);
+    assert.deepEqual(writes.slice(1), [outgoing('meshtastic', fix.sos, now / 1000), hex('94c30002 2001')]);
+  }
 });
 
 test('refused start leaves an existing session untouched', async () => {

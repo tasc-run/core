@@ -73,6 +73,42 @@ static void report(const Shell *shell)
     if (p->app && shell->core.storage) p->app("", shell->core.note);
 }
 
+// Only a matching GGA/RMC pair disciplines the clock. Keep it across the
+// gap between sentences, never past loss of position or expiry of the date.
+static bool receiver_clock(Shell *shell)
+{
+    const Receiver *r = peripherals_receiver();
+    if (!r && !shell->receiver_clock) return false;
+    Calendar *c = &shell->calendar;
+    SystemClock *s = &c->clock;
+    uint32_t previous = c->now;
+    bool had_fix = s->fix, was_allowed = s->allowed;
+    int offset = clock_offset(c, c->now);
+    bool starting = !shell->receiver_clock;
+    shell->receiver_clock = r != NULL;
+    s->allowed = (device_enabled() & FEATURE_GNSS) != 0;
+    s->fix = r && r->status == 2 && s->allowed;
+    s->lat = s->fix ? r->lat : 0;
+    s->lon = s->fix ? r->lon : 0;
+    uint32_t utc = s->fix ? receiver_utc(r) : 0;
+    if (utc) {
+        if (starting || !s->gps_utc || shell->paired_tick != r->rmc_stamp) {
+            shell->paired_tick = r->rmc_stamp;
+            s->gps_utc = utc;
+            s->gps_tick = r->rmc_stamp - (r->seconds % 60) * 1000;
+            device_clock_synced();
+        }
+    } else if (starting || !s->fix || !r->minute ||
+               r->seconds == r->rmc_seconds ||
+               (shell->platform->events && shell->platform->events->millis() - shell->paired_tick >= GNSS_TTL)) {
+        s->gps_utc = 0;
+        if (!s->host) device_disable(FEATURE_CLOCK);
+    }
+    calendar_refresh(c);
+    return previous != c->now || had_fix != s->fix || was_allowed != s->allowed ||
+        offset != clock_offset(c, c->now);
+}
+
 static void apply_power(Shell *shell)
 {
     uint32_t flags = shell->power_prefs;
@@ -80,6 +116,8 @@ static void apply_power(Shell *shell)
     // QEMU has no physical battery gauge. An unknown reading is never zero.
     shell->power = tasc_power(flags, UINT32_MAX);
     device_power(shell->power);
+    peripherals_power(shell->power);
+    receiver_clock(shell);
     bool allowed = (device_enabled() & FEATURE_GNSS) != 0;
     if (shell->calendar.clock.allowed != allowed) {
         shell->calendar.clock.allowed = allowed;
@@ -292,8 +330,9 @@ static void refresh_clock(Shell *shell)
 void shell_poll(Shell *shell)
 {
     peripherals_poll();
+    bool changed = receiver_clock(shell);
     const EventDriver *e = shell->platform->events;
-    if (e && (calendar_poll(&shell->calendar, e->millis()) ||
+    if (e && (calendar_poll(&shell->calendar, e->millis()) || changed ||
         (shell->platform->load_organizer && shell->core.page == CALENDAR && org_page() == ORG_APP &&
          org_time(shell->calendar.now, e->millis()/1000)))) refresh_clock(shell);
     if (!e || shell->core.page != TIMER) return;
@@ -313,7 +352,10 @@ static bool execute(Shell *shell)
     const Platform *p = shell->platform;
     const EventDriver *e = p->events;
     Calendar *c = &shell->calendar;
-    if (peripherals_command(shell->input, p->line)) return false;
+    if (peripherals_command(shell->input, p->line)) {
+        if (receiver_clock(shell)) refresh_clock(shell);
+        return false;
+    }
     if (!strncmp(shell->input, "sync ", 5)) {
         if (calendar_sync(c, shell->input + 5, e ? e->millis() : 0)) {
             device_clock_synced();
@@ -323,7 +365,7 @@ static bool execute(Shell *shell)
     }
     if (!strncmp(shell->input, "fixutc ", 7)) {
         uint32_t time = shell->used == 23 ? tasc_minute((const uint8_t *)shell->input + 7) : 0;
-        if (time && c->clock.fix && c->clock.allowed) {
+        if (time && !peripherals_active() && !peripherals_exclusive() && c->clock.fix && c->clock.allowed) {
             c->clock.gps_utc = time;
             c->clock.gps_tick = e ? e->millis() : 0;
             device_clock_synced();
@@ -332,8 +374,10 @@ static bool execute(Shell *shell)
         } else p->line("Invalid GPS time");
         return false;
     }
-    // Virtual receiver samples. No physical GNSS driver is claimed.
+    // Virtual samples must never replace a physical or companion fix.
     if (!strncmp(shell->input, "gps-", 4)) {
+        if (peripherals_exclusive()) { p->line("GPS busy"); return false; }
+        shell->receiver_clock = false;
         static const struct { const char *key; int32_t lat, lon; } fixes[] = {
             {"gps-rome", 41902800, 12496400}, {"gps-london", 51507400, -127800},
             {"gps-tokyo", 35676200, 139650300}, {"gps-unknown", 0, 0}, {"gps-off", 0, 0}

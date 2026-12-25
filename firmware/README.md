@@ -15,15 +15,17 @@ TASC_BOARD=tdeck-pro-v10 pnpm firmware:board --core rust
 TASC_BOARD=tdeck-pro-v11 pnpm firmware:board --core tinygo
 ```
 
-Run the following command from Workspace after building one or more board targets. It boots each matching binary on disposable QEMU flash and checks enrollment, reboot, a wrong code and refusal of nonblank legacy storage. This checks the board build's boot policy only. The test never opens SPI or a physical port.
+QEMU cannot exercise the physical USB console. Use separate UART fixtures to test the board boot policy with disposable flash. The fixtures share the USB challenge protocol and disable physical sensor attachment. Never flash a fixture. From Workspace, run this example for V1.0 and Rust. Substitute each PCB and Core as needed.
 
 ```sh
-docker compose run --rm --no-deps -T firmware sh -ec 'node /emulator/board-smoke.mjs build/tdeck-pro-v1*-*/'
+docker compose run --rm --no-deps -T firmware sh -ec '
+  idf.py -B build/tdeck-pro-v10-rust-fixture -DTASC_CORE=rust -DTASC_BOARD=tdeck-pro-v10 -DTASC_UART_FIXTURE=ON build
+  node /emulator/board-smoke.mjs build/tdeck-pro-v10-rust-fixture'
 ```
 
 Both revisions support either Core at build time. They select [the microSD driver](drivers/cartridge/) in place of QEMU's disposable FAT disk. The 4 MiB development layout and quad PSRAM mode are assumptions pending inspection of the exact board. Octal memory conflicts with the assumed bus pins. Stop if the board differs. Protect the original firmware and follow the [first-board protocol](../docs/hardware/t-deck-pro.md) before considering any write.
 
-The board requires protected storage and a trusted private UART0 connection. See [enrollment, mounting and ejection](../tools/board/). Use independent recovery codes. First enrollment requires all five data partitions to be blank. There is no automatic flash conversion, card formatting or physical hot-plug detection. Device unlock through the keyboard, display refresh and power management remain unverified.
+The board requires protected storage and a trusted private USB Serial/JTAG connection. The [GNSS bench and radio status check](drivers/gnss/) are explicit opt-ins. Hardware validation is open on both PCBs. See [enrollment, mounting and ejection](../tools/board/). Use independent recovery codes. First enrollment requires all five data partitions to be blank. There is no automatic flash conversion, card formatting or physical hot-plug detection. Device unlock through the keyboard, display refresh and power management remain unverified.
 
 ## Choose a Core
 
@@ -138,7 +140,7 @@ idf.py -B build/rust qemu --qemu-extra-args='-m 16M -nic none' monitor
 
 Use `build/tinygo` and `-DTASC_CORE=tinygo` for TinyGo. Each build directory has its own generated configuration, `tasc.elf`, `tasc.bin`, bootloader and partition table. The GUI builds under `build/screen/<core>/`. Generated configurations with the previous 6, 24 or 32 KiB main stack are backed up as `sdkconfig.pre-organizer` and updated to 40 KiB. The native wasm3 call limit is 32 KiB. The interpreter stack remains 8 KiB. Service actions have a separate 20 million unit fuel cap. Exit IDF Monitor with Ctrl+].
 
-The UART0 console prints the first eight hexadecimal characters of the application ELF digest, `tasc.`, the firmware version, the target, free heap in bytes and the NVS initialization result. Successful initialization leads to Home and `System ready.`. If NVS initialization fails the shell remains available with `System degraded.` and the error code. It does not erase the partition to recover.
+The QEMU UART0 console prints the first eight hexadecimal characters of the application ELF digest, `tasc.`, the firmware version, the target, free heap in bytes and the NVS initialization result. Successful initialization leads to Home and `System ready.`. If NVS initialization fails the shell remains available with `System degraded.` and the error code. It does not erase the partition to recover.
 
 ## Device capabilities
 
@@ -229,6 +231,6 @@ Run `down`, `open`, `frame`, then `back` to inspect About and return to the same
 
 ## Boundaries
 
-- [main.c](main/main.c) supplies UART0, the ESP-IDF app descriptor, heap, NVS and software reset. The [adapter](main/shell.c) frames UART input and performs the selected Core's requested operations. A changed note requires a successful commit and matching readback before the Core reports success. A failed verification blocks further writes until reboot.
+- [main.c](main/main.c) supplies the USB or QEMU UART0 console, the ESP-IDF app descriptor, heap, NVS and software reset. The [adapter](main/shell.c) frames UART input and performs the selected Core's requested operations. A changed note requires a successful commit and matching readback before the Core reports success. A failed verification blocks further writes until reboot.
 - [screen.c](main/screen.c) supplies firmware data to the shared [renderer](main/ui.c) and serializes the framebuffer. The [wordmark](main/wordmark.h) is a reserved Tasc brand asset. Regenerate it with `sh test/wordmark.sh` using ImageMagick and the sibling [Workspace artwork](https://github.com/tasc-run/workspace/blob/main/design-system/wordmark.svg), then inspect the diff. No image tools are needed to build.
 - Install only trusted packages using the experimental Notes or event interfaces. Event apps include the countdown, button grids and [Organizer service clients](../examples/organizer/). There is no publisher authentication, WASI, isolation guarantee for untrusted code, physical display driver or remote updater. [System Core](../simulator/wasm/) runs the same reviewed event packages in a browser with separate local storage.

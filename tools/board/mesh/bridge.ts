@@ -11,25 +11,28 @@ import { parseArgs } from 'node:util';
 import { session, type Config } from './session.ts';
 
 const usage = 'node tools/board/mesh/bridge.ts --enable --tasc PORT --radio PORT ' +
-  '--protocol meshtastic|meshcore [--consume-inbox] [--gps PORT [--gps-baud 9600] [--allow-sos]]';
+  '--protocol meshtastic|meshcore [--consume-inbox] [--gps PORT | --onboard-gps] [--gps-baud BAUD] [--allow-sos]';
 export function options(args: string[]) {
   const { values: v, tokens } = parseArgs({ args, tokens: true, options: {
     enable: { type: 'boolean' }, tasc: { type: 'string' }, radio: { type: 'string' },
     protocol: { type: 'string' }, 'consume-inbox': { type: 'boolean' }, gps: { type: 'string' },
-    'gps-baud': { type: 'string' }, 'allow-sos': { type: 'boolean' },
+    'onboard-gps': { type: 'boolean' }, 'gps-baud': { type: 'string' }, 'allow-sos': { type: 'boolean' },
   } });
   const names = tokens.filter(t => t.kind === 'option').map(t => t.name);
   const ports = [v.tasc, v.radio, ...(v.gps !== undefined ? [v.gps] : [])];
+  const onboard = !!v['onboard-gps'];
+  const baud = v['gps-baud'] ?? (onboard ? '38400' : '9600');
+  const rates = onboard ? ['38400', '9600'] : ['4800', '9600', '38400', '57600', '115200'];
   if (!v.enable || !v.tasc || !v.radio || new Set(names).size !== names.length ||
       !ports.every(p => p && usbPort(p)) ||
       new Set(ports).size !== ports.length ||
       (v.protocol !== 'meshtastic' && v.protocol !== 'meshcore') ||
       (v.protocol === 'meshcore') !== !!v['consume-inbox'] ||
-      (!v.gps && (v['allow-sos'] || v['gps-baud'] !== undefined)) ||
-      !['4800', '9600', '38400', '57600', '115200'].includes(v['gps-baud'] ?? '9600')) throw Error(usage);
-  return { protocol: v.protocol, tasc: v.tasc, radio: v.radio, gps: v.gps,
-    baud: v['gps-baud'] ?? '9600', allowSOS: !!v['allow-sos'] } satisfies Config & {
-      tasc: string; radio: string; baud: string;
+      (onboard && v.gps !== undefined) || !rates.includes(baud) ||
+      (!onboard && !v.gps && (v['allow-sos'] || v['gps-baud'] !== undefined))) throw Error(usage);
+  return { protocol: v.protocol, tasc: v.tasc, radio: v.radio, gps: v.gps, onboard,
+    baud, allowSOS: !!v['allow-sos'] } satisfies Config & {
+      tasc: string; radio: string;
     };
 }
 

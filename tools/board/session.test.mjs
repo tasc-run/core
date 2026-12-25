@@ -6,7 +6,7 @@ import { session } from './session.mjs';
 function terminal({ active = 'notes-rust', bundled = true, challenge = 'UNLOCK',
                     deny = '', equalCodes = false, interrupted = false } = {}) {
   const commands = [], notices = [], codeBuffers = [];
-  const input = ['SECURE ' + challenge];
+  const input = [];
   const io = {
     readCode(label) {
       const code = Buffer.alloc(64, label === 'Device' || equalCodes ? 'a' : 'b');
@@ -15,10 +15,19 @@ function terminal({ active = 'notes-rust', bundled = true, challenge = 'UNLOCK',
     },
     send(bytes) {
       const line = bytes.toString();
+      if (/^\?[a-f0-9]{16}$/.test(line)) {
+        input.push('SECURE ' + challenge + ' ' + line.slice(1));
+        return;
+      }
       if (/^a{64}[0-9a-f]{64}$/.test(line)) {
         input.push('SECURE READY', 'Storage: ready', 'PACKAGE ' + active + ' revision=1 requested=read,write access=write');
         if (bundled) input.push('INSTALLED notes-rust 1 read,write bundled 00000008 00000000');
         input.push('System ready.');
+        return;
+      }
+      if (line === 'board radio') {
+        commands.push(line);
+        input.push('BOARD radio=ready');
         return;
       }
       if (line === 'feature storage.protected') {
@@ -102,9 +111,16 @@ test('terminal interruption still attempts a confirmed eject', async () => {
 
 test('eject-only session never requests keys and does not claim success after denial', async () => {
   const { io, notices, commands, codeBuffers } = terminal({ deny: 'pm cart eject' });
-  io.until('SECURE UNLOCK'); // already booted, no queued challenge
   await assert.rejects(session(io, '--eject'), /did not confirm/);
   assert.deepEqual(commands, ['pm cart eject']);
   assert.equal(codeBuffers.length, 0);
   assert.deepEqual(notices, []);
+});
+
+test('explicit radio status only after a successful mount, followed by confirmed eject', async () => {
+  const { io, commands, notices } = terminal();
+  io.waitEject = probe => probe();
+  await session(io, '--unlock', '--cart-ro');
+  assert.deepEqual(commands.slice(-3), ['pm cart mount', 'board radio', 'pm cart eject']);
+  assert.ok(notices.includes('Radio status only. ready. No RF test.'));
 });

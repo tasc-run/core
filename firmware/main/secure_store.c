@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "secure_store.h"
-#include "driver/uart.h"
+#include "console.h"
 #include "freertos/FreeRTOS.h"
 #include "psa/crypto.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-// The provisioning UART and host are trusted in these development builds.
+// The provisioning console and host are trusted in these development builds.
 // Never put keys in boot args, logs or NVS.
 static psa_key_id_t device_key;
 static uint8_t boot_mask[SECURE_IV];
@@ -58,7 +58,7 @@ static bool receive_key(void)
     bool ok = false;
     for (;;) {
         uint8_t c;
-        if (uart_read_bytes(UART_NUM_0, &c, 1, portMAX_DELAY) != 1) goto done;
+        if (console_read(&c, portMAX_DELAY) != 1) goto done;
         if (c == '\n') break;
         if (n >= sizeof material * 2) goto done;
         if (c >= '0' && c <= '9') c -= '0';
@@ -134,7 +134,23 @@ bool secure_store_boot(void)
             !fresh_partition("appblocks", 0) || !fresh_partition("organizer", 0)) return false;
     } else if (memcmp(check.magic, marker, sizeof marker)) return false;
     if (psa_crypto_init() != PSA_SUCCESS) return false;
+#if TASC_BOARD_REV
+    // Native USB can re-enumerate on reset. Wait for a fresh host request
+    // before prompting, so an old buffered prompt cannot trigger a key write.
+    puts("BOARD CONSOLE");
+    char challenge[17] = {0};
+    for (unsigned i = 0; i < 18; ++i) {
+        uint8_t c;
+        if (console_read(&c, portMAX_DELAY) != 1) return false;
+        if (!i) { if (c != '?') return false; }
+        else if (i == 17) { if (c != '\n') return false; }
+        else if ((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) challenge[i-1] = (char)c;
+        else return false;
+    }
+    printf("SECURE %s %s\n", create ? "CREATE" : "UNLOCK", challenge);
+#else
     puts(create ? "SECURE CREATE" : "SECURE UNLOCK");
+#endif
     if (!receive_key()) return false;
     const char *domain = "Tasc/device/v1/check";
     if (create) {
