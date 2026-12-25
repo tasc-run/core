@@ -18,8 +18,16 @@
   <section id="secure-gate" aria-labelledby="secure-title" hidden>
     <small class="eyebrow">Tasc Secure Storage</small>
     <h2 id="secure-title">Protected device</h2>
+    <div id="secure-picker">
+      <label for="secure-device">Active device</label>
+      <div class="card-actions">
+        <select id="secure-device" class="device-picker"></select>
+        <button id="secure-create">Create device</button>
+      </div>
+    </div>
     <p>Separate from the standard simulator. Each device and cartridge uses its own random 64-digit recovery code. Keep the codes offline. Lost codes cannot be recovered.</p>
-    <div id="secure-entry">
+    <button id="secure-private" aria-expanded="false" aria-controls="secure-entry">Use private device</button>
+    <div id="secure-entry" hidden>
       <label for="secure-code">Device recovery code</label>
       <input id="secure-code" class="recovery-code" type="password" maxlength="64" autocomplete="off" spellcheck="false" autocapitalize="off" aria-describedby="secure-feedback">
       <div class="card-actions">
@@ -27,6 +35,15 @@
         <button id="secure-unlock">Unlock</button>
       </div>
     </div>
+    <section id="guest-entry" aria-labelledby="guest-title">
+      <h3 id="guest-title">Use a cartridge as a guest</h3>
+      <p>The private device stays locked. Only changes to the cartridge persist. Device settings and local app data disappear when you end the session.</p>
+      <label for="guest-code">Cartridge recovery code</label>
+      <input id="guest-code" class="recovery-code" type="password" maxlength="64" autocomplete="off" spellcheck="false" autocapitalize="off" aria-describedby="secure-feedback">
+      <label for="guest-image">Encrypted .tascart file (optional if already stored here)</label>
+      <input type="file" id="guest-image" accept=".tascart">
+      <button id="guest-unlock">Unlock cartridge</button>
+    </section>
     <p id="secure-feedback" role="status"></p>
     <a class="mode" id="secure-retry" href="" hidden>Reload device</a>
     <a class="mode" id="secure-other" href="?secure=1&amp;device=B">Switch device</a>
@@ -131,7 +148,7 @@
         <p id="card-intro">Two independent devices, one cartridge. Save on A, eject, switch to B and insert again. Use sample data only. Storage is unencrypted.</p>
         <fieldset>
           <legend>Active device</legend>
-          <div>
+          <div id="standard-devices">
             <button data-device="A" aria-pressed="true">Device A</button>
             <button data-device="B" aria-pressed="false">Device B</button>
           </div>

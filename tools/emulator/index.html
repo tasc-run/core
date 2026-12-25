@@ -13,14 +13,20 @@
   <section id="unlock-panel" hidden>
     <small>Secure Storage · Local QEMU</small>
     <h1 id="unlock-heading">Unlock device</h1>
+    <label for="profile-picker">Private profiles</label>
+    <div class="profile-picker">
+      <select id="profile-picker"></select>
+      <button id="new-profile">Add device</button>
+    </div>
     <p id="unlock-instructions"></p>
     <label for="device-code">Device recovery code</label>
     <input id="device-code" type="password" maxlength="64" spellcheck="false" autocomplete="off">
     <div class="shortcuts">
       <button id="generate-device">Generate code</button>
       <button id="unlock-device">Unlock</button>
-      <button id="switch-device">Switch device</button>
     </div>
+    <button id="guest-device">Use a cartridge as guest</button>
+    <p class="core-hint">Only the cartridge code is needed. The private device stays locked. Guest data outside the cartridge disappears when you leave.</p>
     <p id="unlock-message" role="status"></p>
     <p class="core-hint">Keep the code separately. Lost codes cannot be recovered. Data is encrypted at rest. Use sample data on a trusted host.</p>
   </section>
@@ -55,7 +61,9 @@
       </figcaption>
     </figure>
     <section>
+      <p class="core-hint" id="guest-notice" hidden>Guest session · Only changes saved to the cartridge will remain.</p>
       <button id="lock-device" hidden>Lock device</button>
+      <select id="choose-device" hidden aria-label="Switch device"></select>
       <p id="state" role="status">Connecting to QEMU…</p>
       <div class="cores" role="group" aria-label="Boot a different Core">
         <button data-key="boot-rust" aria-pressed="false" disabled>Rust<span>Reference</span></button>

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
+import { devices, isDevice, type Device as DeviceId } from '../../simulator/devices.ts';
 import { caretAt, launcherRows, layoutFor } from '../../simulator/caret.ts';
 
 import { clockHit, navigate, settingsHit } from '../../simulator/input.ts';
@@ -7,6 +8,7 @@ import type { MountOptions, MediaFile } from '../../simulator/media.ts';
 const protectedMode = document.body.hasAttribute('data-protected');
 const cartCode = document.querySelector<HTMLInputElement>('#cart-code')!;
 let session = '';
+let guest = false;
 type Core = 'rust' | 'tinygo';
 type Cartridge = {
   exists?: boolean;
@@ -22,7 +24,7 @@ type Agenda = {
   manual: boolean; field: number; editingManual: boolean; gps: boolean; error: boolean;
 };
 type Device = {
-  unit: 'A' | 'B';
+  unit: DeviceId;
   cartridge: Cartridge;
   calendar: Agenda;
   launcher?: string;
@@ -423,7 +425,10 @@ function renderCartridge({ cartridge: media, unit }: Pick<Device, 'unit' | 'cart
     (protectedMode && !media.mounted ? 'Protected cartridge · Locked' :
       media.id.slice(0, 8) + ' · Revision ' + media.generation + ' · ' + media.apps.join(', '));
   document.querySelector<HTMLElement>('#cart-protection')!.hidden = !protectedMode || media.mounted;
-  document.querySelector<HTMLButtonElement>('#generate-cart')!.hidden = !!media.exists;
+  document.querySelector<HTMLButtonElement>('#generate-cart')!.hidden = guest || !!media.exists;
+  cartMount.textContent = protectedMode && media.exists ? 'Unlock cartridge' : 'Insert cartridge';
+  if (guest && !media.exists && !media.mounted) document.querySelector('#cart-info')!.textContent =
+    'Import an encrypted cartridge with its recovery code to get started.';
   if (options) {
     for (const key of Object.keys(choices) as (keyof MountOptions)[]) choices[key].checked = !!options[key];
   }
@@ -493,6 +498,7 @@ cartSource.onchange = () => {
 function updateControls() {
   const asleep = page === 'Sleep';
   const mounted = mediaState?.cartridge.mounted;
+  document.querySelector<HTMLSelectElement>('#choose-device')!.disabled = busy || !!mounted || !active;
   for (const button of buttons) {
     const key = button.dataset.key!;
     button.disabled = busy || (asleep && !['wake', 'home', 'reboot'].includes(key) && !key.startsWith('boot-'));
@@ -514,7 +520,7 @@ function updateControls() {
   }
   const { apps, note, organizer, database, contacts } = mountOptions();
   cartOptions.disabled = busy || !active || !!mounted || !!active.cartridge.error;
-  cartMount.disabled = cartOptions.disabled || asleep || !(apps || note || organizer || database || contacts);
+  cartMount.disabled = cartOptions.disabled || asleep || (guest && !mediaState?.cartridge.exists) || !(apps || note || organizer || database || contacts);
   openCalculator.disabled = openContacts.disabled = busy || asleep || !mounted;
   downloadDatabase.disabled = downloadContacts.disabled = busy || !mounted;
   const readOnly = !!(portableDatabase() && active?.cartridge.options?.readOnly);
@@ -1120,10 +1126,11 @@ const unlockPanel = document.querySelector<HTMLElement>('#unlock-panel')!;
 const main = document.querySelector<HTMLElement>('main')!;
 const deviceCode = document.querySelector<HTMLInputElement>('#device-code')!;
 const lockButton = document.querySelector<HTMLButtonElement>('#lock-device')!;
-const requestedUnit = new URLSearchParams(location.search).get('device') === 'B' ? 'B' : 'A';
+const selectedUnit = new URLSearchParams(location.search).get('device');
+const requestedUnit: DeviceId = isDevice(selectedUnit) ? selectedUnit : 'A';
 let idleLock: number | undefined;
 
-async function lockMonitor(unit = requestedUnit) {
+async function lockMonitor(unit: string = requestedUnit) {
   const token = session;
   session = '';
   clearTimeout(idleLock);
@@ -1149,7 +1156,20 @@ function generate(input: HTMLInputElement) {
 if (!protectedMode) void send('home');
 else {
   main.hidden = true;
-  const existing = document.body.dataset.protected!.includes(requestedUnit);
+  const assigned = document.body.dataset.protected!;
+  const existing = assigned.includes(requestedUnit);
+  const picker = document.querySelector<HTMLSelectElement>('#profile-picker')!;
+  const add = document.querySelector<HTMLButtonElement>('#new-profile')!;
+  for (const id of devices)
+    picker.add(new Option('Device ' + id + (assigned.includes(id) ? '' : ' · New'), id));
+  picker.value = requestedUnit;
+  picker.onchange = () => location.replace('/?device=' + picker.value);
+  const next = devices.find(id => id !== requestedUnit && !assigned.includes(id));
+  add.hidden = !next;
+  if (next) {
+    add.textContent = 'Add device ' + next;
+    add.onclick = () => location.replace('/?device=' + next);
+  }
   const generateDevice = document.querySelector<HTMLButtonElement>('#generate-device')!;
   const unlock = document.querySelector<HTMLButtonElement>('#unlock-device')!;
   const feedback = document.querySelector<HTMLElement>('#unlock-message')!;
@@ -1158,10 +1178,6 @@ else {
   document.querySelector('#unlock-instructions')!.textContent = existing
     ? 'Enter the recovery code for this device. The cartridge has its own code.'
     : 'Generate a random code and keep a copy outside this browser before creating the device.';
-  const switchUnit = document.querySelector<HTMLButtonElement>('#switch-device')!;
-  const other = requestedUnit === 'A' ? 'B' : 'A';
-  switchUnit.textContent = 'Switch to device ' + other;
-  switchUnit.onclick = () => location.replace('/?device=' + other);
   generateDevice.hidden = existing;
   generateDevice.onclick = () => generate(deviceCode);
   document.querySelector<HTMLButtonElement>('#generate-cart')!.onclick = () => generate(cartCode);
@@ -1171,19 +1187,22 @@ else {
     if (session) idleLock = window.setTimeout(() => void lockMonitor(), 9 * 60 * 1000);
   };
   for (const event of ['pointerdown', 'keydown']) document.addEventListener(event, resetLock);
-  unlock.onclick = async () => {
-    if (!/^[a-f0-9]{64}$/i.test(deviceCode.value)) {
+  const guestButton = document.querySelector<HTMLButtonElement>('#guest-device')!;
+  unlock.onclick = () => startSession(false);
+  guestButton.onclick = () => startSession(true);
+  async function startSession(temporary: boolean) {
+    if (!temporary && !/^[a-f0-9]{64}$/i.test(deviceCode.value)) {
       feedback.textContent = 'Use a generated 64-digit recovery code.';
       return;
     }
-    if (!existing && !confirm('Have you saved the recovery code for device ' + requestedUnit + '?')) return;
-    switchUnit.disabled = unlock.disabled = true;
+    if (!temporary && !existing && !confirm('Have you saved the recovery code for device ' + requestedUnit + '?')) return;
+    picker.disabled = add.disabled = guestButton.disabled = unlock.disabled = true;
     feedback.textContent = 'Starting protected firmware…';
     try {
-      const body = requestedUnit + Number(existing) + deviceCode.value.toLowerCase();
+      const body = temporary ? requestedUnit : requestedUnit + Number(existing) + deviceCode.value.toLowerCase();
       deviceCode.value = '';
       deviceCode.type = 'password';
-      const response = await fetch('/input/unlock', {
+      const response = await fetch(temporary ? '/input/guest' : '/input/unlock', {
         method: 'POST', headers: { 'X-Tasc-Console': '1' }, body,
       });
       if (!response.ok) {
@@ -1192,16 +1211,34 @@ else {
       }
       const result = await response.json();
       session = result.session;
+      guest = temporary;
+      if (guest) {
+        lockButton.textContent = 'End guest session';
+        document.querySelector<HTMLElement>('#guest-notice')!.hidden = false;
+        cartLab.open = true;
+      }
       revision = result.revision;
       unlockPanel.hidden = true;
       main.hidden = false;
       lockButton.hidden = false;
+      document.querySelector<HTMLElement>('#units')!.hidden = true;
+      const choose = document.querySelector<HTMLSelectElement>('#choose-device')!;
+      for (const id of devices)
+        choose.add(new Option('Device ' + id + (id === requestedUnit || assigned.includes(id) ? '' : ' · New'), id));
+      choose.value = requestedUnit;
+      choose.hidden = false;
+      choose.onchange = () => {
+        const nextId = choose.value;
+        choose.value = requestedUnit;
+        if (isDevice(nextId) && nextId !== requestedUnit) void send('device-' + nextId.toLowerCase());
+      };
       for (const item of document.querySelectorAll<HTMLButtonElement>('[data-example^="secure-note"]')) item.hidden = false;
       await send('home');
+      if (guest) cartCode.focus();
       resetLock();
     } catch { feedback.textContent = 'No confirmed unlock. Check the monitor and reload.'; }
-    finally { switchUnit.disabled = unlock.disabled = false; }
-  };
+    finally { picker.disabled = add.disabled = guestButton.disabled = unlock.disabled = false; }
+  }
   lockButton.onclick = () => void lockMonitor();
   window.addEventListener('pagehide', () => {
     if (!session) return;

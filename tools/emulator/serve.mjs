@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
-import { randomUUID } from 'node:crypto';
-import { constants, copyFileSync, existsSync, readFileSync, renameSync, rmSync } from 'node:fs';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { constants, copyFileSync, existsSync, mkdtempSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { stripTypeScriptTypes } from 'node:module';
 import { once } from 'node:events';
@@ -8,14 +8,8 @@ import { commands, displayWrites, inspect, limit, maxPackageBytes, panel, startD
 import { buildImage, cores, selectCore } from './flash.mjs';
 import { cartridge, encryptedExport, importProtected, MAX_MEDIA_BYTES, selectedDatabase, parseKey, secureOverhead } from './cartridge.mjs';
 import { validateOptions } from '../../simulator/media.ts';
+import { devices, isDevice } from '../../simulator/devices.ts';
 
-const port = Number(process.env.PORT ?? 4178);
-const protectedMode = process.env.TASC_PROTECTED === '1';
-const prefix = protectedMode ? '/data/secure-' : '/data/';
-const paths = { A: prefix + 'screen.bin', B: prefix + 'screen-b.bin' };
-const cartPath = prefix + 'portable.tascart';
-const lockedStatus = () => ({ protected: true, exists: existsSync(cartPath), mounted: false, options: null, id: '', generation: 0,
-  apps: [], contactsBytes: 0, calculatorBytes: 0, files: [] });
 const read = file => readFileSync(new URL(file, import.meta.url), 'utf8');
 const assets = new Map([
   ['/calculator.tasc', ['application/octet-stream', readFileSync('/examples/calculator/dist/calculator.tasc')]],
@@ -35,6 +29,7 @@ const assets = new Map([
   ['/screen.css', ['text/css', read('screen.css')]],
   ['/screen.js', ['text/javascript', stripTypeScriptTypes(read('screen.ts'))]],
   ['/symbol.svg', ['image/svg+xml', read('../../simulator/symbol.svg')]],
+  ['/simulator/devices.ts', ['text/javascript', stripTypeScriptTypes(read('../../simulator/devices.ts'))]],
   ['/simulator/caret.ts', ['text/javascript', stripTypeScriptTypes(read('../../simulator/caret.ts'))]],
   ['/simulator/input.ts', ['text/javascript', stripTypeScriptTypes(read('../../simulator/input.ts'))]],
   ['/wordmark.svg', ['image/svg+xml', read('../../simulator/wordmark.svg')]],
@@ -54,10 +49,21 @@ function decodeNote(bytes) {
   return /[\x00-\x09\x0b-\x1f\x7f-\x9f]/.test(text) ? null : text;
 }
 
-async function serve() {
+export async function serve({ directory = '/data', port = Number(process.env.PORT ?? 4178),
+  protectedMode = process.env.TASC_PROTECTED === '1' } = {}) {
+  const prefix = directory + (protectedMode ? '/secure-' : '/');
+  const paths = Object.fromEntries(devices.map(id => [
+    id, prefix + 'screen' + (id === 'A' ? '' : '-' + id.toLowerCase()) + '.bin',
+  ]));
+  const cartPath = prefix + 'portable.tascart';
+  const lockedStatus = () => ({ protected: true, exists: existsSync(cartPath), mounted: false, options: null, id: '', generation: 0,
+    apps: [], contactsBytes: 0, calculatorBytes: 0, files: [] });
   let unit = 'A';
   let cart = protectedMode ? null : await cartridge(cartPath);
-  let session, deviceKey, expiry;
+  let session, deviceKey, expiry, guestDir;
+  // Guest flash is encrypted with a throwaway key on the container's RAM
+  // filesystem. Every boot path, including fallback, stays off private flash.
+  const flash = id => guestDir ? guestDir + '/guest.bin' : paths[id];
   let layout = await buildImage(selectCore(), true);
   let device = protectedMode ? null : await startDevice(layout, paths[unit]);
   let busy = false;
@@ -95,6 +101,10 @@ async function serve() {
     cart?.disconnect(previous);
     cart = null;
     await previous?.close();
+    if (guestDir) {
+      rmSync(guestDir, { recursive: true, force: true });
+      guestDir = undefined;
+    }
   }
 
   function expire() {
@@ -112,7 +122,7 @@ async function serve() {
     const next = device.core === core ? layout : await buildImage(core, true);
     if (stopping) throw new Error('Stopping');
     switching = true;
-    const path = paths[nextUnit];
+    const path = flash(nextUnit);
     const backup = path + '.previous';
     const existing = existsSync(path);
     try {
@@ -127,7 +137,7 @@ async function serve() {
     } catch (error) {
       console.error('Boot failed. Restoring device ' + unit + ' with ' + layout.core);
       try {
-        device = await startDevice(layout, paths[unit], deviceKey);
+        device = await startDevice(layout, flash(unit), deviceKey);
       } catch {
         shutdown('Unable to restart the previous Core');
       }
@@ -152,8 +162,8 @@ async function serve() {
     }
     const { method, url, headers } = request;
     if (method === 'GET') {
-      if (protectedMode && ['/', '/?device=A', '/?device=B'].includes(url)) {
-        const mode = ['A', 'B'].filter(id => existsSync(paths[id])).join('');
+      if (protectedMode && /^\/(?:\?device=[A-Z])?$/.test(url)) {
+        const mode = devices.filter(id => existsSync(paths[id])).join('');
         return reply(200, 'text/html', assets.get('/')[1].replace('<body>', '<body data-protected="' + mode + '">'));
       }
       const asset = assets.get(url);
@@ -163,20 +173,35 @@ async function serve() {
     if (method !== 'POST' || ![`127.0.0.1:${port}`, `localhost:${port}`].includes(host)
         || origin !== 'http://' + host || headers['x-tasc-console'] !== '1') return reply(403);
     const command = url.slice(7);
-    if (protectedMode && command === 'unlock') {
+    if (protectedMode && (command === 'unlock' || command === 'guest')) {
       if (busy || device) return reply(409, 'text/plain', 'Lock the active monitor session first.');
       busy = true;
       try {
-        const input = await readBody(request, 66);
-        if (input?.length !== 66 || !/^[AB][01][0-9a-f]{64}$/.test(input.toString())) return reply(400);
-        unit = String.fromCharCode(input[0]);
-        // Require an explicit create or unlock. A missing flash never triggers
-        // silent provisioning under a mistyped code.
-        if (existsSync(paths[unit]) !== (input[1] === 49)) return reply(409, 'text/plain', 'Reload the monitor and check the device.');
-        if (/^0{64}$/.test(input.subarray(2).toString())) return reply(400, 'text/plain', 'Generate a new code.');
-        deviceKey = Buffer.from(input.subarray(2).toString(), 'hex');
-        input.fill(0);
-        device = await startDevice(layout, paths[unit], deviceKey);
+        if (command === 'guest') {
+          const selected = (await readBody(request, 1))?.toString();
+          if (!isDevice(selected)) return reply(400);
+          unit = selected;
+          guestDir = mkdtempSync('/dev/shm/tasc-guest-');
+          deviceKey = randomBytes(32);
+        } else {
+          const input = await readBody(request, 66);
+          if (input?.length !== 66 || !/^[A-Z][01][0-9a-f]{64}$/.test(input.toString())) return reply(400);
+          unit = String.fromCharCode(input[0]);
+          // A missing flash never triggers silent provisioning under a mistyped code.
+          if (existsSync(paths[unit]) !== (input[1] === 49)) return reply(409, 'text/plain', 'Reload the monitor and check the device.');
+          if (/^0{64}$/.test(input.subarray(2).toString())) return reply(400, 'text/plain', 'Generate a new code.');
+          deviceKey = Buffer.from(input.subarray(2).toString(), 'hex');
+          input.fill(0);
+        }
+        device = await startDevice(layout, flash(unit), deviceKey);
+        if (guestDir) {
+          // Only the two bundled database readers go into temporary slots.
+          for (const id of ['contacts', 'calculator']) {
+            const bytes = assets.get('/' + id + '.tasc')[1];
+            await device.manage('install', bytes, inspect(bytes).digest);
+          }
+          await device.snapshot('home');
+        }
         supervise(device);
         session = randomUUID();
         revision = randomUUID();
@@ -312,12 +337,12 @@ async function serve() {
             return reply(200, 'application/octet-stream', bytes);
           }
           if (command === 'cart-mount') {
-            if (protectedMode) cart = await cartridge(cartPath, cartKey);
+            if (protectedMode) cart = await cartridge(cartPath, cartKey, { existingOnly: !!guestDir });
             await cart.mount(device, payload);
           } else if (command === 'cart-eject') {
             await cart.eject(device);
             if (protectedMode) cart = null;
-          } else if (protectedMode) await importProtected(cartPath, payload, cartKey);
+          } else if (protectedMode) await importProtected(cartPath, payload, cartKey, { requirePreviousKey: !!guestDir });
           else await cart.import(payload);
         } catch (error) {
           if (protectedMode && !cart?.status().mounted) cart = null;
@@ -357,7 +382,13 @@ async function serve() {
   await once(server, 'listening');
   console.log(`Tasc firmware screen at http://127.0.0.1:${port}`);
   if (device) supervise(device);
-  process.once('SIGTERM', () => shutdown());
+  const stop = () => shutdown();
+  process.once('SIGTERM', stop);
+  return async () => {
+    process.off('SIGTERM', stop);
+    server.close();
+    await lock();
+  };
 }
 
-await serve();
+if (import.meta.main) await serve();

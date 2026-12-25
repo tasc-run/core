@@ -3,13 +3,14 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { appIds, createMedium, encodeMedium, to64 } from '../media.ts';
+import { devices, deviceDomain } from '../devices.ts';
 import { capabilities } from '../profile.ts';
 import { createCode, parseKey } from '../secure.ts';
 import { startCore, type CoreKind } from '../wasm/driver.ts';
 import { mediaKey, mount, replaceMedium, type Store } from './cartridge.ts';
 import { openClock } from './clock.ts';
 import { organizer } from './organizer.ts';
-import { encryptedCopy, openVolume, protectedName, readCartridge } from './protected.ts';
+import { deviceSlots, encryptedCopy, isProtectedDevice, openGuest, openVolume, protectedName, readCartridge } from './protected.ts';
 import { contactsReleases, openWidgets, secureNoteReleases } from './widgets.ts';
 
 const read = (file: string) => Uint8Array.from(readFileSync(new URL(file, import.meta.url))).buffer;
@@ -175,4 +176,131 @@ test('Secure Note requires a protected live device and both releases share the e
   second.close();
   const back = await openVolume(storage, 'device-a', key, quiet);
   assert.equal((await openWidgets(rust, pin, mask, back.store)).view().value, 'Empty');
+});
+
+test('guest requires authenticated media and cannot create or replace a cartridge with another key', async () => {
+  const { storage, values } = browser();
+  const key = await parseKey(createCode());
+  const otherKey = await parseKey(createCode());
+  await assert.rejects(openGuest(storage, key, quiet), /No cartridge/);
+  const original = await createMedium(apps);
+  await assert.rejects(openGuest(storage, key, quiet, await encodeMedium(original)));
+  assert.equal(values.size, 0);
+  const source = browser().storage;
+  async function image(key: CryptoKey) {
+    const volume = await openVolume(source, 'cartridge', key, quiet);
+    replaceMedium(volume.store, null, original);
+    await volume.flush();
+    volume.close();
+    const bytes = encryptedCopy(source);
+    source.removeItem(protectedName('cartridge'));
+    return bytes;
+  }
+  const bytes = await image(key);
+  const guest = await openGuest(storage, key, quiet, bytes);
+  assert.deepEqual([...values.keys()], [protectedName('cartridge')]);
+  const card = mount(guest.card.store, guest.card.store.getItem(mediaKey)!, options);
+  card.saveFiles([{ name: 'Updated.map', kind: 'map', data: to64(Uint8Array.of(7)) }]);
+  await guest.card.flush();
+  card.eject();
+  guest.card.close();
+  guest.volume.close();
+  const latest = encryptedCopy(storage);
+  await assert.rejects(openGuest(storage, key, quiet, bytes, () => true), /Older/);
+  await assert.rejects(openGuest(storage, otherKey, quiet, await image(otherKey), () => true));
+  assert.deepEqual(encryptedCopy(storage), latest);
+});
+
+test('guest uses only RAM and the cartridge across both cores without reading either private profile', async () => {
+  const { storage, values } = browser();
+  const key = await parseKey(createCode());
+  const source = await openVolume(storage, 'cartridge', key, quiet);
+  replaceMedium(source.store, null, await createMedium(apps));
+  await source.flush();
+  source.close();
+  for (const domain of ['device-a', 'device-b'] as const) {
+    const device = await openVolume(storage, domain, await parseKey(createCode()), quiet);
+    device.store.setItem('test', domain);
+    await device.flush();
+    device.close();
+  }
+  const before = [...values];
+  const check = (id: string) => assert.equal(id, protectedName('cartridge'));
+  const strict: Store = {
+    getItem(id) { check(id); return storage.getItem(id); },
+    setItem(id, value) { check(id); storage.setItem(id, value); },
+    removeItem() { throw Error('unexpected removal'); },
+  };
+  const guest = await openGuest(strict, key, quiet);
+  assert.equal(isProtectedDevice(guest.volume.store), false);
+  assert.equal(guest.volume.store.getItem('test'), null);
+  guest.volume.store.setItem('test', 'temporary');
+  const card = mount(guest.card.store, guest.card.store.getItem(mediaKey)!, options);
+  const rust = await start('rust', card.notes(guest.volume.store));
+  rust.command('notes');
+  rust.save('Guest change');
+  const tiny = await start('tinygo', card.notes(guest.volume.store));
+  assert.equal(tiny.state.note, 'Guest change');
+  await guest.card.flush();
+  card.eject();
+  guest.card.close();
+  guest.volume.close();
+  assert.throws(() => guest.volume.store.getItem('test'), /ended/);
+  const next = await openGuest(strict, key, quiet);
+  assert.equal(next.volume.store.getItem('test'), null);
+  assert.equal(JSON.parse(next.card.store.getItem(mediaKey)!).note, 'Guest change');
+  assert.deepEqual([...values].slice(1), before.slice(1));
+});
+
+test('protected picker uses only storage keys, keeps old A/B names and offers the first free slot up to Z', () => {
+  const keys = ['tasc.secure.v1.device-b', 'tasc.virtual.cartridge.v1', 'tasc.secure.v1.device-a', 'tasc.secure.v1.device-zz'];
+  const index = { get length() { return keys.length; }, key(i: number) { return keys[i] ?? null; } };
+  assert.deepEqual(deviceSlots(index).saved, ['A', 'B']);
+  assert.equal(deviceSlots(index).unused[0], 'C');
+  for (const id of devices.slice(2)) keys.push(protectedName(deviceDomain(id)));
+  assert.deepEqual(deviceSlots(index), { saved: devices, unused: [] });
+  keys.splice(keys.indexOf('tasc.secure.v1.device-x'), 1);
+  assert.deepEqual(deviceSlots(index).unused, ['X']);
+});
+
+test('A → B → C → A carries only the edited guest note across three independent private profiles', async () => {
+  const { storage, values } = browser();
+  const keys = new Map<string, CryptoKey>();
+  for (const id of ['A', 'B', 'C'] as const) {
+    const key = await parseKey(createCode());
+    keys.set(id, key);
+    const device = await openVolume(storage, deviceDomain(id), key, quiet);
+    const core = await start('rust', device.store);
+    core.command('notes');
+    core.save('Local ' + id);
+    await device.flush();
+    device.close();
+  }
+  await assert.rejects(openVolume(storage, 'device-c', keys.get('A')!, quiet));
+  const privateProfiles = [...values];
+  const key = await parseKey(createCode());
+  const source = await openVolume(storage, 'cartridge', key, quiet);
+  replaceMedium(source.store, null, await createMedium(apps));
+  await source.flush();
+  source.close();
+  let note = '';
+  for (const id of ['A', 'B', 'C', 'A'] as const) {
+    const guest = await openGuest(storage, key, quiet);
+    const card = mount(guest.card.store, guest.card.store.getItem(mediaKey)!, options);
+    const core = await start(id === 'B' ? 'tinygo' : 'rust', card.notes(guest.volume.store));
+    assert.equal(core.state.note, note);
+    core.command('notes');
+    note += id;
+    core.save(note);
+    await guest.card.flush();
+    card.eject();
+    guest.card.close();
+    guest.volume.close();
+  }
+  assert.deepEqual([...values].slice(0, 3), privateProfiles);
+  for (const id of ['A', 'B', 'C'] as const) {
+    const device = await openVolume(storage, deviceDomain(id), keys.get(id)!, quiet);
+    assert.equal((await start('tinygo', device.store)).state.note, 'Local ' + id);
+    device.close();
+  }
 });

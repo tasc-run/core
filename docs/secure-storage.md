@@ -6,11 +6,19 @@ Try a [protected device](https://sim.tasc.run/core/?secure=1#cartridge-lab) or t
 
 ## Move a cartridge between devices
 
-1. Open a protected device over HTTPS or localhost. Choose **Generate code** and store the 64 hexadecimal digits in a password manager before creating device A. Use an independent random code for each device and for the cartridge. These are recovery keys. A short PIN or a memorable phrase is unsuitable. There is no reset or cloud escrow.
+1. Open a protected device over HTTPS or localhost. Select **Use private device**, then **Generate code** and store the 64 hexadecimal digits in a password manager before creating device A. Use an independent random code for each device and for the cartridge. These are recovery keys. A short PIN or a memorable phrase is unsuitable. There is no reset or cloud escrow.
 2. Open **Virtual cartridge**. Generate and save the separate cartridge code. Select the data you want to carry, such as **Contacts**, and insert the cartridge. Use a reviewed Contacts package. In QEMU, install it in App Manager on each device first. Select write access for edits.
 3. Save a sample contact. Wait for the save confirmation and eject. Export the encrypted `.tascart` for another browser, a different host or the local QEMU monitor. Keep the export and its code separately. The two devices in one simulator share the ejected cartridge.
-4. Switch to B. Create or unlock B with **B's device code**. Use **the cartridge code** to import the file if necessary and enter it again to insert. A's device code is unnecessary. Verify the record, edit it and eject. Return to A and check the new version in read-only mode.
+4. Select B, then C from **Active device**. Each can open the same cartridge without A's device code. On each device verify the previous record, edit it, confirm the save and eject. Return to A and check the new version in read-only mode.
 5. Eject before switching cores, importing or exporting. Lock the device before leaving. Let pending saves finish before closing the tab. Removing site data deletes the browser copy. If the code is lost, the encrypted copy cannot be recovered through Tasc.
+
+### More than two devices
+
+Choose any of 26 local device slots, A through Z. **Create device** in the browser or **Add device** in QEMU selects an unused slot. A private profile is created only after you complete setup. The letters identify slots on this host. A device named C on another computer has its own private profile.
+
+- **Private session**. Enter the selected device's recovery code. In Virtual cartridge, unlock the cartridge separately. Choose which data sources to mount. Eject to return to the private data.
+- **Guest session**. Leave the private profile locked. In the browser, enter the cartridge code under **Use a cartridge as a guest**, select an encrypted file if needed, then choose **Unlock cartridge**. This opens all portable sources. Export any changes before leaving for another computer. **Eject and end session** clears the temporary device. In QEMU choose **Use a cartridge as guest**, then enter the cartridge code in Virtual cartridge, choose the sources and unlock. A temporary encrypted flash in RAM includes Contacts and Calculator. Eject to export, then end the session to discard the temporary device.
+- **Moving data**. Save to the selected cartridge source while it is inserted. Existing private contacts, history, appointments and notes are separate. Inserting a cartridge does not copy, merge or synchronize existing private databases. Across computers, transfer the latest encrypted export and bring the updated file back. Keep the recovery code separate.
 
 The browser needs Web Crypto, Web Locks and available site storage. A failed write can leave only the last confirmed snapshot. An older or conflicting revision of the same readable cartridge is refused. When switching to another cartridge code, save the encrypted backup first. A valid older copy can still be restored outside the running system. Keep separate backups and avoid editing two offline copies at once.
 
@@ -34,7 +42,7 @@ pnpm firmware:secure
 pnpm firmware:secure-screen
 ```
 
-Open [the local protected monitor](http://127.0.0.1:4179/). Its files live in `.qemu/secure/`. The regular monitor on port 4178 uses different devices. Keep the service on loopback. The test command uses temporary flash, generated keys and read-only firmware images. It tests both directions between Rust and TinyGo, restart, the SDK update, wrong keys, altered media, private data markers and a return in read-only mode. The browser step in this command runs the simulator's storage and Wasm guest modules under Node. Also test the actual browser UI independently.
+Open [the local protected monitor](http://127.0.0.1:4179/). Its files live in `.qemu/secure/`. The regular monitor on port 4178 uses different devices. Keep the service on loopback. The test command uses temporary flash, generated keys and read-only firmware images. It tests both directions between Rust and TinyGo, restart, the SDK update, wrong keys, altered media, private data markers and a return in read-only mode. The monitor test moves a note and Contacts A → B → C → A and compares the three private flash hashes across guest sessions. The browser step in this command runs the simulator's storage and Wasm guest modules under Node. Also test the actual browser UI independently.
 
 The browser and monitor share the same cartridge format. Device flash and browser profiles are different storage formats. Import only the encrypted cartridge. A plain `TASCART` file is refused by the protected importer.
 

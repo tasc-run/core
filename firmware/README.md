@@ -2,6 +2,10 @@
 
 ESP-IDF application for Espressif's ESP32-S3 QEMU target. This early build starts a serial shell, queries the heap, initializes the default NVS partition and renders a monochrome screen in RAM. The display, keyboard, radios and power circuitry of a physical T-Deck Pro are untested. The example uses a virtual 4 MiB flash layout. Keep it off physical devices. Follow the [first-board protocol](../docs/hardware/t-deck-pro.md) when a board becomes available.
 
+## Protected local profiles
+
+Use [Secure Storage](../docs/secure-storage.md) on the separate loopback monitor at port 4179. Both firmware cores protect private values and database pages. The local virtual media driver encrypts the complete cartridge. A guest receives a disposable device in RAM. The regular devices on port 4178 stay unencrypted.
+
 ## Choose a Core
 
 The reference implementation is [Rust](cores/rust/lib.rs). The [TinyGo implementation](cores/tinygo/core.go) is experimental. Both own the boot state, menu navigation, command dispatch, input validation, note edits, write decisions and readback verification. Each firmware binary links exactly one implementation through the [C interface](main/core.h). ESP-IDF and its drivers remain common.

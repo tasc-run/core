@@ -74,7 +74,7 @@ export function encryptedExport(path) {
 
 // The caller must explicitly confirm an import. With another cartridge
 // code the old volume is opaque. Preserve its ciphertext before replacing it.
-export async function importProtected(path, source, key) {
+export async function importProtected(path, source, key, { requirePreviousKey = false } = {}) {
   const prior = read(path);
   const bytes = Buffer.from(source);
   const clear = await openBytes(bytes, key, 'cartridge');
@@ -86,6 +86,7 @@ export async function importProtected(path, source, key) {
     encryptedExport(path);
     let old;
     try { old = await openBytes(prior, key, 'cartridge'); } catch { /* different cartridge code */ }
+    if (!old && requirePreviousKey) throw Error('A guest cannot replace another locked cartridge.');
     if (old) {
       try {
         const original = await decodeMedium(old);
@@ -98,7 +99,7 @@ export async function importProtected(path, source, key) {
   publish(path, prior, bytes, true);
 }
 
-export async function cartridge(path, key) {
+export async function cartridge(path, key, { existingOnly = false } = {}) {
   const encode = async m => {
     const bytes = await encodeMedium(m);
     if (!key) return Buffer.from(bytes);
@@ -115,6 +116,7 @@ export async function cartridge(path, key) {
   try {
     raw = read(path);
     if (raw === null) {
+      if (existingOnly) throw Error('No cartridge');
       const initial = await encode(await factory());
       publish(path, null, initial);
       raw = initial;

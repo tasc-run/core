@@ -246,3 +246,22 @@ test('protected media and recovery copies stay sealed, and mismatched devices ca
     assert.equal(saved.subarray(0, 10).toString(), 'TASCSEC/1\n');
   }
 });
+
+test('guest access needs existing authenticated media and cannot replace another locked cartridge', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'tasc-guest-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, 'locked.tascart');
+  const first = await parseKey(createCode()), other = await parseKey(createCode());
+  await assert.rejects(cartridge(path, first, { existingOnly: true }));
+  assert.deepEqual(readdirSync(dir), []);
+  const media = await cartridge(join(dir, 'original.tascart'), first);
+  const bytes = await media.export();
+  await importProtected(path, bytes, first, { requirePreviousKey: true });
+  const guest = await cartridge(path, first, { existingOnly: true });
+  assert.deepEqual(await guest.export(), bytes);
+  const alternate = await cartridge(join(dir, 'alternate.tascart'), other);
+  await assert.rejects(importProtected(path, await alternate.export(), other, { requirePreviousKey: true }),
+    /cannot replace/);
+  assert.deepEqual(encryptedExport(path), Buffer.from(bytes));
+  assert.equal(readdirSync(dir).filter(name => name.endsWith('.bak')).length, 0);
+});

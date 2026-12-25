@@ -79,8 +79,14 @@
   background:var(--paper); color:var(--ink); font:16px/1.5 ui-monospace, Menlo, monospace; padding:10px;
 }
 #secure-gate .card-actions { margin-top:12px }
-#secure-unlock { color:var(--paper); background:var(--ink) }
-#secure-active { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-block:12px }
+.device-picker {
+  color:var(--ink); background-color:var(--paper); border:1px solid var(--ink);
+  border-radius:var(--radius); max-width:100%; min-width:0; font:inherit; padding:8px 18px 8px 10px;
+}
+#guest-entry { border-top:1px solid var(--ink); margin-top:1.5rem }
+#guest-image { display:block; max-width:100%; margin-bottom:1rem }
+#guest-unlock, #secure-unlock { color:var(--paper); background:var(--ink) }
+#secure-active { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin-block:12px }
 #secure-active p { margin:0; font-size:14px }
 #secure-active button { flex-shrink:0; font-size:14px; padding:4px 8px }
 #card-generate { margin-top:8px }

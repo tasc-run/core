@@ -36,7 +36,7 @@ The [device profile](firmware/drivers/) identifies the LILYGO T-Deck Pro. Open *
 
 ## Virtual cartridges
 
-Use [Virtual cartridge](https://sim.tasc.run/core/#cartridge-lab) to take Calendar, Clock and Tasks from Device A to B. Choose the app packages, note, agenda, Calculator history and Contacts independently. Calculator and Contacts stay installed and can open separate SQLite files on the cartridge. [Try the round trip in the simulator and local QEMU](docs/virtual-cartridges.md) with sample data. Standard images are unencrypted. [Secure Storage](docs/secure-storage.md) uses separate experimental profiles.
+Use [Virtual cartridge](https://sim.tasc.run/core/#cartridge-lab) to take Calendar, Clock and Tasks from Device A to B. Choose the app packages, note, agenda, Calculator history and Contacts independently. Calculator and Contacts stay installed and can open separate SQLite files on the cartridge. [Try the round trip in the simulator and local QEMU](docs/virtual-cartridges.md) with sample data. Standard images are unencrypted. [Secure Storage](docs/secure-storage.md) adds [encrypted profiles A–Z](https://sim.tasc.run/core/?secure=1#cartridge-lab) and guest access with the cartridge code alone.
 
 The separate [Cartridges demo](https://sim.tasc.run/) switches between Essential and Focus with browser versions of Notes, Clock and Timer. It has its own note and does not open virtual cartridge files. See [the feature roadmap](https://github.com/tasc-run/specs/blob/main/docs/roadmap.md) for physical media, broader UI composition and optional sync.
 

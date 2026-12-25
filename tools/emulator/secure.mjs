@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { cartridge, importProtected } from './cartridge.mjs';
 import { controls } from './contact-checks.mjs';
+import { verifyProfiles } from './secure-profiles.mjs';
 import { inspect, runDevice } from './console.mjs';
 import { buildImage, cores } from './flash.mjs';
 import { mount, mediaKey } from '../../simulator/core/cartridge.ts';
@@ -56,11 +57,13 @@ async function browser(input, code) {
   return encryptedCopy(vault);
 }
 
+const images = await Promise.all(cores.map(core => buildImage(core)));
+const digests = () => images.flatMap(l => ['tasc.bin', 'qemu_flash.bin', 'tasc.elf'].map(f => hash(join(l.build, f))));
+const initial = digests();
+
 async function cycle(primary) {
   const secondary = cores.find(name => name !== primary);
-  const layouts = [await buildImage(primary), await buildImage(secondary)];
-  const digests = () => layouts.flatMap(l => ['tasc.bin', 'qemu_flash.bin', 'tasc.elf'].map(f => hash(join(l.build, f))));
-  const initial = digests();
+  const layouts = [primary, secondary].map(core => images.find(image => image.core === core));
   const a = join(root, primary + '-a.bin'), b = join(root, primary + '-b.bin');
   const ka = randomBytes(32), kb = randomBytes(32);
   const code = createCode();
@@ -185,5 +188,8 @@ async function cycle(primary) {
   console.log('PASS Secure Storage', primary, 'A → browser →', secondary,
     'B → A, encrypted media, separate keys, wrong key, tamper, read-only, flash unchanged');
 }
-try { for (const core of cores) await cycle(core); }
-finally { rmSync(root, { recursive: true, force: true }); }
+try {
+  for (const core of cores) await cycle(core);
+  await verifyProfiles(root);
+  assert.deepEqual(digests(), initial);
+} finally { rmSync(root, { recursive: true, force: true }); }

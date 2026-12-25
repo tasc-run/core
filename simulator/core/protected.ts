@@ -1,12 +1,21 @@
 // SPDX-License-Identifier: MPL-2.0
 import { decodeMedium, encodeMedium, MAX_MEDIA_BYTES, to64, type Medium } from '../media.ts';
 import { openBytes, sealBytes, secureOverhead, type Domain } from '../secure.ts';
-import { mediaKey, type Store } from './cartridge.ts';
+import { devices, deviceDomain } from '../devices.ts';
+import { mediaKey, replaceMedium, type Store } from './cartridge.ts';
 
 const liveDevices = new WeakSet<object>();
 export function isProtectedDevice(store?: object) { return !!store && liveDevices.has(store); }
 
 export const protectedName = (domain: Domain) => 'tasc.secure.v1.' + domain;
+
+// Only enumerate names. The gate never loads a private profile for guest access.
+export function deviceSlots(storage: Pick<Storage, 'key' | 'length'>) {
+  const keys = new Set(Array.from({ length: storage.length }, (_, i) => storage.key(i)));
+  const saved = devices.filter(id => keys.has(protectedName(deviceDomain(id))));
+  const unused = devices.filter(id => !saved.includes(id));
+  return { saved, unused };
+}
 
 export function encryptedCopy(storage: Store) {
   const snapshot = storage.getItem(protectedName('cartridge'));
@@ -127,3 +136,45 @@ export async function openVolume(storage: Store, domain: Domain, key: CryptoKey,
 }
 
 export type Volume = Awaited<ReturnType<typeof openVolume>>;
+
+// A guest session never opens a device volume, even to determine whether it exists.
+// The transient store cannot advertise the encrypted device-only SDK capability.
+export async function openGuest(storage: Store, key: CryptoKey, report: Status,
+  imported?: Uint8Array, confirmReplace: () => boolean = () => false) {
+  // Authenticate any current cartridge before considering an imported replacement.
+  const card = await openVolume(storage, 'cartridge', key, report);
+  try {
+    const current = card.store.getItem(mediaKey);
+    if (imported) {
+      const medium = await readCartridge(imported, key);
+      if (current !== JSON.stringify(medium)) {
+        if (current !== null) {
+          const old = JSON.parse(current);
+          if (old.id === medium.id && old.generation >= medium.generation)
+            throw Error('Older or conflicting cartridge revision.');
+          if (!confirmReplace()) throw Error('Import cancelled. Existing cartridge unchanged.');
+        }
+        replaceMedium(card.store, current, medium);
+        await card.flush();
+      }
+    } else if (current === null) {
+      throw Error('No cartridge here. Select an encrypted .tascart file or create one on a private device.');
+    }
+  } catch (error) {
+    card.close();
+    throw error;
+  }
+  const memory = new Map<string, string>();
+  let closed = false;
+  function check() { if (closed) throw Error('Guest session ended.'); }
+  const volume: Volume = {
+    store: {
+      getItem(id) { check(); return memory.get(id) ?? null; },
+      setItem(id, value) { check(); memory.set(id, value); },
+      removeItem(id) { check(); memory.delete(id); },
+    },
+    async flush() { check(); },
+    close() { closed = true; memory.clear(); },
+  };
+  return { volume, card };
+}

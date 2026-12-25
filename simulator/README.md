@@ -1,5 +1,7 @@
 # Tasc simulator
 
+[Try encrypted profiles A–Z](https://sim.tasc.run/core/?secure=1#cartridge-lab). [Secure Storage](../docs/secure-storage.md) keeps each device private and lets guests unlock just the cartridge. Use synthetic data. Existing standard profiles remain unencrypted.
+
 Open [Cartridges](https://sim.tasc.run/) to switch between Essential and Focus with browser versions of Notes, Clock and Timer. Open [System Core](https://sim.tasc.run/core/) to run the [Rust or TinyGo Core](wasm/) and the [firmware renderer](../firmware/main/ui.c) as WebAssembly. The browser presents the pixels and handles input and local storage. Core handles navigation, validation and confirmation of writes. The two Cores share one 512-byte note per simulated device. Cartridges has independent storage. Clearing site data removes the saved notes.
 
 The [Cartridges display](cartridges.tsx) uses Tasc UI components compiled into the HTML inside `#screen`. Run `node simulator/cartridges.ts` from Core after editing the template. The keyboard and lab controls stay in [index.html](index.html). System Core renders [native TSX views](../src/ui/screens.tsx) through the same bitmap renderer as the firmware. See [generation and checks](../src/ui/#regenerate-and-verify).

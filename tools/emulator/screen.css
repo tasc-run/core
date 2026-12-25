@@ -129,5 +129,7 @@ body[data-protected] #serial{display:none}
 #unlock-panel label,#cart-protection label{display:block;font-weight:600;margin-top:18px}
 #unlock-panel input,#cart-protection input{display:block;width:100%;margin:7px 0 12px;border:1px solid var(--fg);background:var(--bg);color:var(--fg);border-radius:3px;padding:12px;font:16px ui-monospace,monospace}
 #unlock-panel input:focus-visible,#cart-protection input:focus-visible{outline:2px solid #ff5626;outline-offset:3px}
+.profile-picker{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 16px}
+#profile-picker,#choose-device{flex:1;min-width:0;min-height:44px;background:var(--bg);color:var(--fg);border:1px solid var(--fg);padding:0 12px;font:inherit}
 #unlock-device,#lock-device{color:var(--bg);background:var(--fg)}
 #lock-device{margin-bottom:14px}

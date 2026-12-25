@@ -1,6 +1,6 @@
 # Move apps and data between two Tasc devices
 
-This experiment runs in [System Core](https://sim.tasc.run/core/#cartridge-lab) and the [local QEMU monitor](http://127.0.0.1:4178/). Use sample data. The cartridge file, browser storage and local device images are unencrypted.
+This experiment runs in [System Core](https://sim.tasc.run/core/#cartridge-lab) and the [local QEMU monitor](http://127.0.0.1:4178/). Use sample data. The standard cartridge, browser storage and local device images are unencrypted. [Secure Storage](secure-storage.md) offers separate encrypted profiles A–Z and a guest session for portable data.
 
 A and B are separate devices. Switching between Rust and TinyGo changes the Core inside the selected device. Each device keeps its own installed apps, note, agenda, settings and permissions. A uses the original device storage. B starts separately.
 

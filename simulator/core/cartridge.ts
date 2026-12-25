@@ -2,7 +2,8 @@
 import { calculatorSchema, contactsSchema, validateContacts, from64, to64, validateMedium, validateOptions, type MediaFile, type Medium, type MountOptions } from '../media.ts';
 import type { RowDatabase } from './query.ts';
 
-export type Device = 'A' | 'B';
+import type { Device } from '../devices.ts';
+export type { Device };
 export type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 export const mediaKey = 'tasc.virtual.cartridge.v1';
 const noteKey = 'tasc.core.note.v1';

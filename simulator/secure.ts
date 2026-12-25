@@ -3,7 +3,8 @@
 // Never register key operations as guest imports. One random code per volume.
 import { MAX_MEDIA_BYTES } from './media.ts';
 
-export type Domain = 'device-a' | 'device-b' | 'cartridge';
+import type { DeviceDomain } from './devices.ts';
+export type Domain = DeviceDomain | 'cartridge';
 const utf8 = new TextEncoder();
 const header = utf8.encode('TASCSEC/1\n');
 const ivSize = 12, wrappedSize = 40, tagSize = 16;

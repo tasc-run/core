@@ -42,7 +42,7 @@ let guest: Awaited<ReturnType<typeof openTimer>> | undefined;
 let widget: { app: WidgetApp; focus: number; name: WidgetName } | undefined;
 let widgetLanguage: Release = 'rust';
 const appChoices = [...document.querySelectorAll<HTMLButtonElement>('[data-app], [data-widget]')];
-document.querySelector<HTMLButtonElement>('[data-app=secure-note]')!.hidden = !protection;
+document.querySelector<HTMLButtonElement>('[data-app=secure-note]')!.hidden = !protection || protection.guest;
 let lastTick = 0;
 let release: Release = 'rust';
 let prefs = powerSettings();
@@ -74,7 +74,7 @@ const controller = attachController(element('hardware-lab').querySelector('[data
   if (action) send(action);
 });
 controller('none');
-function profile() { return capabilities(!!device?.state.storage, device, undefined, lab, powerFlags(), !!protection); }
+function profile() { return capabilities(!!device?.state.storage, device, undefined, lab, powerFlags(), !!protection && !protection.guest); }
 function activeRequirements() {
   return widget ? profile().check({ requires: ['display', 'storage'], optional: ['keyboard', 'touch'] }) : profile().app('Timer');
 }
@@ -262,7 +262,7 @@ async function selectApp(name: string, language: Release) {
   loading = true;
   render();
   try {
-    if (name === 'secure-note' && !protection) throw Error('Open Secure Note in encrypted storage mode.');
+    if (name === 'secure-note' && (!protection || protection.guest)) throw Error('Open Secure Note in encrypted storage mode.');
     const selected = name === 'ledger' || name === 'contacts' || name === 'secure-note' ? name : 'calculator';
     const backend = selected === 'calculator' && slot.card?.options.database
       ? await slot.card.calculatorDatabase()
@@ -596,11 +596,12 @@ function render(focus = false) {
         portable ? slot.card?.options.readOnly ? ' · Read-only history on cartridge.' : ' · SQLite history on cartridge.' :
         contacts && slot.card?.options.contacts ? slot.card.options.readOnly
           ? ' · Read-only contacts on cartridge.' : ' · SQLite on cartridge · Up to 64 contacts.' :
+        protection?.guest ? ' · Guest session only.' :
         widget.app.persistent ? (contacts ? '. Up to 64 contacts saved in this browser.' :
         ledger ? '. Sample entries saved in this browser.' : '. Last 10 operations saved in this browser.') :
         '. Session only. Reload to reconnect storage.') :
     state.page === 'Timer' ? 'Timer · ' + (release === 'go' ? 'Go v2' : 'Rust v1') +
-    '. Auto-save stores private progress. Leaving Timer pauses it.' :
+    (protection?.guest ? '. Guest progress lasts until this session ends.' : '. Auto-save stores private progress. Leaving Timer pauses it.') :
     state.storage && lab.storage === 'ready' ? name + ' Core · Device ' + slot.device +
       (slot.card?.options.note ? ' · Note on cartridge.' : ' · Local note.') :
     'Storage unavailable. Allow browser storage, then restart Core.';
