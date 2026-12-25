@@ -253,7 +253,7 @@ h1 { margin:7cqw 0 6cqw; font-size:12cqw; outline:0 }
 .hardware-lab .lab-readout { color:var(--ink); margin-block:14px; padding-left:12px; border-left:3px solid var(--accent) }
 .hardware-lab fieldset { border:0; margin:14px 0 0; padding:0; min-width:0 }
 .hardware-lab legend { font-weight:600; padding:0; margin-bottom:5px }
-.hardware-lab fieldset div { display:flex; gap:5px }
+.hardware-lab fieldset div { display:flex; flex-wrap:wrap; gap:5px }
 .hardware-lab fieldset button { flex:1 1 auto; padding:4px 7px; border-color:var(--line) }
 .hardware-lab button[aria-pressed=true] { background:var(--ink); color:var(--paper) }
 .hardware-lab > button { margin:8px 0 }

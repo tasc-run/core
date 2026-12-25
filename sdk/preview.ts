@@ -26,7 +26,7 @@ async function start(build: Build) {
   if (!response.ok) throw Error('Waiting for the current build…');
   const queries = eventQueries((): Guest => guest);
   const { instance } = await WebAssembly.instantiate(await response.arrayBuffer(), {
-    tasc: { query: queries.query, page: queries.page, feature: (bit: number) => +(!!bit && !(bit & (bit - 1)) && !!(bit & build.enabled)) },
+    tasc: { device: () => 0, query: queries.query, page: queries.page, feature: (bit: number) => +(!!bit && !(bit & (bit - 1)) && !!(bit & build.enabled)) },
   });
   const guest = instance.exports as unknown as Guest;
   guest._initialize?.();

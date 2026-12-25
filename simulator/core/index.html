@@ -216,17 +216,48 @@
         <button data-app="calculator" aria-pressed="false">Calculator</button>
         <button data-app="ledger" aria-pressed="false">Ledger</button>
         <button data-app="contacts" aria-pressed="false">Contacts</button>
+        <button data-app="pack" aria-pressed="false">Pack</button>
+        <button data-app="units" aria-pressed="false">Units</button>
+        <button data-app="trail" aria-pressed="false">Trail</button>
+        <button data-app="mesh" aria-pressed="false">Mesh</button>
+        <button data-app="find-me" aria-pressed="false">Find Me</button>
         <button data-app="secure-note" aria-pressed="false" hidden>Secure Note</button>
       </div>
       <div id="widget-releases" class="engines" role="group" aria-label="Calculator package" hidden>
         <button data-widget="rust">Rust · v5</button>
         <button data-widget="go">Go · v6</button>
       </div>
-      <section id="widget-actions" hidden aria-label="Calculator actions">
+      <section id="widget-actions" hidden aria-label="Numbers and clipboard">
         <div><button data-history="older">Older</button><button data-history="newer">Newer</button><button data-history="recall">Use result</button></div>
         <div><button id="copy-value">Copy</button><button id="paste-value">Paste</button><button data-history="erase-history">Clear log</button></div>
         <p>H / J browse · R recalls · Y copies · V pastes. Use Alt for the number keys.</p>
       </section>
+      <p id="pack-help" hidden>New starts an item. Type up to 16 characters, then OK to save. Chk toggles packed. Rst unchecks all after confirmation. Esc cancels.</p>
+      <p id="units-help" hidden>Type a number and choose a unit. Reverse swaps the direction. Copy takes only the numeric result.</p>
+      <p id="trail-help" hidden>Lat and Lon read a sample from Field lab. GPS refreshes the current view. Samples expire after 30 seconds.</p>
+      <p id="mesh-help" hidden>Msh selects Meshtastic, Cor selects MeshCore. New starts a short message. OK reviews, S sends. Use Field lab for delivery, then R on the other device for each part.</p>
+      <p id="find-me-help" hidden>Simulation only. This cannot summon help. Select Meshtastic (M) or MeshCore (C), then Arm to review latitude and longitude. SOS queues one test message. Esc cancels. Log checks the latest alert status.</p>
+      <details class="hardware-lab" id="field-lab">
+        <summary>Field lab</summary>
+        <p>Virtual GPS and LoRa only. Samples and messages stay in this tab. Debug off clears both radios.</p>
+        <fieldset><legend>Driver</legend><div>
+          <button id="debug-on" aria-pressed="false">Debug on</button>
+          <button id="debug-off" aria-pressed="true">Debug off</button>
+        </div></fieldset>
+        <div id="field-controls" hidden>
+          <fieldset><legend>GNSS sample</legend><div>
+            <button data-fix="rome">Rome</button><button data-fix="london">London</button>
+            <button data-fix="tokyo">Tokyo</button><button data-fix="lost">Lost</button>
+            <button data-fix="expired">Expired</button><button data-fix="off">Off</button>
+          </div></fieldset>
+          <p id="field-status" role="status"></p>
+          <fieldset><legend>Outgoing · channel 0</legend>
+            <div><button data-deliver="2">Meshtastic</button><button data-drop="2">Drop</button></div>
+            <div><button data-deliver="3">MeshCore</button><button data-drop="3">Drop</button></div>
+          </fieldset>
+          <p>Change device in the cartridge panel. Open Mesh on the same network and press R to read. A virtual receipt does not mean someone answered.</p>
+        </div>
+      </details>
       <p id="ledger-help" hidden>Choose page 1–8. Set fills it with 32 sample entries. +1 edits the first entry. Use 1st and 32 to query the first and last balances.</p>
       <p id="secure-note-help" hidden>Set saves a synthetic value in a private slot on this device. Get checks it without revealing the bytes. Switch between Rust and Go to read the same slot. Del clears it.</p>
       <p id="contacts-help" hidden>Use sample data only. Choose New (N), then type or tap the field to open your keyboard. On the device keyboard, tap Alt before each digit. Use up to 16 ASCII characters per field, digits and an optional leading + for phone numbers. OK or Enter advances and saves. F searches, E edits and D asks before deleting. Browse with ← and →. Backspace corrects, Esc cancels.</p>

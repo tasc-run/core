@@ -9,7 +9,7 @@ import { board, describeDisplay } from '../firmware/drivers/device.ts';
 // Serve only the prototype and its public assets, even when Core is mounted in full.
 const files = ['media.ts', 'secure.ts', 'devices.ts', 'core/protected.ts', 'core/protected-panel.ts', 'core/cartridge.ts', 'core/cartridge-panel.ts', 'index.html', 'style.css', 'cartridge.css', 'app.ts', 'lab.ts', 'core/calendar.ts', 'core/organizer.ts', 'wasm/organizer.wasm', 'core/clock.ts', 'core/events.ts', 'core/query.ts', 'core/widgets.ts', 'model.ts', 'keyboard.ts', 'wordmark.svg', 'symbol.svg', 'profile.ts',
   'wasm/sqlite.ts', 'wasm/sqlite.wasm',
-  'core/index.html', 'input.ts', 'core/power.ts', 'wasm/panel.ts', 'wasm/panel.wasm', 'core/timer.css', 'core/screen.ts', 'core/display.ts', 'core/scale.ts', 'caret.ts', 'wasm/ui.ts', 'wasm/ui.wasm', 'wasm/driver.ts', 'wasm/rust.wasm', 'wasm/tinygo.wasm'];
+  'core/index.html', 'input.ts', 'widget-input.ts', 'core/peripherals.ts', 'core/power.ts', 'wasm/panel.ts', 'wasm/panel.wasm', 'core/timer.css', 'core/screen.ts', 'core/display.ts', 'core/scale.ts', 'caret.ts', 'wasm/ui.ts', 'wasm/ui.wasm', 'wasm/driver.ts', 'wasm/rust.wasm', 'wasm/tinygo.wasm'];
 
 function palette(mode: Mode) {
   const { canvas, foreground, accent } = resolveTheme(mode);
@@ -43,8 +43,8 @@ export function simulatorAssets() {
     const file = app + '.tasc';
     assets.set('/' + file, ['application/octet-stream', readFileSync(new URL('../examples/' + app + '/dist/' + file, import.meta.url))]);
   }
-  for (const app of ['calculator', 'ledger', 'contacts', 'secure-note']) {
-    for (const file of [app + '.tasc', app + '-go.tasc']) {
+  for (const app of ['calculator', 'ledger', 'contacts', 'secure-note', 'units', 'pack', 'mesh', 'trail', 'find-me']) {
+    for (const file of app === 'find-me' ? ['find-me.tasc'] : [app + '.tasc', app + '-go.tasc']) {
       assets.set('/' + file, ['application/octet-stream', readFileSync(new URL('../examples/' + app + '/dist/' + file, import.meta.url))]);
     }
   }

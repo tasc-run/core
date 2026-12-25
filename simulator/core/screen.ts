@@ -13,7 +13,9 @@ import { openClock, type ClockView } from './clock.ts';
 import { power, powerSettings } from './power.ts';
 import { attachLab, samples } from '../lab.ts';
 import { features, type Feature } from '../../firmware/drivers/device.ts';
-import { loadWidget, moveFocus, type HistoryAction, type WidgetApp, type WidgetName } from './widgets.ts';
+import { virtualDevices } from './peripherals.ts';
+import { confirming, copyAvailable, editField, numericApp, numericKey, textApp } from '../widget-input.ts';
+import { isWidgetName, loadWidget, moveFocus, type HistoryAction, type WidgetApp, type WidgetName } from './widgets.ts';
 import { fetchTimer, openTimer, type Release, type actions } from './events.ts';
 
 const protection = await protectedPanel();
@@ -52,7 +54,12 @@ function powerFlags() {
   const flags = device ? prefs.current(device, device.state.page === 'Sleep', lab) : 0;
   return flags | (lab.sensors ? 0 : power.sensorsOff);
 }
-const lab = attachLab(() => {
+const fieldBus = virtualDevices(() => slot.device);
+const lab = attachLab(previous => {
+  if (previous.gnss !== lab.gnss || previous.sensors !== lab.sensors) {
+    fieldBus.sample(samples(lab).gnss?.fix);
+    refreshSample();
+  }
   if (!device || loading) return;
   if (device.state.page === 'Timer' && !activeRequirements().compatible) {
     suspend();
@@ -74,11 +81,65 @@ const controller = attachController(element('hardware-lab').querySelector('[data
   if (action) send(action);
 });
 controller('none');
-function profile() { return capabilities(!!device?.state.storage, device, undefined, lab, powerFlags(), !!protection && !protection.guest); }
+function profile() { return capabilities(!!device?.state.storage, device, undefined, lab, powerFlags(), !!protection && !protection.guest, fieldBus.active); }
 function activeRequirements() {
   return widget ? profile().check({ requires: ['display', 'storage'], optional: ['keyboard', 'touch'] }) : profile().app('Timer');
 }
 function enabled() { return profile().masks.enabled; }
+
+function refreshSample() {
+  if (!loading && device?.state.page === 'Timer' && (widget?.name === 'trail' || widget?.name === 'find-me'))
+    widget.app.press(widget.name === 'trail' ? 'R' : 'L');
+}
+function fieldStatus() {
+  const active = fieldBus.active;
+  button('debug-on').setAttribute('aria-pressed', String(active));
+  button('debug-off').setAttribute('aria-pressed', String(!active));
+  element('field-controls').hidden = !active;
+  if (!device || !active) return;
+  const peer = slot.device === 'A' ? 'B' : 'A';
+  const mask = enabled();
+  const gps = ['off', 'searching', 'fresh', 'expired', 'blocked'][fieldBus.status(mask)];
+  const ready = profile().enabled.includes('lora');
+  element('field-status').textContent = 'Device ' + slot.device + ' · GPS ' + gps + ' · virtual radio ' + (ready ? 'ready' : 'blocked');
+  for (const item of document.querySelectorAll<HTMLButtonElement>('[data-deliver], [data-drop]')) {
+    const network = Number(item.dataset.deliver ?? item.dataset.drop);
+    item.disabled = !ready || !fieldBus.pending(network);
+    const name = network === 2 ? 'Meshtastic' : 'MeshCore';
+    if (item.dataset.deliver) {
+      const label = name + ' · Deliver to ' + peer;
+      if (item.textContent !== label) item.textContent = label;
+    }
+    else item.setAttribute('aria-label', 'Drop ' + name);
+    item.onclick = () => {
+      if (profile().enabled.includes('lora')) fieldBus.finish(network, item.dataset.deliver ? peer : undefined);
+      fieldStatus();
+    };
+  }
+}
+function debug(on: boolean) {
+  fieldBus.setActive(on);
+  if (on) fieldBus.sample(samples(lab).gnss?.fix);
+  if (widget?.name === 'mesh') void selectApp('mesh', widgetLanguage);
+  else { refreshSample(); render(); }
+}
+button('debug-on').onclick = () => debug(true);
+button('debug-off').onclick = () => debug(false);
+for (const item of document.querySelectorAll<HTMLButtonElement>('[data-fix]')) item.onclick = () => {
+  const point = item.dataset.fix;
+  lab.setGNSS(point === 'expired' ? 'rome' : point as typeof lab.gnss);
+  fieldBus.sample(samples(lab).gnss?.fix, point === 'expired');
+  refreshSample();
+  render();
+};
+let previousFix = 0;
+window.setInterval(() => {
+  if (!device || !fieldBus.active || loading) return;
+  const next = fieldBus.status(enabled());
+  if (previousFix === 2 && next !== 2) { refreshSample(); render(); }
+  previousFix = next;
+  fieldStatus();
+}, 1000);
 
 function currentTime() {
   return clock && profile().enabled.includes('clock') ? clock.now() : '';
@@ -263,12 +324,15 @@ async function selectApp(name: string, language: Release) {
   render();
   try {
     if (name === 'secure-note' && (!protection || protection.guest)) throw Error('Open Secure Note in encrypted storage mode.');
-    const selected = name === 'ledger' || name === 'contacts' || name === 'secure-note' ? name : 'calculator';
+    if (!isWidgetName(name)) throw Error('Unknown app');
+    const selected = name;
+    if (selected === 'find-me') language = 'rust';
     const backend = selected === 'calculator' && slot.card?.options.database
       ? await slot.card.calculatorDatabase()
       : selected === 'contacts' && slot.card?.options.contacts ? await slot.card.contactsDatabase() : store ?? null;
-    const app = await loadWidget(selected, language, enabled, backend);
+    const app = await loadWidget(selected, language, enabled, backend, fieldBus);
     widget = { app, focus: 0, name: selected };
+    if (['mesh', 'trail', 'find-me'].includes(selected)) (element('field-lab') as HTMLDetailsElement).open = true;
     widgetLanguage = language;
     guest = undefined;
     element('widget-keys').style.gridTemplateColumns = 'repeat(' + app.columns + ', minmax(0, 1fr))';
@@ -330,18 +394,18 @@ function widgetKey(key: string) {
     return true;
   }
   if (!widget || device?.state.page !== 'Timer' || loading) return false;
-  if (widget.name === 'contacts') {
+  if (textApp(widget.name)) {
     const editing = !contactInput.hidden;
     if (editing && key.length === 1 && key !== '\n') {
       applyWidget(app => app.paste(key));
       return true;
     }
     const caption = widget.app.view().caption;
-    const confirming = caption.startsWith('Delete?');
+    const confirm = confirming(caption);
     let action = key.toUpperCase();
-    if (key === 'Escape' && (editing || confirming || caption.startsWith('*'))) action = 'X';
+    if (key === 'Escape' && (editing || confirm || caption.startsWith('*'))) action = 'X';
     if (key === 'Backspace' && editing) action = 'B';
-    if ((key === 'Enter' || key === '\n') && (editing || confirming)) action = 'K';
+    if ((key === 'Enter' || key === '\n') && (editing || confirm)) action = 'K';
     if (key === 'ArrowLeft' && !editing) action = '<';
     if (key === 'ArrowRight' && !editing) action = '>';
     const index = widget.app.buttons.findIndex(b => b.action === action);
@@ -349,7 +413,8 @@ function widgetKey(key: string) {
     pressWidget(index);
     return true;
   }
-  if (widget.name === 'ledger' || widget.name === 'secure-note') {
+  if (!numericApp(widget.name)) {
+    if (widget.name === 'find-me' && key === 'Escape' && confirming(widget.app.view().caption)) key = 'X';
     const action = widget.name === 'ledger' ? key.toLowerCase() : key.toUpperCase();
     const index = widget.app.buttons.findIndex(b => b.action === action);
     if (index < 0) return false;
@@ -357,7 +422,7 @@ function widgetKey(key: string) {
     return true;
   }
   const command = key.toUpperCase();
-  if (['H', 'J', 'R'].includes(command)) {
+  if (widget.name === 'calculator' && ['H', 'J', 'R'].includes(command)) {
     applyWidget(app => app.history(command === 'H' ? 'older' : command === 'J' ? 'newer' : 'recall'));
     return true;
   }
@@ -365,7 +430,7 @@ function widgetKey(key: string) {
     button(command === 'Y' ? 'copy-value' : 'paste-value').click();
     return true;
   }
-  const action = key === 'Backspace' ? 'B' : key === 'Delete' ? 'C' : key === ',' ? '.' : command;
+  const action = numericKey(widget.name, key);
   const index = widget.app.buttons.findIndex(b => b.action === action);
   if (index < 0) return false;
   pressWidget(index);
@@ -390,7 +455,7 @@ button('copy-value').onclick = async () => {
   catch (error) { status.textContent = (error as Error).message; return; }
   try {
     await navigator.clipboard.writeText(clipboard);
-    if (active === widget) status.textContent = 'Copied ' + clipboard + '.';
+    if (active === widget) status.textContent = 'Copied.';
   } catch { window.prompt('Copy this value', clipboard); }
 };
 button('paste-value').onclick = async () => {
@@ -415,7 +480,7 @@ contactInput.onbeforeinput = event => {
 };
 document.addEventListener('paste', event => {
   if (device?.state.page !== 'Timer' || !event.clipboardData ||
-      (widget?.name !== 'calculator' && contactInput.hidden) ||
+      (!numericApp(widget?.name) && contactInput.hidden) ||
       (event.target instanceof Element && event.target.closest('aside,header'))) return;
   event.preventDefault();
   applyWidget(app => app.paste(event.clipboardData!.getData('text/plain')));
@@ -423,7 +488,7 @@ document.addEventListener('paste', event => {
 document.addEventListener('copy', event => {
   if (device?.state.page !== 'Timer' || !event.clipboardData || window.getSelection()?.toString() ||
       (event.target instanceof Element && event.target.closest('aside,header'))) return;
-  if (widget?.name !== 'calculator' && !(widget?.name === 'contacts' && /^[#*]\d\d /.test(widget.app.view().caption))) return;
+  if (!widget || !copyAvailable(widget.name, widget.app.view().caption)) return;
   event.preventDefault();
   applyWidget(app => event.clipboardData!.setData('text/plain', app.copy()));
 });
@@ -531,15 +596,21 @@ function render(focus = false) {
   const secureNote = widget?.name === 'secure-note';
   element('secure-note-help').hidden = !secureNote || state?.page !== 'Timer';
   const contacts = widget?.name === 'contacts' && state?.page === 'Timer';
-  const field = contacts && widget?.app.view().caption.match(/^(Name|Phone|Find)\b/)?.[1];
+  const showing = state?.page === 'Timer' ? widget : undefined;
+  const field = showing && editField(showing.name, showing.app.view().caption);
+  for (const id of ['pack', 'units', 'mesh', 'trail', 'find-me']) element(id + '-help').hidden = showing?.name !== id;
+  fieldStatus();
   contactInput.hidden = !field;
   if (field) {
-    contactInput.setAttribute('aria-label', 'Contacts · ' + field);
+    contactInput.setAttribute('aria-label', showing?.app.title + ' · ' + field);
     contactInput.inputMode = field === 'Phone' ? 'tel' : 'text';
     contactInput.enterKeyHint = field === 'Name' ? 'next' : field === 'Find' ? 'search' : 'done';
   } else contactInput.value = '';
   element('contacts-help').hidden = !contacts;
-  element('widget-actions').hidden = widget?.name !== 'calculator' || state?.page !== 'Timer';
+  element('widget-actions').hidden = !numericApp(showing?.name);
+  for (const part of element('widget-actions').querySelectorAll<HTMLElement>('div:first-child, [data-history], p'))
+    part.hidden = showing?.name !== 'calculator';
+  document.querySelector<HTMLButtonElement>('[data-widget=go]')!.hidden = widget?.name === 'find-me';
   const portable = widget?.name === 'calculator' && slot.card?.options.database;
   document.querySelector<HTMLButtonElement>('[data-history="erase-history"]')!.disabled = !!(portable && slot.card?.options.readOnly);
   element('ledger-help').hidden = !ledger || state?.page !== 'Timer';
@@ -596,7 +667,10 @@ function render(focus = false) {
         portable ? slot.card?.options.readOnly ? ' · Read-only history on cartridge.' : ' · SQLite history on cartridge.' :
         contacts && slot.card?.options.contacts ? slot.card.options.readOnly
           ? ' · Read-only contacts on cartridge.' : ' · SQLite on cartridge · Up to 64 contacts.' :
+        widget.name === 'units' ? ' · Offline · No history.' :
+        ['mesh', 'trail', 'find-me'].includes(widget.name) ? (fieldBus.active ? ' · Simulation only.' : ' · Enable Debug in Field lab.') :
         protection?.guest ? ' · Guest session only.' :
+        widget.name === 'pack' && widget.app.persistent ? ' · SQLite on Device ' + slot.device + '.' :
         widget.app.persistent ? (contacts ? '. Up to 64 contacts saved in this browser.' :
         ledger ? '. Sample entries saved in this browser.' : '. Last 10 operations saved in this browser.') :
         '. Session only. Reload to reconnect storage.') :
@@ -655,13 +729,13 @@ async function start(kind: CoreKind, appName: string | null = device?.state.page
   loading = false;
   if (appName === 'clock') return send('alarms');
   if (appName && ['organizer','calendar','tasks','notifications','preferences'].includes(appName)) return send(appName);
-  if (appName === 'calculator' || appName === 'ledger' || appName === 'contacts' || appName === 'secure-note') return selectApp(appName, widgetLanguage);
+  if (isWidgetName(appName)) return selectApp(appName, widgetLanguage);
   render();
 }
 
 function send(line: string) {
   if (!device || loading) return;
-  if (line === 'calculator' || line === 'contacts') return void selectApp(line, widgetLanguage);
+  if (isWidgetName(line)) return void selectApp(line, widgetLanguage);
   if (device.state.page === 'Clock' && ['up', 'down', 'left', 'right', 'open'].includes(line))
     return clockAction(line);
   if (device.state.page === 'Calendar' && ['open','up','down','right','left','back'].includes(line))

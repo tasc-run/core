@@ -12,8 +12,11 @@ if [ -n "${IDF_PATH:-}" ] && [ -f /project/test/media_crypto.c ] && [ -f /simula
 fi
 run_suite() {
     "${CC:-cc}" -std=c17 -Wall -Wextra -Werror -pedantic -Imain -DEXPECTED_ID="$1" \
-        main/shell.c main/organizer.c test/organizer_stubs.c main/calendar.c main/screen.c main/ui.c main/panel.c main/capabilities.c test/shell_test.c "$out/$2.a" -lpthread -ldl -lm -o "$out/check"
+        main/shell.c main/organizer.c test/organizer_stubs.c main/calendar.c main/screen.c main/ui.c main/panel.c main/capabilities.c main/peripherals.c test/shell_test.c "$out/$2.a" -lpthread -ldl -lm -o "$out/check"
     "$out/check"
+    "${CC:-cc}" -std=c17 -Wall -Wextra -Werror -pedantic -Imain \
+        main/capabilities.c main/peripherals.c test/peripherals_test.c "$out/$2.a" -lpthread -ldl -lm -o "$out/peripherals"
+    "$out/peripherals"
     "${CC:-cc}" -std=c17 -Wall -Wextra -Werror -pedantic -Imain \
         main/organizer.c test/organizer_test.c "$out/$2.a" -lpthread -ldl -lm -o "$out/organizer"
     "$out/organizer"
@@ -54,6 +57,6 @@ if [ -n "${WASM3_ROOT:-}" ]; then
     "${CC:-cc}" -std=gnu17 -O2 -Imain -I"$src" -I"$out" -DESP32 -DM3_IN_IRAM -DM3_HAS_TAIL_CALL=0 \
         -Dd_m3HasGasMetering=1 -Dd_m3MaxNativeStack=32768 \
         test/notes_vm_test.c main/app_manager.c main/notes_vm.c main/package.c main/cartridge.c main/organizer.c "$out/guests.o" "$src"/m3_*.c \
-        main/capabilities.c "$out/db.o" "$out/pager.o" "$out/sqlite.o" "$out/rust.a" -Wl,-z,noexecstack -lpthread -ldl -lm -o "$out/notes-vm"
+        main/capabilities.c main/peripherals.c "$out/db.o" "$out/pager.o" "$out/sqlite.o" "$out/rust.a" -Wl,-z,noexecstack -lpthread -ldl -lm -o "$out/notes-vm"
     "$out/notes-vm"
 fi

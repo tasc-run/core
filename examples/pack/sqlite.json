@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "tables": [
+    {
+      "since": 1,
+      "table": "items",
+      "rows": 16,
+      "columns": [
+        { "name": "n0", "type": "i64" },
+        { "name": "n1", "type": "i64" },
+        { "name": "packed", "type": "u8" }
+      ]
+    }
+  ],
+  "queries": []
+}

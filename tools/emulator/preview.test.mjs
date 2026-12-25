@@ -17,7 +17,7 @@ test('calendar UART reports contain metadata only and constrain input to device 
 test('the monitor decodes private Contacts frames without logging fields, clip data or pixels', () => {
   const frame = 'WIDGET contacts 0 3 write 3c463e4e454458424b 436f6e7461637473 2b313233 23303120416461';
   assert.equal(widgetReport(frame).ui.caption, '#01 Ada');
-  for (const line of [frame, 'CLIP 2b313233', 'paste-416461', 'NOTE 416461', 'f'.repeat(60)])
+  for (const line of [frame, 'WIDGET mesh private', 'WIDGET pack private', 'WIDGET trail private', 'WIDGET find-me private', 'DEBUG TX 6162', 'BRIDGE TX 6162', 'bridge gps private', 'CLIP 2b313233', 'paste-416461', 'NOTE 416461', 'f'.repeat(60)])
     assert.equal(serialDiagnostic(line), false);
   for (const line of ['LAUNCHER Contacts', 'EVENT ERROR', 'SQLITE opens=1 writes=1'])
     assert.equal(serialDiagnostic(line), true);

@@ -12,7 +12,13 @@
 #timer-toggle { left:5%; width:54.1667% }
 #timer-reset { right:5%; width:32.5% }
 .engines.apps { gap:5px }
-#ledger-help, #secure-note-help, #contacts-help, #calendar-help, #clock-help { font-size:14px; line-height:1.45 }
+#widget-actions [hidden], #field-lab [hidden], #widget-releases [hidden] { display:none }
+#field-lab fieldset div { flex-wrap:wrap }
+#field-lab [data-fix] { flex:1 1 28% }
+#field-lab fieldset div + div { margin-top:5px }
+#field-lab [data-deliver] { flex:1 }
+#field-lab button[aria-pressed=true] { color:var(--paper); background:var(--ink) }
+#pack-help, #units-help, #trail-help, #mesh-help, #find-me-help, #ledger-help, #secure-note-help, #contacts-help, #calendar-help, #clock-help { font-size:14px; line-height:1.45 }
 .app-heading { font-size:18px; margin:1em 0 .45em }
 #widget-releases { margin-top:8px }
 #widget-releases button, .engines [data-app] { font-size:16px; padding:10px 6px; text-align:center }

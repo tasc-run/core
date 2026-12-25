@@ -34,7 +34,7 @@
     <figure>
       <div class="panel">
         <canvas tabindex="0" width="240" height="320" aria-label="Monochrome screen received from firmware"></canvas>
-        <input id="contact-input" hidden type="text" aria-label="Type into Contacts" aria-describedby="contacts-help"
+        <input id="contact-input" hidden type="text" aria-label="Type in the active app" aria-describedby="app-hint"
           autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
         <div id="calendar-keys" hidden></div>
         <div id="clock-keys" hidden></div>
@@ -147,6 +147,7 @@
         <button id="data-access">Enable saving</button>
         <p id="ledger-help" class="core-hint" hidden>Choose page 1–8. Set (F) writes 32 samples. +1 (A) edits the first entry. Use Q and L to check the first and last balances.</p>
         <p id="contacts-help" class="core-hint" hidden>Use sample data only. Enable saving after each install or update. Choose New (N), Edit (E), Find (F) or Delete (D). Enter confirms, Backspace removes a character and Esc cancels. Store up to 64 contacts. Each field takes 16 ASCII characters. Numbers accept digits and an optional leading +.</p>
+        <p id="pack-help" class="core-hint" hidden>Enable saving after each install or update. New (N) and Edit (E) accept 16 printable ASCII characters. Use Left and Right to browse, T to check or uncheck, D to delete and R to clear all checks. Enter confirms and Esc cancels.</p>
         <div id="calculator-actions" hidden>
         <div class="shortcuts">
           <button data-key="older">Older</button>
@@ -204,6 +205,14 @@
         </div>
         <output id="gps-status" aria-live="polite"></output>
       </details>
+      <details id="radio-lab">
+        <summary>Hardware lab · Virtual mesh</summary>
+        <p class="core-hint">Enable a virtual radio for local Mesh and Find Me tests. This does not transmit over the air. A serial companion must be disconnected first. Use sample messages and simulated GPS fixes only.</p>
+        <div class="shortcuts">
+          <button data-key="debug-on">Enable virtual radio</button>
+          <button data-key="debug-off">Disable virtual radio</button>
+        </div>
+      </details>
       <footer><button data-key="splash">Show logo</button><button data-key="reboot">Restart firmware</button></footer>
     </section>
   </main>
@@ -232,6 +241,15 @@
       <button data-example="ledger-go.tasc">Ledger · Go v2</button>
       <button data-example="contacts.tasc">Contacts · Rust v1</button>
       <button data-example="contacts-go.tasc">Contacts · Go v2</button>
+      <button data-example="pack.tasc">Pack · Rust v1</button>
+      <button data-example="pack-go.tasc">Pack · Go v2</button>
+      <button data-example="units.tasc">Units · Rust v1</button>
+      <button data-example="units-go.tasc">Units · Go v2</button>
+      <button data-example="mesh.tasc">Mesh · Rust v1</button>
+      <button data-example="mesh-go.tasc">Mesh · Go v2</button>
+      <button data-example="trail.tasc">Trail · Rust v1</button>
+      <button data-example="trail-go.tasc">Trail · Go v2</button>
+      <button data-example="find-me.tasc">Find Me · Rust v1</button>
       <button data-example="secure-note.tasc" hidden>Secure Note · Rust v1</button>
       <button data-example="secure-note-go.tasc" hidden>Secure Note · Go v2</button>
       <button data-example="timer.tasc">Timer · Rust v1</button>

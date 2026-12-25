@@ -52,7 +52,7 @@ export const displayWrites = new Set(['older', 'newer', 'recall', 'erase-history
 for (const key of ['org-left', 'org-right', 'organizer', 'notifications', 'preferences', 'tasks', 'alarms', 'cal-new', 'cal-edit', 'cal-del', 'cal-next', 'cal-prev', 'cal-cancel',
   'cal-bk', 'cal-inc', 'cal-dec', 'cal-ack', 'cal-ok', 'cal-type', 'clk-up', 'clk-down',
   'clk-date', 'clk-time', 'clk-source', 'clk-plus', 'clk-minus', 'clk-bk', 'clk-save',
-  'clk-cancel', 'clk-type', 'gps-rome', 'gps-london', 'gps-tokyo', 'gps-off', 'gps-unknown']) displayWrites.add(key);
+  'clk-cancel', 'clk-type', 'debug-on', 'debug-off', 'gps-rome', 'gps-london', 'gps-tokyo', 'gps-off', 'gps-unknown']) displayWrites.add(key);
 for (let key = 33; key <= 126; key++) displayWrites.add('key-' + key);
 export const commands = new Set([
   'home', 'up', 'down', 'back', 'splash', 'status', 'reboot', 'frame', 'notes', 'calendar', 'clock', 'settings', 'device', 'power', ...displayWrites, 'timer', 'reset', 'event-write', 'event-read',
@@ -61,7 +61,7 @@ export const limit = 512;
 
 // Hex-encoded app output is still private. Parse it for the live UI only.
 export function serialDiagnostic(line) {
-  return !/^(?:CART |AGENDA |cal-type |clk-type |NOTE |CLIP |WIDGET (?:contacts|calculator) |paste-|[0-9a-f]{60}$|PM OK$)/.test(line);
+  return !/^(?:CART |AGENDA |cal-type |clk-type |NOTE |CLIP |WIDGET |BRIDGE TX |bridge |DEBUG TX |debug |paste-|[0-9a-f]{60}$|PM OK$)/.test(line);
 }
 
 const pages = ['Splash', 'Home', 'Status', 'About', 'Notes', 'Settings', 'Timer', 'Device', 'Power', 'Sleep', 'Calendar', 'Clock'];
@@ -356,7 +356,7 @@ class Console {
     } else if (!commands.has(command)) {
       throw new Error('Invalid command');
     } else if (command !== 'frame') {
-      this.send(command);
+      this.send(command.startsWith('debug-') ? command.replace('-', ' ') : command);
       if (command.startsWith('gps-') && this.receiver && this.hostClock) this.send('fixutc ' + this.hostClock());
       if (command === 'reboot') {
         await this.boot();

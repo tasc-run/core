@@ -28,6 +28,13 @@ void device_gnss(bool active)
     resolve();
 }
 
+void device_radio(bool active)
+{
+    if (active) initialized |= FEATURE_LORA;
+    else initialized &= ~FEATURE_LORA;
+    resolve();
+}
+
 void device_clock_synced(void)
 {
     initialized |= FEATURE_CLOCK;

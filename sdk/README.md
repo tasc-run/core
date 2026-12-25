@@ -62,6 +62,10 @@ Calculator, Ledger and Contacts use TUI1. The host’s [system TSX templates](..
 
 See the [Rust](starter/main.rs) and [Go](starter/main.go) handlers. From Core run `node --test sdk/*.test.ts examples/calculator/calculator.test.ts` to check parsing, project creation, installation safeguards and the two packaged examples without guest compilers.
 
+## GNSS and radio
+
+Use the [Field lab device import](../docs/field-lab.md) with the optional features declared in the manifest. [Trail](../examples/trail/) reads a fresh sample and [Mesh](../examples/mesh/) stages one channel message. Both have Rust and Go implementations. [Find Me](../examples/find-me/) combines these services with explicit review and a second check before sending. The standalone SDK preview reports both services off.
+
 ## Organizer services
 
 A [Calendar, Clock or Tasks guest](../examples/organizer/) uses the `tasc.events.v1` package format. Add `services.json` containing exactly one field, for example `{ "kind": "calendar" }`. The supported values are `calendar`, `clock` and `tasks`. Keep `ui.tsx`, `tasc_event` and `tasc_view` for fallback. Declare `data.read` and `data.write`. Actual service permissions depend on the user’s approval of the release. The service requires a valid device clock.

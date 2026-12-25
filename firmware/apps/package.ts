@@ -63,7 +63,7 @@ function checkModule(wasm: Buffer<ArrayBuffer>, version: number, abi: number, ac
   const module = new WebAssembly.Module(wasm);
   const imports = new Set<string>(abi === 2 ? [] : ['note_read', 'note_write']);
   if (version === 1) imports.add('feature');
-  if (abi === 2 && version === 1) imports.add('query').add('page');
+  if (abi === 2 && version === 1) imports.add('query').add('page').add('device');
   let usesDatabase = false;
   for (const item of WebAssembly.Module.imports(module)) {
     if (item.kind !== 'function' || item.module !== 'tasc' || !imports.delete(item.name)) {
@@ -74,6 +74,7 @@ function checkModule(wasm: Buffer<ArrayBuffer>, version: number, abi: number, ac
   imports.delete('feature');
   imports.delete('query');
   imports.delete('page');
+  imports.delete('device');
   if (imports.size) throw new Error('Missing Notes import');
   const required = new Set(abi === 2 ? ['memory', 'tasc_event', 'tasc_view'] : ['memory', 'buffer', 'load', 'save']);
   // TinyGo also emits floating-point helpers. Firmware never calls these exports.

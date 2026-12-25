@@ -1,0 +1,9 @@
+{
+  "format": "tasc.app.v1",
+  "id": "pack",
+  "revision": 1,
+  "abi": "tasc.events.v1",
+  "permissions": ["data.read", "data.write"],
+  "requires": ["display", "storage"],
+  "optional": ["keyboard", "touch"]
+}

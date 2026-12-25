@@ -3,6 +3,7 @@ import { devices, isDevice, type Device as DeviceId } from '../../simulator/devi
 import { caretAt, launcherRows, layoutFor } from '../../simulator/caret.ts';
 
 import { clockHit, navigate, settingsHit } from '../../simulator/input.ts';
+import { confirming, copyAvailable, editField, numericApp, numericKey, textApp } from '../../simulator/widget-input.ts';
 import type { MountOptions, MediaFile } from '../../simulator/media.ts';
 
 const protectedMode = document.body.hasAttribute('data-protected');
@@ -237,10 +238,6 @@ function renderProfile({ model, id, supported, enabled }: Device['device']) {
   document.querySelector<HTMLElement>('#device-profile')!.hidden = false;
 }
 
-function contactField(ui: GuestUI) {
-  return /^(Name|Phone|Find)\b/.exec(ui.caption)?.[1];
-}
-
 function renderApps({ package: pkg, apps, device, event, launcher }: Device) {
   const guest = apps.find(app => app.events && app.id === event?.id);
   const ui = event?.ui;
@@ -251,18 +248,19 @@ function renderApps({ package: pkg, apps, device, event, launcher }: Device) {
   document.querySelector<HTMLElement>('#timer-controls')!.hidden = !event || !!ui;
   document.querySelector<HTMLElement>('#guest-ui')!.hidden = !ui;
   document.querySelector<HTMLElement>('#guest-actions')!.hidden = !ui || !guest?.requested.includes('write');
-  const field = guest?.id === 'contacts' && ui ? contactField(ui) : undefined;
+  const field = ui && editField(guest?.id, ui.caption);
   contactInput.hidden = !field;
   if (field) {
     contactInput.style.top = layoutFor(display.size).header / canvas.height * 100 + '%';
     contactInput.inputMode = field === 'Phone' ? 'tel' : 'text';
     contactInput.enterKeyHint = field === 'Name' ? 'next' : field === 'Find' ? 'search' : 'done';
-    contactInput.setAttribute('aria-label', 'Contacts · ' + field);
+    contactInput.setAttribute('aria-label', ui!.title + ' · ' + field);
   } else contactInput.value = '';
   if (ui) {
-    document.querySelector<HTMLElement>('#calculator-actions')!.hidden = guest?.id === 'ledger' || guest?.id === 'contacts';
+    document.querySelector<HTMLElement>('#calculator-actions')!.hidden = guest?.id !== 'calculator';
     document.querySelector<HTMLElement>('#ledger-help')!.hidden = guest?.id !== 'ledger';
     document.querySelector<HTMLElement>('#contacts-help')!.hidden = guest?.id !== 'contacts';
+    document.querySelector<HTMLElement>('#pack-help')!.hidden = guest?.id !== 'pack';
     dataAccess.textContent = portableDatabase() && active?.cartridge.options?.readOnly ? 'Read-only cartridge'
       : event.access === 'write' ? 'Disable saving' : 'Enable saving';
     document.querySelector('#guest-caption')!.textContent = ui.caption;
@@ -279,10 +277,16 @@ function renderApps({ package: pkg, apps, device, event, launcher }: Device) {
     ? 'Open App Manager and choose a trusted .tasc file to install Notes.'
     : pkg.requested.includes('write') ? 'Each app has its own access to the shared note.'
     : 'This package only requests read access to the shared note.';
+  const hints: Record<string, string> = {
+    contacts: 'Browse with Left and Right. Tap a field to type. Press Ctrl or ⌘ + C to copy the selected number.',
+    pack: 'Tap the item field to type. Ctrl or ⌘ + C copies the selected item. Use Ctrl or ⌘ + V to paste into a draft.',
+    units: 'Choose km (K), kg (W), temperature (T), litres (L) or metres (M). S swaps direction. Use Ctrl or ⌘ + C or V to copy or paste a number.',
+    trail: 'Choose a sample in Hardware lab · GPS. Press R to refresh, L for latitude and O for longitude.',
+    mesh: 'M selects Meshtastic and C selects MeshCore. R reads or pages through the latest message. N starts a draft. Enter reviews it and S sends only after review. Esc goes back. S in the inbox checks transmission status.',
+    'find-me': 'Test with a simulated GPS fix only. M selects Meshtastic and C selects MeshCore. L and O show latitude and longitude. K prepares a location message, S confirms, X cancels and R checks status. Never rely on this test for an emergency.',
+  };
   if (event) document.querySelector('#app-hint')!.textContent = ui
-    ? guest?.id === 'contacts'
-      ? 'Browse with Left and Right. Tap a field to type. Press Ctrl or ⌘ + C to copy the selected number.'
-      : 'Tap a key, type its shortcut or move with the arrows and press Enter. Press Escape to return Home.'
+    ? hints[event.id] ?? 'Tap a key, type its shortcut or move with the arrows and press Enter. Press Escape to return Home.'
     : 'Up and Down change the preset. Enter starts or pauses. Auto-save stores private progress on this device.';
   access.hidden = !pkg || !!event;
   const bundled = apps.filter(app => app.bundled);
@@ -776,7 +780,7 @@ async function send(key: string, payload?: string | File | ArrayBuffer, digest?:
     if (key === 'copy' && frame.clipboard) {
       try {
         await navigator.clipboard.writeText(frame.clipboard);
-        state.textContent = active.event?.id === 'contacts' ? 'Number copied on device and computer.'
+        state.textContent = textApp(active.event?.id) ? 'Text copied on device and computer.'
           : 'Copied ' + frame.clipboard + ' on device and computer.';
       } catch { window.prompt('Copied on device. Copy this value to your computer', frame.clipboard); }
     }
@@ -903,8 +907,12 @@ function queueGuest(request: (ui: GuestUI) => Promise<void> | undefined) {
   const core = active?.core;
   guestQueue = guestQueue.then(async () => {
     await transaction;
-    if (!manager.open && active?.event?.ui && active.core === core && active.event.id === guest?.id)
-      await request(active.event.ui);
+    if (manager.open || !active?.event?.ui || active.core !== core || active.event.id !== guest?.id) return;
+    const ui = active.event.ui;
+    // Never let an input queued before the radio review appeared approve a transmission.
+    if ((guest.id === 'mesh' || guest.id === 'find-me') && confirming(ui.caption) &&
+        (guest.ui?.caption !== ui.caption || guest.ui.value !== ui.value)) return;
+    await request(ui);
   });
 }
 function guestInput(command: string, value?: string) {
@@ -913,11 +921,12 @@ function guestInput(command: string, value?: string) {
 
 // Resolve each key against the last acknowledged frame. A fast typist can
 // already be entering the phone number while Name is still on the display.
-function contactKey(key: string, textOnly = false) {
-  if (active?.event?.id !== 'contacts') return;
+function textKey(key: string, textOnly = false) {
+  const id = active?.event?.id;
+  if (!textApp(id)) return;
   queueGuest(ui => {
-    const editing = contactField(ui);
-    const confirming = ui.caption.startsWith('Delete?');
+    const editing = editField(id, ui.caption);
+    const review = confirming(ui.caption);
     const press = (action: string) => send('key-' + action.charCodeAt(0));
     if (textOnly || (editing && key.length === 1)) {
       if (!editing) return;
@@ -933,9 +942,9 @@ function contactKey(key: string, textOnly = false) {
       return send('paste', key);
     }
     if (editing && key === 'Backspace') return press('B');
-    if ((editing || confirming) && key === 'Enter') return press('K');
-    if ((editing || confirming || ui.caption.startsWith('*')) && key === 'Escape') return press('X');
-    if (!editing && !confirming && (key === 'ArrowLeft' || key === 'ArrowRight'))
+    if ((editing || (review && id !== 'mesh')) && key === 'Enter') return press('K');
+    if ((editing || review || ui.caption.startsWith('*')) && key === 'Escape') return press('X');
+    if (!editing && !review && ui.actions.includes('<') && (key === 'ArrowLeft' || key === 'ArrowRight'))
       return press(key === 'ArrowLeft' ? '<' : '>');
     if (key.length === 1 && ui.actions.includes(key.toUpperCase())) return press(key.toUpperCase());
     const navigation = navigate('Timer', { source: 'keyboard', key });
@@ -947,16 +956,21 @@ function contactKey(key: string, textOnly = false) {
 contactInput.addEventListener('beforeinput', event => {
   if (event.inputType === 'deleteContentBackward') {
     event.preventDefault();
-    contactKey('Backspace');
+    textKey('Backspace');
   }
 });
 contactInput.addEventListener('input', event => {
   if (event instanceof InputEvent && event.isComposing) return;
-  if (contactInput.value) contactKey(contactInput.value, true);
+  if (contactInput.value) textKey(contactInput.value, true);
   contactInput.value = '';
 });
 
 function pasteNumber(input: string) {
+  if (active?.event?.id === 'units') {
+    if (!/^[ -~]{1,31}$/.test(input)) { state.textContent = 'Paste a short decimal number.'; return; }
+    guestInput('paste', input);
+    return;
+  }
   const value = input.trim();
   if (!/^[+-]?(?:\d{1,8}(?:[.,]\d{0,6})?|[.,]\d{1,6})$/.test(value)) {
     state.textContent = 'Paste a number with up to 8 whole and 6 decimal digits.';
@@ -977,10 +991,10 @@ document.addEventListener('paste', event => {
     agendaKey(event.clipboardData.getData('text/plain'), true);
     return;
   }
-  if (manager.open || !active?.event?.ui || active.event.id === 'ledger' || !event.clipboardData) return;
+  if (manager.open || !active?.event?.ui || (!textApp(active.event.id) && !numericApp(active.event.id)) || !event.clipboardData) return;
   event.preventDefault();
   const text = event.clipboardData.getData('text/plain');
-  if (active.event.id === 'contacts') contactKey(text, true);
+  if (textApp(active.event.id)) textKey(text, true);
   else pasteNumber(text);
 });
 
@@ -1064,7 +1078,7 @@ document.addEventListener('keydown', event => {
   }
   if (!editor.hidden && event.key !== 'Escape') return;
   if (active?.event?.ui && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'c' && !window.getSelection()?.toString()) {
-    if (active.event.id === 'contacts' && !/^[#*]\d\d /.test(active.event.ui.caption)) return;
+    if (!copyAvailable(active.event.id, active.event.ui.caption)) return;
     event.preventDefault();
     guestInput('copy');
     return;
@@ -1088,25 +1102,30 @@ document.addEventListener('keydown', event => {
   }
   const ui = active?.event?.ui;
   if (ui) {
-    if (active?.event?.id === 'contacts') {
+    if (textApp(active?.event?.id)) {
       if (event.key.length === 1 || event.key === 'Backspace' || navigate('Timer', { source: 'keyboard', key: event.key })) {
         event.preventDefault();
         // A recent click on Enable saving can still own keyboard focus.
         // Return it to the device before Enter can toggle that grant.
         if (event.target instanceof Element && event.target.matches('button,summary'))
           canvas.focus({ preventScroll: true });
-        contactKey(event.key);
+        textKey(event.key);
       }
       return;
     }
-    const aliases = new Map([['Backspace', 'B'], ['Delete', 'C'], [',', '.']]);
+    const id = active?.event?.id;
+    if (id === 'find-me' && confirming(ui.caption) && event.key === 'Escape') {
+      event.preventDefault();
+      guestInput('key-88');
+      return;
+    }
     const typed = event.key.length === 1 && !ui.actions.includes(event.key) && ui.actions.includes(event.key.toLowerCase())
       ? event.key.toLowerCase() : event.key;
     const key = typed.length === 1 && ui.actions.includes(typed)
-      ? typed : aliases.get(typed) ?? typed.toUpperCase();
+      ? typed : numericApp(id) ? numericKey(id, typed) : typed.toUpperCase();
     const action = key.length === 1 && ui.actions.includes(key)
       ? 'key-' + key.charCodeAt(0)
-      : (active?.event?.id !== 'ledger'
+      : (id === 'calculator'
         ? new Map([['H', 'older'], ['J', 'newer'], ['R', 'recall'], ['Y', 'copy'], ['V', 'paste']]).get(key) : undefined)
         ?? navigate('Timer', { source: 'keyboard', key: event.key });
     if (action) {

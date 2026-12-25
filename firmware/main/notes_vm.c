@@ -4,6 +4,7 @@
 #include "event_vm.h"
 #include "core.h"
 #include "capabilities.h"
+#include "peripherals.h"
 #include "wasm3.h"
 #include "m3_env.h"
 
@@ -36,6 +37,7 @@ struct Vm {
     const char *input;
     bool reading, called;
     uint8_t queries_left, changes_left;
+    DeviceEvent *io;
 };
 
 static Vm *active;
@@ -100,6 +102,17 @@ static m3ApiRawFunction(select_page)
     memcpy(vm->data, next, DB_VIEW);
     c->page = (unsigned)page;
     m3ApiReturn(page)
+}
+
+static m3ApiRawFunction(device_io)
+{
+    m3ApiReturnType(int32_t)
+    m3ApiGetArg(int32_t, service)
+    m3ApiGetArg(int32_t, field)
+    m3ApiGetArg(int32_t, value)
+    Vm *vm = m3_GetUserData(runtime);
+    uint32_t declared = vm->package.required | vm->package.optional;
+    m3ApiReturn(vm->io ? peripherals_call(vm->io, declared, service, field, value) : 0)
 }
 
 static m3ApiRawFunction(feature)
@@ -187,9 +200,9 @@ static bool transfer(Vm *vm, char *out, const char *text)
 // The pinned interpreter does not expose a public import iterator. Unlinked
 // functions can remain dormant until called, so check the parsed import table
 // even if no guest call has tried to access a forbidden service.
-static bool event_imports(IM3Module module, bool *queries, bool *pages)
+static bool event_imports(IM3Module module, bool *queries, bool *pages, bool *io)
 {
-    if (module->numMemories != 1 || module->memories[0]->imported || module->numFuncImports > 3)
+    if (module->numMemories != 1 || module->memories[0]->imported || module->numFuncImports > 4)
         return false;
     for (unsigned i = 0; i < module->numGlobals; ++i)
         if (module->globals[i].imported) return false;
@@ -204,6 +217,7 @@ static bool event_imports(IM3Module module, bool *queries, bool *pages)
         const M3ImportInfo *import = &module->functions[i].import;
         if (strcmp(import->moduleUtf8, "tasc")) return false;
         if (!features && !strcmp(import->fieldUtf8, "feature")) features = true;
+        else if (!*io && !strcmp(import->fieldUtf8, "device")) *io = true;
         else if (!*queries && !strcmp(import->fieldUtf8, "query")) *queries = true;
         else if (!*pages && !strcmp(import->fieldUtf8, "page")) *pages = true;
         else return false;
@@ -233,7 +247,7 @@ static bool widget_buffer(Vm *vm, const char *name, size_t length, uint8_t **out
 static bool link_app(Vm *vm, bool *pressure)
 {
     const bool events = vm->package.abi == ABI_EVENTS;
-    bool queries = false, pages = false;
+    bool queries = false, pages = false, io = false;
     if (!events && !(vm->grants & NOTES_READ)) return false;
     vm->env = m3_NewEnvironment();
     if (!vm->env) { *pressure = true; return false; }
@@ -252,7 +266,11 @@ static bool link_app(Vm *vm, bool *pressure)
     CHECK(m3_FindExportedMemory(vm->module, "memory", &memory));
     if (memory != 0) return false;
     if (events) {
-        if (!event_imports(vm->module, &queries, &pages)) return false;
+        if (!event_imports(vm->module, &queries, &pages, &io)) return false;
+        if (io) {
+            if (vm->package.format != 1) return false;
+            CHECK(m3_LinkRawFunction(vm->module, "tasc", "device", "i(iii)", device_io));
+        }
         if (pages) {
             if (vm->package.format != 1) return false;
             CHECK(m3_LinkRawFunction(vm->module, "tasc", "page", "i(i)", select_page));
@@ -301,7 +319,7 @@ static bool link_app(Vm *vm, bool *pressure)
         if (!widget_buffer(vm, "tasc_services", ORG_MAIL, &vm->mail)) return false;
         if (vm->mail) {
             IM3Function kind;
-            if (vm->data || vm->clipboard || queries || pages ||
+            if (vm->data || vm->clipboard || queries || pages || io ||
                 !(vm->package.requested & DATA_WRITE) ||
                 m3_FindFunctionIn(&kind, vm->module, "tasc_service_kind") ||
                 m3_FindFunctionIn(&vm->service, vm->module, "tasc_step_service")) return false;
@@ -445,7 +463,7 @@ static bool read_field(Vm *vm, uint32_t state, uint32_t field, char *out, size_t
     return false;
 }
 
-bool event_vm_step(Vm *vm, uint32_t event, uint32_t value, uint32_t state, EventFrame *out)
+static bool step_guest(Vm *vm, uint32_t event, uint32_t value, uint32_t state, EventFrame *out)
 {
     if (!vm || !vm->event || event > EVENT_PASTE || (event >= EVENT_KEY && !vm->layout) ||
         (event >= EVENT_OLDER && event <= EVENT_ERASE_HISTORY && !vm->data) ||
@@ -461,6 +479,7 @@ bool event_vm_step(Vm *vm, uint32_t event, uint32_t value, uint32_t state, Event
     const void *result[] = {&next};
     if (m3_SetResourceLimit(vm->runtime, c_m3Limit_GasUnits, EVENT_GAS) ||
         m3_Call(vm->event, 3, args) || m3_GetResults(vm->event, 1, result)) return false;
+    vm->io->send = false;
     if (vm->layout) {
         *out = (EventFrame){.state = next};
         WidgetPage *page = &out->page;
@@ -504,6 +523,17 @@ int service_step(Vm *vm, unsigned action, uint8_t *mail)
 
 const DbSchema *event_vm_schema(const Vm *vm) { return vm->schema; }
 const uint8_t *event_vm_data(const Vm *vm) { return vm->data; }
+bool event_vm_step(Vm *vm, uint32_t event, uint32_t value, uint32_t state, EventFrame *out)
+{
+    if (!vm) return false;
+    DeviceEvent io = {.send = event == EVENT_KEY && value == 'S'};
+    vm->io = &io;
+    bool ok = step_guest(vm, event, value, state, out);
+    vm->io = NULL;
+    peripherals_commit(&io, ok);
+    return ok;
+}
+
 uint8_t *event_vm_clipboard(Vm *vm) { return vm->clipboard; }
 
 unsigned event_vm_page(const Vm *vm) { return vm->cursor ? vm->cursor->page : 0; }

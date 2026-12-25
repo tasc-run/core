@@ -9,6 +9,7 @@ Early development — establishing the foundations.
 | Goal | Start here |
 | --- | --- |
 | Run apps without installing tools | [System Core](https://sim.tasc.run/core/) runs the Rust or TinyGo Core, native renderer and reviewed WebAssembly apps in the browser. [Simulator controls](../simulator/) |
+| Test GPS and LoRa offline | [Field lab](field-lab.md) connects two virtual devices. [Find Me](../examples/find-me/) sends synthetic coordinates. |
 | Understand the modular OS | Compare [Core implementations](../experiments/), [device capabilities](../firmware/drivers/) and the [services available to apps](../sdk/#organizer-services). |
 | Build a declarative interface | Compare [Calculator’s TSX](../examples/calculator/ui.tsx) with [HTML and native pixels](https://ui.tasc.run/) and [build an event app](#build-an-event-app). |
 | Install a trusted package | Start the [local QEMU monitor](https://lab.tasc.run/) and try [App Manager](../firmware/#app-manager) without rebuilding the firmware for each app. |

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
+import type { DevicePort } from './peripherals.ts';
 import { eventQueries, widgetEvents, type RowDatabase } from './query.ts';
 import { featureMask } from '../../firmware/drivers/device.ts';
 import { isProtectedDevice } from './protected.ts';
@@ -62,7 +63,7 @@ export type WidgetApp = Layout & {
 
 type WidgetStore = Pick<Storage, 'getItem' | 'setItem'> | RowDatabase;
 
-export async function openWidgets(bytes: ArrayBuffer, pin: string, enabled: () => number, storage?: WidgetStore): Promise<WidgetApp> {
+export async function openWidgets(bytes: ArrayBuffer, pin: string, enabled: () => number, storage?: WidgetStore, port?: DevicePort): Promise<WidgetApp> {
   if (bytes.byteLength < 96 || bytes.byteLength > 65624) throw Error('Invalid UI package length');
   const body = bytes.slice(0, -32);
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', body));
@@ -81,7 +82,8 @@ export async function openWidgets(bytes: ArrayBuffer, pin: string, enabled: () =
   check();
   const queries = eventQueries((): Guest => wasm);
   const { instance } = await WebAssembly.instantiate(body.slice(56), {
-    tasc: { query: queries.query, page: queries.page, feature(bit: number) { return +(!!bit && !(bit & (bit - 1)) && !!(bit & available() & (required | optional))); } },
+    tasc: { device: (service: number, field: number, value: number) =>
+      port?.call(required | optional, available(), service, field, value) ?? 0, query: queries.query, page: queries.page, feature(bit: number) { return +(!!bit && !(bit & (bit - 1)) && !!(bit & available() & (required | optional))); } },
   });
   const wasm = instance.exports as unknown as Guest;
   wasm._initialize?.();
@@ -111,9 +113,14 @@ export async function openWidgets(bytes: ArrayBuffer, pin: string, enabled: () =
   function dispatch(event: number, value = 0) {
     check();
     database?.check();
-    const next = step(event, value);
-    confirmPersistence();
-    current = next;
+    port?.begin(event === 7 && value === 83);
+    let valid = false;
+    try {
+      const next = step(event, value);
+      confirmPersistence();
+      current = next;
+      valid = true;
+    } finally { port?.end(valid); }
   }
   const pointer = wasm.tasc_ui() >>> 0;
   const descriptor = memory().slice(pointer, pointer + 144);
@@ -179,23 +186,47 @@ export const secureNoteReleases = {
   rust: { url: '../secure-note.tasc', pin: '7ea19401e80ea0d2cb681e6d58f4122faaef4f146e4edb3b3864ab7cb56170a6' },
   go: { url: '../secure-note-go.tasc', pin: '76fd60f25d4075adf7d94916dc084f2949fc566e72b2bdf4e5cb110353dd623d' },
 } as const;
-const releases = { calculator: calculatorReleases, ledger: ledgerReleases, contacts: contactsReleases,
-  'secure-note': secureNoteReleases };
+export const releases = { calculator: calculatorReleases, ledger: ledgerReleases, contacts: contactsReleases,
+  'secure-note': secureNoteReleases,
+  'pack': {
+    rust: { url: '../pack.tasc', pin: 'cbf5a43d594a17a8ad0ec368db3a1169a7960071b75769ef869633044ca9a33d' },
+    go: { url: '../pack-go.tasc', pin: '46185b89ad91f39a4eed1fd16f94d3fede2aeb1b77bc6f7d959baf2c43b22564' },
+  },
+  'units': {
+    rust: { url: '../units.tasc', pin: 'af34accd4a81ed9cfeb30ce4418728d3c93f107acb9ecc9911a16090ef9ef2e3' },
+    go: { url: '../units-go.tasc', pin: 'd3a2d936008e0a0b37a73ff75d873dd9b0b108b0bc4e3125f97f6b9be42446fd' },
+  },
+  'trail': {
+    rust: { url: '../trail.tasc', pin: 'fabe180039318aae096a959b19723987c39f3ddde7d21357684dc169fc4e9805' },
+    go: { url: '../trail-go.tasc', pin: 'a4b9c2da5d3a934f44c1d515146fa691bda938ecbea765426ee0c90c6e1496fa' },
+  },
+  'mesh': {
+    rust: { url: '../mesh.tasc', pin: '3a27f181a2742a0574e8df8632f12b99312989551f373ac936e71588e7343667' },
+    go: { url: '../mesh-go.tasc', pin: 'f58ac2a65a488a218988b28525be12617d0d00a267d20f5c105b04340a34923d' },
+  },
+  'find-me': {
+    rust: { url: '../find-me.tasc', pin: '60046a7afe709b2db2f8a409fc06357cc556d300135672b1bc94c8bb7f454f7f' },
+  },
+} as const;
 export type WidgetName = keyof typeof releases;
+export function isWidgetName(name: unknown): name is WidgetName {
+  return typeof name === 'string' && Object.hasOwn(releases, name);
+}
 
 export function loadCalculator(language: keyof typeof calculatorReleases, enabled = () => 15) {
   return loadWidget('calculator', language, enabled);
 }
 
 export async function loadWidget(name: WidgetName, language: keyof typeof calculatorReleases, enabled: () => number,
-  storage?: WidgetStore | null) {
-  const {url, pin} = releases[name][language];
+  storage?: WidgetStore | null, port?: DevicePort) {
+  const versions = releases[name];
+  const {url, pin} = language === 'go' && 'go' in versions ? versions.go : versions.rust;
   const response = await fetch(new URL(url, import.meta.url));
   if (!response.ok) throw Error('Cannot load ' + name);
   if (storage === undefined && name !== 'secure-note') {
     try { storage = window.localStorage; } catch { /* Memory-only when storage is disabled. */ }
   }
-  return openWidgets(await response.arrayBuffer(), pin, enabled, storage ?? undefined);
+  return openWidgets(await response.arrayBuffer(), pin, enabled, storage ?? undefined, port);
 }
 
 export function hitTest(app: Layout, size: number, x: number, y: number) {

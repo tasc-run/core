@@ -11,6 +11,7 @@ void device_disable(uint32_t mask);
 // UTC becomes available after the host clock has been validated.
 void device_clock_synced(void);
 void device_gnss(bool active);
+void device_radio(bool active);
 uint32_t device_ready(void);
 // Policy may temporarily suppress services. Never resurrect a failed driver.
 void device_power(uint32_t power);

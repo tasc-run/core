@@ -26,6 +26,12 @@ The simulator starts with the three packages installed. In local QEMU, install t
 
 [Ledger](examples/ledger/) shows how to page through 256 sample entries with a 512-byte guest buffer. [Try it in System Core](https://sim.tasc.run/core/?app=ledger) or run the [SQLite persistence and memory checks](docs/sqlite.md#paged-access-with-ledger) in local QEMU. The [capacity test](examples/ledger/capacity/) uses the same buffer for 2,048 entries across 64 pages.
 
+### Offline travel and radio tests
+
+Try [Pack](https://sim.tasc.run/core/?app=pack) for a reusable packing list and [Units](https://sim.tasc.run/core/?app=units) for offline conversions. In the [Field lab](docs/field-lab.md) read a simulated fix in [Trail](https://sim.tasc.run/core/?app=trail), exchange short messages in [Mesh](https://sim.tasc.run/core/?app=mesh) or review a one-shot test position in [Find Me](https://sim.tasc.run/core/?app=find-me).
+
+The browser only links virtual devices. The [USB bridge](tools/board/mesh/) targets separate Meshtastic and MeshCore companions. Real radios and GNSS are unverified. Find Me cannot contact emergency services.
+
 ## Declarative UI and device services
 
 [System templates](src/ui/) describe screens in TSX, including Notes, Timer and the sheets used by Organizer. The [app SDK](sdk/) accepts a smaller [TSX layout](examples/calculator/ui.tsx) for Calculator, Ledger and Contacts. Apps declare text, buttons and actions. The host handles layout, focus, input and rendering.

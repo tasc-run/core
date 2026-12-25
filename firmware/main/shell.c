@@ -2,6 +2,7 @@
 #include "shell.h"
 #include "organizer.h"
 #include "capabilities.h"
+#include "peripherals.h"
 #include "screen.h"
 #include "ui.h"
 
@@ -162,6 +163,7 @@ void shell_boot(Shell *shell, const Platform *platform)
 {
     memset(shell, 0, sizeof *shell);
     shell->platform = platform;
+    peripherals_reset(platform->events ? platform->events->millis : NULL);
     bool ready = platform->init_storage(shell->input);
     const DisplayPrefs defaults = {DISPLAY_VERSION, 15, UI_SYSTEM};
     DisplayPrefs prefs = defaults;
@@ -289,6 +291,7 @@ static void refresh_clock(Shell *shell)
 // fractional seconds when a slow display or a background tab skips a frame.
 void shell_poll(Shell *shell)
 {
+    peripherals_poll();
     const EventDriver *e = shell->platform->events;
     if (e && (calendar_poll(&shell->calendar, e->millis()) ||
         (shell->platform->load_organizer && shell->core.page == CALENDAR && org_page() == ORG_APP &&
@@ -310,6 +313,7 @@ static bool execute(Shell *shell)
     const Platform *p = shell->platform;
     const EventDriver *e = p->events;
     Calendar *c = &shell->calendar;
+    if (peripherals_command(shell->input, p->line)) return false;
     if (!strncmp(shell->input, "sync ", 5)) {
         if (calendar_sync(c, shell->input + 5, e ? e->millis() : 0)) {
             device_clock_synced();
@@ -341,6 +345,7 @@ static bool execute(Shell *shell)
             c->clock.lon = fixes[i].lon;
             c->clock.fix = strcmp(shell->input, "gps-off") != 0;
             device_gnss(c->clock.fix);
+            peripherals_sample(c->clock.fix, c->clock.lat, c->clock.lon);
             apply_power(shell);
             calendar_refresh(c);
             refresh_clock(shell);
@@ -624,8 +629,11 @@ bool shell_receive(Shell *shell, unsigned char byte)
         bool restart = false;
         shell->input[shell->used] = '\0';
         bool note = strncmp(shell->input, "note ", 5) == 0 || strncmp(shell->input, "write ", 6) == 0;
-        bool typing = shell->used <= 88 && !strncmp(shell->input, "cal-type ", 9);
+        bool typing = (shell->used <= 88 && !strncmp(shell->input, "cal-type ", 9)) ||
+                      (shell->used <= 68 && !strncmp(shell->input, "paste-", 6));
         bool manager = shell->platform->manage && !strncmp(shell->input, "pm ", 3);
+        bool peripheral = shell->used <= 110 && (!strncmp(shell->input, "debug ", 6) ||
+                          !strncmp(shell->input, "bridge ", 7));
         bool feature = shell->used <= 32 && !strncmp(shell->input, "feature ", 8);
         if (!strncmp(shell->input, "ui ", 3) || !strcmp(shell->input, "ui")) {
             bool ok = shell->core.page != SLEEP && !shell->invalid && shell->used > 3 && preview(shell);
@@ -635,7 +643,7 @@ bool shell_receive(Shell *shell, unsigned char byte)
             if (shell->core.storage) shell->platform->manage("", NULL, NULL);
             else shell->platform->line("PM ERROR Storage unavailable");
             shell->platform->line("PM END");
-        } else if (shell->invalid || (!note && !manager && !typing && !feature && shell->used >= 24)) {
+        } else if (shell->invalid || (!note && !manager && !typing && !feature && !peripheral && shell->used >= 24)) {
             shell->platform->line(note ? "NOTE ERROR" : "Invalid input.");
         } else if (shell->used > 0) {
             restart = execute(shell);

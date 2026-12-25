@@ -43,6 +43,15 @@ For a Tasc build, specify its expected boot marker and build ID. Confirm both fr
 4. Save a synthetic note, agenda entry and contact. Eject, power down, move the card to a second unit or read its encrypted image through the simulator. Verify the edits and the original local records on return. Record which steps used a real second board.
 5. On spare media with verified backups, test interrupted writes, missing or full media, recovery from the last confirmed revision and bus contention. Report failures separately from normal insertion. Never run these trials on personal data.
 
+### Field lab after recovery has been verified
+
+Keep the first baseline independent of Tasc. Use [Field lab](../field-lab.md) and its [bridge checks](../../tools/board/mesh/) on a separate bench run. Record which USB receiver and radio were connected. Keep the integrated radio result separate.
+
+1. With the bridge disconnected, confirm that both services start off. Exercise debug, denial, loss of fix and shutdown without an antenna transmission. Verify no queued message survives reboot.
+2. Connect a trusted external receiver and one companion in a controlled setup. Use Trail to compare axis and hemisphere with the reference. Disconnect or invalidate the fix before confirming a position. The alert must fail. Do not share coordinates in logs.
+3. For an authorized radio trial, exchange a harmless agreed marker with a controlled peer on each independently configured network. Check arrival on the peer separately from the serial write. Keep location broadcasting disabled. Never use a real distress message as a test.
+4. Record the observed limits, untested paths and any divergence from the virtual run. Validate the integrated GNSS and radio separately once native drivers are available.
+
 ## 4. Report observations
 
 Use **Pass** for an observed match with stated expectations, **Fail** for an observed mismatch and **Unverified** for missing, unsupported or inconclusive checks. Explain each gap. Record measurements without a defined acceptance threshold as observations with an unverified verdict.
