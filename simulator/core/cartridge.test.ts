@@ -2,11 +2,12 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { createMedium, decodeMedium, encodeMedium, to64, type MountOptions } from '../media.ts';
+import { createMedium, decodeMedium, encodeMedium, from64, to64, type MountOptions } from '../media.ts';
 import { startCore, type CoreKind } from '../wasm/driver.ts';
 import { deviceStore, downloadName, mediaKey, mount, replaceMedium, type Cartridge, type Device, type Store } from './cartridge.ts';
 import { openClock } from './clock.ts';
 import { organizer } from './organizer.ts';
+import { calculatorReleases, contactsReleases, openWidgets, type WidgetApp } from './widgets.ts';
 
 const read = (file: string) => Uint8Array.from(readFileSync(new URL(file, import.meta.url))).buffer;
 const apps = ['calendar', 'clock', 'tasks'].map(id => read('../../examples/' + id + '/dist/' + id + '.tasc'));
@@ -14,6 +15,16 @@ const sources = { apps, service: read('../wasm/organizer.wasm') };
 const full = { apps: true, organizer: true, note: true, readOnly: false };
 const agendaKey = 'tasc.core.organizer.v1';
 const noteKey = 'tasc.core.note.v1';
+const databaseOnly = { apps: false, note: false, organizer: false, database: true, readOnly: false };
+
+function calculator(language: keyof typeof calculatorReleases, storage: Parameters<typeof openWidgets>[3]) {
+  const { url, pin } = calculatorReleases[language];
+  return openWidgets(read('../../examples/calculator/dist/' + url.slice(3)), pin, () => 9, storage);
+}
+function calculate(app: WidgetApp, expression: string) {
+  for (const key of expression + '=') app.press(key);
+  return app.view().value;
+}
 
 test('imported file labels cannot choose an executable download extension', () => {
   assert.equal(downloadName({ name: 'route.map', kind: 'map', data: '' }), 'route.map');
@@ -43,6 +54,46 @@ async function lab() {
 
 for (const primary of ['rust', 'tinygo'] as const) {
   const secondary = primary === 'rust' ? 'tinygo' : 'rust';
+  test(primary + ' A → B → A shares SQLite history across Calculator releases and restores both local logs', async () => {
+    const { boot, storage, insert } = await lab();
+    async function open(id: Device, card?: Cartridge) {
+      const { core, local } = await boot(id, id === 'A' ? primary : secondary, card);
+      core.command('timer');
+      assert.equal(core.state.page, 'Timer');
+      return calculator(id === 'A' ? 'rust' : 'go', card?.options.database ? await card.calculatorDatabase() : local);
+    }
+    calculate(await open('A'), '1+1');
+    calculate(await open('B'), '2+2');
+    const first = insert(databaseOnly);
+    const a = await open('A', first);
+    assert.equal(a.history('older').caption, 'No history');
+    assert.equal(first.medium.generation, 0);
+    assert.equal(calculate(a, '6*7'), '42');
+    assert.equal(first.medium.generation, 1);
+    const image = from64(first.medium.databases!.calculator!);
+    assert.equal(new TextDecoder().decode(image.subarray(0, 16)), 'SQLite format 3\0');
+    assert.deepEqual(await decodeMedium(await encodeMedium(first.medium)), first.medium);
+    first.eject();
+    assert.throws(() => a.history('older'), /unavailable/);
+    const second = insert(databaseOnly);
+    const b = await open('B', second);
+    assert.deepEqual(b.history('older'), { caption: '6 * 7', value: '42' });
+    assert.equal(calculate(b, '8+9'), '17');
+    assert.equal(second.medium.generation, 2);
+    second.eject();
+    const back = insert({ ...databaseOnly, readOnly: true });
+    const before = storage.getItem(mediaKey);
+    const a2 = await open('A', back);
+    assert.equal(calculate(a2, '9*9'), '81');
+    assert.deepEqual(a2.history('older'), { caption: '8 + 9', value: '17' });
+    assert.equal(a2.history('older').value, '42');
+    assert.throws(() => a2.history('erase-history'), /Read-only/);
+    assert.equal(storage.getItem(mediaKey), before);
+    back.eject();
+    assert.equal((await open('A')).history('older').value, '2');
+    assert.equal((await open('B')).history('older').value, '4');
+  });
+
   test(primary + ' A → B → A keeps device installs, grants and notes separate from mounted packages and data', async () => {
     const { boot, storage, insert } = await lab();
     for (const id of ['A', 'B'] as const) {
@@ -156,4 +207,50 @@ test('invalid, stale and failed writes retain the last committed cartridge', asy
   assert.throws(() => failed.notes(storage).setItem(noteKey, 'no'), /full/);
   assert.equal(failed.medium.note, 'ok');
   assert.equal(storage.getItem(mediaKey), snapshot);
+});
+
+test('portable SQLite rejects wrong owners, stale sessions and lost writes without switching to local history', async () => {
+  const { storage, insert } = await lab();
+  const local = insert();
+  await assert.rejects(local.calculatorDatabase(), /not selected/);
+  local.eject();
+  const card = insert(databaseOnly);
+  const first = await calculator('rust', await card.calculatorDatabase());
+  const stale = await calculator('go', await card.calculatorDatabase());
+  const contacts = read('../../examples/contacts/dist/contacts.tasc');
+  await assert.rejects(openWidgets(contacts, contactsReleases.rust.pin, () => 9, await card.calculatorDatabase()), /cannot access/);
+  calculate(first, '1+8');
+  assert.throws(() => stale.history('older'), /Reopen/);
+  card.eject();
+  const saved = storage.getItem(mediaKey)!;
+  const failed = mount({ ...storage, setItem() { throw Error('full'); } }, saved, databaseOnly);
+  const blocked = await calculator('go', await failed.calculatorDatabase());
+  assert.throws(() => calculate(blocked, '3+7'), /full/);
+  assert.equal(blocked.history('older').value, '9');
+  assert.equal(storage.getItem(mediaKey), saved);
+  assert.equal(storage.getItem('tasc.app.calculator.data.v1'), null);
+  failed.eject();
+  const clear = insert(databaseOnly);
+  (await calculator('go', await clear.calculatorDatabase())).history('erase-history');
+  assert.equal((await calculator('rust', await clear.calculatorDatabase())).history('older').caption, 'No history');
+  assert.equal(clear.medium.generation, 2);
+});
+
+test('a damaged private database cannot open as an empty or local log', async () => {
+  const { storage, insert } = await lab();
+  calculate(await calculator('rust', storage), '1+1');
+  const card = insert(databaseOnly);
+  calculate(await calculator('go', await card.calculatorDatabase()), '2+2');
+  const corrupted = structuredClone(card.medium);
+  card.eject();
+  const bytes = from64(corrupted.databases!.calculator!);
+  bytes.fill(0, 100); // Preserve the SQLite header but remove every table.
+  corrupted.databases!.calculator = to64(bytes);
+  const snapshot = JSON.stringify(corrupted);
+  storage.setItem(mediaKey, snapshot);
+  const damaged = insert(databaseOnly);
+  await assert.rejects(calculator('rust', await damaged.calculatorDatabase()), /SQLite/);
+  assert.equal(storage.getItem(mediaKey), snapshot);
+  damaged.eject();
+  assert.equal((await calculator('go', storage)).history('older').value, '2');
 });

@@ -7,7 +7,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { cartridge } from './cartridge.mjs';
 import { serialDiagnostic } from './console.mjs';
-import { decodeMedium, encodeMedium, MAX_MEDIA_BYTES, validateMedium, validateOptions } from '../../simulator/media.ts';
+import { compileSchema } from '../../sdk/sqlite.ts';
+import { sqliteCodec } from '../../simulator/wasm/sqlite.ts';
+import { calculatorSchema, decodeMedium, encodeMedium, MAX_MEDIA_BYTES, validateMedium, validateOptions } from '../../simulator/media.ts';
 
 const options = { apps: true, note: true, organizer: true, readOnly: false };
 async function setup(t) {
@@ -99,4 +101,68 @@ test('interruption, stale writes and failed probes preserve the previous image',
   assert.deepEqual(await repair.export(), foreign);
   const backup = readdirSync(dir).find(name => name.endsWith('.bak'));
   assert.equal(readFileSync(join(dir, backup), 'utf8'), 'corrupted');
+});
+
+const selected = { apps: false, note: false, organizer: false, database: true, readOnly: false };
+
+test('only the pinned Calculator schema can promote v1 to v2 and the driver transfers the exact SQLite bytes', async t => {
+  const { cart, device, bytes, medium, commands } = await setup(t);
+  const schema = compileSchema(readFileSync(new URL('../../examples/calculator/sqlite.json', import.meta.url), 'utf8'));
+  assert.deepEqual(Buffer.from(calculatorSchema()), schema.bytes);
+  const db = await sqliteCodec();
+  const image = Buffer.from(db.encode(calculatorSchema(), new Uint8Array(512)));
+  const line = 'CART WRITE calculator ' + image.toString('hex');
+  assert.equal(serialDiagnostic(line), false);
+  assert.equal(serialDiagnostic('WIDGET calculator 0 4 write 43427e 43616c 3432 36202a2037'), false);
+  assert.throws(() => cart.calculatorDatabase());
+  assert.throws(() => validateOptions({ ...selected, database: 1 }));
+  await cart.mount(device, selected);
+  assert.equal(commands[0], 'cart begin 16');
+  assert.equal(cart.status().calculatorBytes, 0);
+  await device.mediaWrite(line);
+  assert.deepEqual(cart.calculatorDatabase(), image);
+  await cart.eject(device);
+  assert.equal(device.mediaCalculator, false);
+  const updated = await cart.export();
+  assert.equal(bytes.subarray(0, 10).toString(), 'TASCART/1\n');
+  assert.equal(updated.subarray(0, 10).toString(), 'TASCART/2\n');
+  const current = await decodeMedium(updated);
+  assert.deepEqual(current, { ...medium, generation: 1, databases: { calculator: image.toString('base64') } });
+  await assert.rejects(cart.import(bytes), /Stale/);
+  commands.length = 0;
+  await cart.mount(device, { ...selected, readOnly: true });
+  assert.equal(commands[0], 'cart begin 24');
+  assert.equal(commands[1], 'cart file calculator ' + image.length + ' ' + createHash('sha256').update(image).digest('hex'));
+  assert.equal(commands.slice(2, -1).map(cmd => cmd.slice('cart data '.length)).join(''), image.toString('hex'));
+  await assert.rejects(device.mediaWrite(line), /unconfirmed/);
+  await cart.eject(device);
+  assert.deepEqual(await cart.export(), updated);
+  await cart.mount(device, options);
+  assert.throws(() => cart.calculatorDatabase());
+  await assert.rejects(device.mediaWrite(line), /unconfirmed/);
+  await cart.eject(device);
+  assert.deepEqual(await cart.export(), updated);
+});
+
+test('host rejects conflicting headers, unowned databases, malformed, altered and noncanonical images before replacement', async t => {
+  const { cart, device, medium, bytes } = await setup(t);
+  function frame(version, databases) {
+    const body = JSON.stringify({ ...medium, generation: 1, databases });
+    return Buffer.from('TASCART/' + version + '\n' + createHash('sha256').update(body).digest('hex') + '\n' + body);
+  }
+  const image = Buffer.from((await sqliteCodec()).encode(calculatorSchema(), new Uint8Array(512)));
+  const valid = { calculator: image.toString('base64') };
+  await assert.rejects(cart.import(frame(1, valid)), /version/);
+  await assert.rejects(cart.import(frame(2, undefined)), /version/);
+  for (const databases of [{}, null, { contacts: valid.calculator }, { ...valid, extra: true }, { calculator: '' }])
+    await assert.rejects(cart.import(frame(2, databases)));
+  for (const offset of [0, 60, 100, 620]) {
+    const altered = Buffer.from(image);
+    altered[offset] ^= 1;
+    await assert.rejects(cart.import(frame(2, { calculator: altered.toString('base64') })));
+  }
+  await cart.mount(device, selected);
+  await assert.rejects(device.mediaWrite('CART WRITE calculator 00'), /unconfirmed/);
+  await cart.eject(device);
+  assert.deepEqual(await cart.export(), bytes);
 });

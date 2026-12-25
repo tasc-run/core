@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 // Browser hosts mirror the firmware's ordered SQL2/SQL3 selection over the current
-// private window. They never open a database or read another origin's rows.
+// private window. The host chooses the backing store before the guest starts.
 type Guest = { memory: WebAssembly.Memory; tasc_sqlite(): number; tasc_data(): number };
 type Column = { at: number; type: number };
 type Table = { start: number; count: number; width: number; columns: Column[] };
@@ -51,6 +51,12 @@ function layout(guest: Guest) {
 
 type Schema = ReturnType<typeof layout>;
 type Store = Pick<Storage, 'getItem' | 'setItem'>;
+export type RowDatabase = {
+  readOnly: boolean;
+  check(): void;
+  read(descriptor: Uint8Array): Uint8Array;
+  write(rows: Uint8Array): void;
+};
 
 // Older browser releases saved only the first 512 bytes, without a descriptor.
 // From SQL3 on we persist the schema and every window together in one record.
@@ -74,7 +80,8 @@ function restore(bytes: Uint8Array, schema: Schema | undefined, rows: Uint8Array
   rows.set(bytes.subarray(164));
 }
 
-function openRows(guest: Partial<Guest>, writable: boolean, key: string, storage?: Store) {
+function openRows(guest: Partial<Guest>, writable: boolean, key: string, storage?: Store, database?: RowDatabase) {
+  if (database && (storage || !guest.tasc_data || !guest.memory || !writable)) throw Error('Invalid database binding');
   if (!guest.tasc_data || !guest.memory) return;
   const descriptor = guest.tasc_sqlite && new Uint8Array(guest.memory.buffer, guest.tasc_sqlite(), 164).slice();
   const address = guest.tasc_data(), memory = guest.memory;
@@ -86,7 +93,11 @@ function openRows(guest: Partial<Guest>, writable: boolean, key: string, storage
   const record = new Uint8Array(header + pages * 512);
   if (header && schema) record.set(schema.descriptor);
   let index = 0, saved: string | null = null, migrate = false;
-  let persistent = !!storage && writable;
+  let persistent = database ? !database.readOnly : !!storage && writable;
+  if (database) {
+    if (!schema || pages !== 1) throw Error('Expected a single-window SQLite schema');
+    restore(database.read(schema.descriptor), schema, view);
+  }
   if (storage) {
     try { saved = storage.getItem(key); }
     catch { persistent = false; }
@@ -128,8 +139,22 @@ function openRows(guest: Partial<Guest>, writable: boolean, key: string, storage
     },
     checkpoint() {
       if (!writable || (storage && !persistent) || (!migrate && !dirty())) return;
-      if (schema && view.subarray(schema.used).some(Boolean)) throw Error('Invalid private rows');
       const current = windowAt(index);
+      if (schema && view.subarray(schema.used).some(Boolean)) {
+        if (database) view.set(current);
+        throw Error('Invalid private rows');
+      }
+      if (database) {
+        // A read-only calculation can still return a result. A failed save must
+        // never appear in the next history query or fall back to local storage.
+        try {
+          if (!database.readOnly) {
+            database.write(view);
+            current.set(view);
+          }
+        } finally { view.set(current); }
+        return;
+      }
       // The SDK preview keeps checkpoints in memory. In the simulator a failed
       // or conflicting write leaves this window dirty until the app restarts.
       if (storage) {
@@ -156,8 +181,8 @@ export function eventQueries(exports: () => unknown) {
   function beginEvent() { remaining = 8; changes = 4; }
   return {
     beginEvent,
-    open(writable: boolean, key = '', storage?: Store) {
-      rows = openRows(exports() as Partial<Guest>, writable, key, storage);
+    open(writable: boolean, key = '', storage?: Store, database?: RowDatabase) {
+      rows = openRows(exports() as Partial<Guest>, writable, key, storage, database);
       select = queryHost(exports, rows?.schema);
     },
     get persistent() { return rows?.persistent ?? false; },

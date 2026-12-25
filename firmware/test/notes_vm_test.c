@@ -413,6 +413,50 @@ static void check_events(const NotesStorage *drivers)
     puts("PASS event packages, timers, grant reset, private checkpoints and Notes isolation");
 }
 
+static void check_portable_history(void)
+{
+    char text[NOTE_BYTES + 1];
+    AppRecord local = records[2];
+    unsigned writes = record_writes;
+    assert(local.grants == DATA_ALL && cart_database_trusted(local.pin));
+    assert(manager_command("cart begin 16", stored, text));
+    assert(manager_command("cart mount", stored, text));
+    assert(!manager_command("remove calculator", stored, text));
+    assert(!manager_command("launch notes-go", stored, text));
+    assert(manager_command("launch calculator", stored, text));
+    AppRecord *db = cart_database("calculator");
+    assert(db && db->grants == DATA_READ && !db->database.length && !cart_database("contacts"));
+    assert(!memcmp(&db->database.schema, &local.database.schema, sizeof(DbSchema)));
+    assert(event_input("older") && !strcmp(event_widgets()->caption, "No history"));
+    assert(event_access(true) && db->database.length && db->grants == DATA_ALL);
+    assert(event_input("key-56") && event_input("key-43") && event_input("key-51") && event_input("key-61"));
+    assert(!strcmp(event_widgets()->value, "11") && event_access(false) && db->grants == DATA_READ);
+    static uint8_t image[DB_LIMIT + DB_PADDING];
+    size_t length = db_encode(&db->database.schema, db->data, image);
+    assert(length == db->database.length);
+    assert(manager_command("cart eject", stored, text));
+    assert(!cart_database("calculator") && event_open());
+    assert(event_input("older") && !strcmp(event_widgets()->caption, "6 * 7"));
+
+    assert(manager_command("cart begin 24", stored, text));
+    cart_file("calculator", image, length, false);
+    assert(manager_command("cart mount", stored, text) && event_open());
+    assert(!event_access(true) && !event_input("erase-history"));
+    assert(event_input("key-53") && event_input("key-43") && event_input("key-56") && event_input("key-61"));
+    assert(!strcmp(event_widgets()->value, "13"));
+    assert(event_input("older") && !strcmp(event_widgets()->caption, "8 + 3"));
+    assert(manager_command("cart eject", stored, text));
+
+    assert(!manager_command("cart begin 16", stored, text));
+    image[63] ^= 1; // Wrong user_version, even with a matching file checksum.
+    cart_file("calculator", image, length, false);
+    assert(!manager_command("cart mount", stored, text) && !cart_flags());
+    assert(record_writes == writes && !memcmp(&local, &records[2], sizeof local));
+    assert(event_open() && event_input("older") && !strcmp(event_widgets()->value, "42"));
+    assert(event_input("newer"));
+    puts("PASS portable SQLite, consent, read-only calculations, schema checks and local restoration");
+}
+
 static void check_widgets(const NotesStorage *drivers)
 {
     static uint8_t bytes[APP_BYTES];
@@ -435,6 +479,7 @@ static void check_widgets(const NotesStorage *drivers)
     assert(event_input("newer") && !strcmp(event_widgets()->value, "-1.5"));
     assert(event_input("older") && event_input("recall") && !strcmp(event_widgets()->value, "42"));
     assert(record_writes == before);
+    check_portable_history();
 
     size = read_timer("../examples/calculator/dist/calculator-go.tasc", bytes);
     upload(bytes, size, "calculator", true);
@@ -451,6 +496,19 @@ static void check_widgets(const NotesStorage *drivers)
     assert(event_input("older") && !strcmp(event_widgets()->value, "42"));
     assert(manager_command("remove calculator", stored, text));
     assert(!memcmp(records[2].data, (uint8_t[EVENT_DATA_BYTES]){0}, EVENT_DATA_BYTES));
+    assert(!manager_command("cart begin 16", stored, text));
+    assert(manager_command("cart mount", stored, text));
+    assert(!manager_command("launch calculator", stored, text));
+    assert(manager_command("cart eject", stored, text));
+    bytes[size-1] ^= 1; // Same app ID, unreviewed digest.
+    upload(bytes, size, "calculator", false);
+    assert(manager_command("commit", stored, text));
+    assert(manager_command("cart begin 16", stored, text));
+    assert(manager_command("cart mount", stored, text));
+    assert(!manager_command("launch calculator", stored, text) && !event_open());
+    assert(manager_command("cart eject", stored, text));
+    assert(manager_command("remove calculator", stored, text));
+    bytes[size-1] ^= 1;
     upload(bytes, size, "calculator", false);
     assert(manager_command("commit", stored, text) && event_input("older"));
     assert(!strcmp(event_widgets()->caption, "No history"));

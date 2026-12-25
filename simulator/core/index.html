@@ -119,9 +119,10 @@
           <label><input id="card-apps" type="checkbox" checked> Use cartridge apps</label>
           <label><input id="card-note" type="checkbox" checked> Portable note</label>
           <label><input id="card-organizer" type="checkbox" checked> Portable agenda</label>
+          <label><input id="card-database" type="checkbox"> Calculator history</label>
           <label><input id="card-readonly" type="checkbox"> Read only</label>
         </fieldset>
-        <p>Unchecked items use this device. The agenda includes appointments, alarms and tasks. Eject to restore local data.</p>
+        <p>Unchecked items use this device. Select Calculator history to let Calculator open and save its own SQLite database on the cartridge. Eject to restore local data.</p>
         <div class="card-actions">
           <button id="card-toggle">Insert cartridge</button>
           <button id="card-import">Import</button>
@@ -137,8 +138,16 @@
             <button data-open="alarms">Clock</button>
             <button data-open="tasks">Tasks</button>
           </div>
+          <section id="card-calculator" hidden>
+            <h3>Calculator history</h3>
+            <p id="card-database-status"></p>
+            <div class="card-actions">
+              <button data-open="calculator">Open Calculator</button>
+              <button id="card-download-database" hidden>Download SQLite</button>
+            </div>
+          </section>
           <h3>Cartridge files</h3>
-          <p>Carry files between devices. Download a copy to open it outside Tasc.</p>
+          <p>Attachments travel as files. Adding a SQLite file here leaves app databases unchanged.</p>
           <ul id="card-files"></ul>
           <div class="card-actions">
             <button data-add="photo">Add photo</button>

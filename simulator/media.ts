@@ -6,8 +6,9 @@ export type MediaFile = { name: string; kind: 'photo' | 'map' | 'database'; data
 export type Medium = {
   id: string; generation: number; apps: Record<AppId, string>;
   note: string; organizer: string; files: MediaFile[];
+  databases?: { calculator?: string };
 };
-export type MountOptions = { apps: boolean; note: boolean; organizer: boolean; readOnly: boolean };
+export type MountOptions = { apps: boolean; note: boolean; organizer: boolean; database?: boolean; readOnly: boolean };
 export const MAX_MEDIA_BYTES = 3 * 1024 * 1024;
 export const MAX_FILE_BYTES = 1536 * 1024;
 export const appIds = ['calendar', 'clock', 'tasks'] as const;
@@ -19,6 +20,16 @@ const hashes = [
 const encoder = new TextEncoder();
 const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 const header = 'TASCART/1\n';
+const databaseHeader = 'TASCART/2\n';
+
+// Pin the owner and layout here. A cartridge cannot supply SQL or pick its own schema.
+// Checked against the SDK compiler and both reviewed packages in the media tests.
+export function calculatorSchema() {
+  const descriptor = new Uint8Array(164);
+  descriptor.set(encoder.encode('SQL2\x02\x02\0\0\x01\x0a\x04history\0\x01operator\0\x03lhs\0\x03rhs\0\x03result\0' +
+    '\x02\x01\x01stats\0\x02completed\0'));
+  return descriptor;
+}
 
 export function to64(bytes: Uint8Array): string {
   let s = '';
@@ -41,9 +52,11 @@ function fields(value: unknown, names: readonly string[]) {
 }
 
 export function validateOptions(value: unknown): asserts value is MountOptions {
-  fields(value, ['apps', 'note', 'organizer', 'readOnly']);
+  const keys = ['apps', 'note', 'organizer', 'readOnly'];
+  if (value && Object.hasOwn(value, 'database')) keys.push('database');
+  fields(value, keys);
   const o = value as MountOptions;
-  if (Object.values(o).some(v => typeof v !== 'boolean') || !(o.apps || o.note || o.organizer))
+  if (Object.values(o).some(v => typeof v !== 'boolean') || !(o.apps || o.note || o.organizer || o.database))
     throw Error('Select cartridge apps or a portable collection');
 }
 
@@ -66,8 +79,17 @@ function checkAgenda(bytes: Uint8Array) {
 }
 
 export function validateMedium(value: unknown): asserts value is Medium {
-  fields(value, ['id', 'generation', 'apps', 'note', 'organizer', 'files']);
+  const keys = ['id', 'generation', 'apps', 'note', 'organizer', 'files'];
+  if (value && Object.hasOwn(value, 'databases')) keys.push('databases');
+  fields(value, keys);
   const m = value as Medium;
+  if (Object.hasOwn(m, 'databases')) {
+    fields(m.databases, ['calculator']);
+    const bytes = from64(m.databases!.calculator!);
+    if (bytes.length < 1024 || bytes.length > 16384 || bytes.length % 1024 ||
+        decoder.decode(bytes.subarray(0, 16)) !== 'SQLite format 3\0')
+      throw Error('Invalid Calculator database');
+  }
   if (typeof m.id !== 'string' || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(m.id) ||
       !Number.isSafeInteger(m.generation) || m.generation < 0 || !Array.isArray(m.files) || m.files.length > 32)
     throw Error('Invalid cartridge catalog');
@@ -102,6 +124,14 @@ async function digest(bytes: Uint8Array<ArrayBuffer>) {
   return Array.from(new Uint8Array(result), b => b.toString(16).padStart(2, '0')).join('');
 }
 async function checkApps(m: Medium) {
+  if (m.databases?.calculator) {
+    const { sqliteCodec } = await import('./wasm/sqlite.ts');
+    const sqlite = await sqliteCodec();
+    const schema = calculatorSchema(), bytes = from64(m.databases.calculator);
+    const rows = sqlite.decode(schema, bytes);
+    if (to64(sqlite.encode(schema, rows)) !== m.databases.calculator)
+      throw Error('Unexpected Calculator database content');
+  }
   for (const [index, id] of appIds.entries()) {
     if (await digest(from64(m.apps[id])) !== hashes[index]) throw Error('Unrecognized cartridge package: ' + id);
   }
@@ -122,18 +152,20 @@ export async function encodeMedium(m: Medium) {
   validateMedium(snapshot);
   const body = JSON.stringify(snapshot);
   await checkApps(snapshot);
-  return encoder.encode(header + await digest(encoder.encode(body)) + '\n' + body);
+  return encoder.encode((snapshot.databases ? databaseHeader : header) + await digest(encoder.encode(body)) + '\n' + body);
 }
 export async function decodeMedium(bytes: Uint8Array): Promise<Medium> {
   if (bytes.length > MAX_MEDIA_BYTES) throw Error('Cartridge too large');
   const text = decoder.decode(bytes);
-  if (!text.startsWith(header) || text[header.length + 64] !== '\n') throw Error('Unsupported cartridge');
+  const v2 = text.startsWith(databaseHeader);
+  if ((!v2 && !text.startsWith(header)) || text[header.length + 64] !== '\n') throw Error('Unsupported cartridge');
   const body = text.slice(header.length + 65);
   if (await digest(encoder.encode(body)) !== text.slice(header.length, header.length + 64))
     throw Error('Cartridge integrity check failed');
   const m: unknown = JSON.parse(body);
   if (JSON.stringify(m) !== body) throw Error('Non-canonical cartridge');
   validateMedium(m);
+  if (v2 !== !!m.databases) throw Error('Cartridge version does not match contents');
   await checkApps(m);
   return m;
 }

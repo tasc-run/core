@@ -29,3 +29,16 @@ node simulator/wasm/build.mjs
 ```
 
 This command compiles both implementations in a temporary directory, checks their identities and capability masks and compares the binaries and [SHA-256 manifest](sha256.json) with the tracked files. Different toolchains may produce different bytes. For an intentional change, run `node simulator/wasm/build.mjs --update`, review the source and artifact changes and rerun `node --test`. The manifest checks consistency with the source files and compiler recipe. It does not authenticate a publisher.
+
+## SQLite on a virtual cartridge
+
+The [SQLite bridge](sqlite.ts) loads [sqlite.wasm](sqlite.wasm) when a portable Calculator database is accessed. It runs the firmware's SQLite 3.55.0 image encoder and decoder with 1 MiB of fixed linear memory and no host imports. Private rows stay inside the app's SDK window. [The lab](../../docs/virtual-cartridges.md#take-calculator-history-to-another-device) covers switching devices and downloading the resulting file.
+
+From Core, after building the QEMU development image, verify the checked-in binary with the following command.
+
+```sh
+docker run --rm --entrypoint node -v "$PWD:/src:ro" -w /src \
+  tasc-local/firmware:dual-idf-6.1.1-sqlite-3.55.0 simulator/wasm/sqlite-build.mjs
+```
+
+[The recipe](sqlite-build.mjs) fetches two digest-pinned Debian build packages for the WASI headers, libc and LLVM compiler runtime. To regenerate, mount the checkout read-write and append `--update`. Check the source manifest and independent database tests with `node --test simulator/wasm/sqlite.test.ts`. SQLite is public domain. The module includes the wasi-libc and LLVM compiler-rt notices in its `tasc.notices` custom section.

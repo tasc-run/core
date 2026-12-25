@@ -141,6 +141,8 @@ Request `data.read` and `data.write` to support persistence. In the QEMU monitor
 
 ## Private SQLite table
 
+[Portable Calculator history](../docs/virtual-cartridges.md#take-calculator-history-to-another-device) uses the normal SQL2 bindings. Core chooses the device or cartridge store before opening the guest. The initial allowlist covers only Calculator Rust v5 and Go v6. The guest cannot name a file, change the selected source or read other private stores.
+
 For a persistent collection, add [`sqlite.json`](../examples/calculator/sqlite.json) beside `ui.tsx` and export `tasc_data()` as described above. Keep `data.read` in the manifest and request `data.write` to save. The SDK generates typed row helpers and a `tasc_sqlite()` export pointing to the [164-byte schema descriptor](../firmware/main/app_db.h). Applications without the schema file keep their existing storage behavior.
 
 ```json

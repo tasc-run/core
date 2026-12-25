@@ -2,6 +2,10 @@
 
 **Experimental · local ESP32-S3 QEMU firmware** · [SDK examples](../sdk/#versioned-tables-and-typed-queries) · [Calculator](../examples/calculator/) · [Storage contract](https://github.com/tasc-run/specs/blob/main/decisions/0007-private-sqlite.md)
 
+## Calculator on a virtual cartridge
+
+[Move a history between devices](virtual-cartridges.md#take-calculator-history-to-another-device) with **Calculator history** selected at insertion. A read or write uses the same SQL2 descriptor on both Cores. The driver validates a bounded SQLite image, exposes the app’s 512-byte window and commits changes to that same cartridge. The host chooses the database by verified package identity. The guest has no path or SQL input. Download the image while mounted for independent inspection.
+
 ## Search and edit with Contacts
 
 [Try Contacts](https://sim.tasc.run/core/?app=contacts) with invented records. The [Rust and Go guests](../examples/contacts/) share four SQL3 pages of 16 rows each. Search runs in the guest over packed names and numbers. Read-only navigation and cancelled edits leave the SQLite file untouched. The simulator stores records in browser storage. Use `TASC_DB_STRESS=1 pnpm firmware:contacts` from Workspace to test the real SQLite file on both emulated Cores, including a full directory and slot reuse.
@@ -42,7 +46,7 @@ See the [measurement tables](https://github.com/tasc-run/workspace/tree/main/doc
 3. Choose **Enable saving**. Core writes a new SQLite image with `PRAGMA user_version=2`. It preserves the original rows and adds an empty `stats` table. Enter `12 + 3 =`. The counter is now 1. It counts operations completed since migration or the last **Clear log**.
 4. Update to Go revision 6. Reboot or switch Core, launch Calculator and browse both results. Enable saving again before making new entries. Removal deletes the database.
 
-A revision 2 installation can also upgrade directly from compatible private bytes. SQL1 applications continue to work. A firmware build that predates SQL2 cannot run Calculator’s new query import. Browser previews use the same guest and [comparison rules](../simulator/core/query.ts) over local rows. Only the firmware runs SQLite. The SDK preview is temporary, and the live [simulator](https://sim.tasc.run/core/?app=calculator) and [catalog](https://ui.tasc.run/) each keep their own browser data.
+A revision 2 installation can also upgrade directly from compatible private bytes. SQL1 applications continue to work. A firmware build that predates SQL2 cannot run Calculator’s new query import. Browser previews use the same guest and [comparison rules](../simulator/core/query.ts) over local rows. For [portable Calculator history](virtual-cartridges.md#take-calculator-history-to-another-device), the simulator runs the firmware SQLite image encoder and decoder in WebAssembly. Both cores keep the selected database separate from local storage. The SDK preview is temporary, and the live [simulator](https://sim.tasc.run/core/?app=calculator) and [catalog](https://ui.tasc.run/) each keep their own browser data.
 
 ## Tables and queries
 

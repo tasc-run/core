@@ -131,7 +131,8 @@ async function serve() {
     const nextUnit = command === 'device-a' ? 'A' : command === 'device-b' ? 'B' : undefined;
     const media = ['cart-mount', 'cart-eject', 'cart-import'].includes(command);
     const file = /^cart-file-(0|[1-9]\d{0,3})$/.exec(command);
-    const download = command === 'cart-export' || Boolean(file);
+    const database = command === 'cart-calculator-db';
+    const download = command === 'cart-export' || database || Boolean(file);
     const upload = ['install', 'update', 'inspect'].includes(command);
     const manager = upload || command === 'remove' || command === 'launch';
     const write = media || Boolean(nextUnit) || (manager && command !== 'inspect') || command === 'save' || command === 'clear' || Boolean(target)
@@ -188,13 +189,15 @@ async function serve() {
     if ((write || manager || preview || refresh || download) && headers['x-tasc-revision'] !== revision) return reply(412);
     const medium = cart.status();
     if (medium.mounted) {
-      if (nextUnit || target || manager || command === 'reboot' ||
+      const calculatorLaunch = medium.options?.database && command === 'launch' && payload?.toString('utf8') === 'calculator';
+      if (nextUnit || target || (manager && !calculatorLaunch) || command === 'reboot' ||
           (medium.options?.note && (command.startsWith('app-') || command.startsWith('access-'))) ||
           ['cart-mount', 'cart-import', 'cart-export'].includes(command))
         return reply(409, 'text/plain', 'Eject the cartridge first.');
       if (medium.options?.note && medium.options.readOnly && (command === 'save' || command === 'clear'))
         return reply(409, 'text/plain', 'The cartridge is read only.');
-    } else if (command === 'cart-eject' || file) return reply(409, 'text/plain', 'No cartridge inserted.');
+      if (database && !medium.calculatorBytes) return reply(409, 'text/plain', 'No mounted Calculator history.');
+    } else if (command === 'cart-eject' || file || database) return reply(409, 'text/plain', 'No cartridge inserted.');
     busy = true;
     const previous = revision;
     const mediaState = () => {
@@ -211,7 +214,7 @@ async function serve() {
       if (media || download) {
         try {
           if (download) {
-            const bytes = file ? await cart.readFile(Number(file[1])) : await cart.export();
+            const bytes = database ? cart.calculatorDatabase() : file ? cart.readFile(Number(file[1])) : await cart.export();
             response.setHeader('Content-Disposition', 'attachment');
             return reply(200, 'application/octet-stream', bytes);
           }

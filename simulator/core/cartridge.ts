@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
-import { from64, to64, validateMedium, validateOptions, type MediaFile, type Medium, type MountOptions } from '../media.ts';
+import { calculatorSchema, from64, to64, validateMedium, validateOptions, type MediaFile, type Medium, type MountOptions } from '../media.ts';
+import type { RowDatabase } from './query.ts';
 
 export type Device = 'A' | 'B';
 export type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
@@ -50,7 +51,7 @@ export function mount(storage: Store, snapshot: string, options: MountOptions, c
   }
   check();
   const grants = new Uint8Array(104);
-  function save(update: Partial<Pick<Medium, 'note' | 'organizer' | 'files'>>) {
+  function save(update: Partial<Pick<Medium, 'note' | 'organizer' | 'files' | 'databases'>>) {
     check();
     if (options.readOnly) throw Error('Read-only cartridge.');
     const next = { ...medium, ...update, generation: medium.generation + 1 };
@@ -69,6 +70,34 @@ export function mount(storage: Store, snapshot: string, options: MountOptions, c
     get records() { check(); return from64(medium.organizer); },
     saveRecords(records: Uint8Array) { save({ organizer: to64(records) }); },
     saveFiles(files: Medium['files']) { save({ files }); },
+    async calculatorDatabase(): Promise<RowDatabase> {
+      if (!options.database) throw Error('Calculator history was not selected.');
+      const { sqliteCodec } = await import('../wasm/sqlite.ts');
+      const codec = await sqliteCodec();
+      const schema = calculatorSchema();
+      check();
+      let image = medium.databases?.calculator;
+      function current() {
+        check();
+        if (image !== medium.databases?.calculator) throw Error('Reopen Calculator to load the latest history.');
+      }
+      return {
+        readOnly: options.readOnly,
+        check: current,
+        read(descriptor) {
+          current();
+          if (descriptor.length !== schema.length || descriptor.some((b, i) => b !== schema[i]))
+            throw Error('Incompatible Calculator schema.');
+          return image ? codec.decode(schema, from64(image)) : new Uint8Array(512);
+        },
+        write(rows) {
+          current();
+          const next = to64(codec.encode(schema, rows));
+          save({ databases: { calculator: next } });
+          image = next;
+        },
+      };
+    },
     notes(local: Store) {
       if (!options.note) return local;
       return {

@@ -109,9 +109,25 @@ export function attachCartridge(canChange: () => boolean, restart: () => Promise
     release = undefined;
   }
   function saved() {
-    if (card) message.textContent = 'Cartridge ' + card.medium.id.slice(0, 8) +
-      ' · Revision ' + card.medium.generation + '. Eject before switching devices.';
+    if (!card) return;
+    const medium = card.medium;
+    message.textContent = 'Cartridge ' + medium.id.slice(0, 8) +
+      ' · Revision ' + medium.generation + '. Eject before switching devices.';
+    element('card-calculator').hidden = !card.options.database;
+    if (card.options.database) {
+      button('card-download-database').hidden = !medium.databases?.calculator;
+      element('card-database-status').textContent = card.options.readOnly
+        ? 'Read-only cartridge. New results will not be saved.'
+        : medium.databases?.calculator ? 'SQLite on cartridge · Last 10 operations.'
+        : 'First calculation creates a new database on the cartridge. Your local history stays on this device.';
+    }
   }
+
+  button('card-download-database').onclick = () => run(() => {
+    if (!card?.options.database) return;
+    const image = card.medium.databases?.calculator;
+    if (image) download('calculator.sqlite', from64(image));
+  });
 
   toggle.onclick = () => run(async () => {
     if (card) {
@@ -120,7 +136,8 @@ export function attachCartridge(canChange: () => boolean, restart: () => Promise
       message.textContent = 'Ejected. Local apps and data are active. Choose another device or export this cartridge.';
     } else {
       const options = { apps: input('card-apps').checked, note: input('card-note').checked,
-        organizer: input('card-organizer').checked, readOnly: input('card-readonly').checked };
+        organizer: input('card-organizer').checked, database: input('card-database').checked,
+        readOnly: input('card-readonly').checked };
       validateOptions(options);
       const unlock = await acquire();
       try {

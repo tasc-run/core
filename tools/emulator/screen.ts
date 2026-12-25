@@ -6,7 +6,7 @@ import type { MountOptions, MediaFile } from '../../simulator/media.ts';
 
 type Core = 'rust' | 'tinygo';
 type Cartridge = {
-  id: string; generation: number; mounted: boolean; options: MountOptions | null;
+  id: string; generation: number; mounted: boolean; options: MountOptions | null; calculatorBytes: number;
   apps: string[]; files: (Omit<MediaFile, 'data'> & { size: number })[]; error?: string;
 };
 type App = { id: string; revision: number; requested: string[]; events?: boolean };
@@ -52,10 +52,13 @@ const choices = {
   apps: document.querySelector<HTMLInputElement>('#cart-apps')!,
   note: document.querySelector<HTMLInputElement>('#cart-note')!,
   organizer: document.querySelector<HTMLInputElement>('#cart-organizer')!,
+  database: document.querySelector<HTMLInputElement>('#cart-database')!,
   readOnly: document.querySelector<HTMLInputElement>('#cart-read-only')!,
 };
 const cartMount = document.querySelector<HTMLButtonElement>('#cart-mount')!;
 const cartEject = document.querySelector<HTMLButtonElement>('#cart-eject')!;
+const openCalculator = document.querySelector<HTMLButtonElement>('#cart-calculator')!;
+const downloadDatabase = document.querySelector<HTMLButtonElement>('#cart-download-database')!;
 const cartImport = document.querySelector<HTMLButtonElement>('#cart-import')!;
 const cartExport = document.querySelector<HTMLButtonElement>('#cart-export')!;
 const cartSource = document.querySelector<HTMLInputElement>('#cart-source')!;
@@ -251,7 +254,8 @@ function renderApps({ package: pkg, apps, device, event, launcher }: Device) {
     document.querySelector<HTMLElement>('#calculator-actions')!.hidden = guest?.id === 'ledger' || guest?.id === 'contacts';
     document.querySelector<HTMLElement>('#ledger-help')!.hidden = guest?.id !== 'ledger';
     document.querySelector<HTMLElement>('#contacts-help')!.hidden = guest?.id !== 'contacts';
-    dataAccess.textContent = event.access === 'write' ? 'Disable saving' : 'Enable saving';
+    dataAccess.textContent = portableHistory() && active?.cartridge.options?.readOnly ? 'Read-only cartridge'
+      : event.access === 'write' ? 'Disable saving' : 'Enable saving';
     document.querySelector('#guest-caption')!.textContent = ui.caption;
     document.querySelector('#guest-value')!.textContent = ui.value;
     document.querySelector('#guest-focus')!.textContent = event.error ? 'Input failed' : 'Selected ' + ui.actions[ui.focus];
@@ -393,7 +397,12 @@ function renderAgenda(a: Agenda) {
 }
 
 function mountOptions(): MountOptions {
-  return { apps: choices.apps.checked, note: choices.note.checked, organizer: choices.organizer.checked, readOnly: choices.readOnly.checked };
+  return { apps: choices.apps.checked, note: choices.note.checked, organizer: choices.organizer.checked,
+    database: choices.database.checked, readOnly: choices.readOnly.checked };
+}
+
+function portableHistory() {
+  return active?.event?.id === 'calculator' && active.cartridge.options?.database;
 }
 
 function renderCartridge({ cartridge: media, unit }: Pick<Device, 'unit' | 'cartridge'>) {
@@ -405,16 +414,26 @@ function renderCartridge({ cartridge: media, unit }: Pick<Device, 'unit' | 'cart
   document.querySelector('#cart-info')!.textContent = media.error ||
     media.id.slice(0, 8) + ' · Revision ' + media.generation + ' · ' + media.apps.join(', ');
   if (options) {
-    for (const key of Object.keys(choices) as (keyof MountOptions)[]) choices[key].checked = options[key];
+    for (const key of Object.keys(choices) as (keyof MountOptions)[]) choices[key].checked = !!options[key];
   }
   cartMount.hidden = media.mounted;
   cartEject.hidden = !media.mounted;
+  document.querySelector<HTMLElement>('#cart-database-controls')!.hidden = !options?.database;
+  const installed = active?.apps.some(app => app.id === 'calculator' && app.events);
+  const history = media.calculatorBytes ? 'SQLite · ' + media.calculatorBytes.toLocaleString() + ' bytes' : 'New history';
+  document.querySelector('#cart-database-status')!.textContent = !installed
+    ? 'Eject and install Calculator on this device in App Manager. The cartridge keeps its history.'
+    : history + ' on cartridge. ' + (options?.readOnly ? 'Read only.' :
+        portableHistory() && active?.event?.access === 'write' ? 'Saving enabled until ejection.' :
+          'Open Calculator and choose Enable saving to record calculations.');
+  openCalculator.hidden = !installed;
+  downloadDatabase.hidden = !media.calculatorBytes;
   document.querySelector<HTMLElement>('#cart-open')!.hidden = !options?.apps;
   document.querySelector<HTMLElement>('#cart-transfer')!.hidden = media.mounted;
   document.querySelector('#cart-help')!.textContent = media.mounted
     ? (options?.apps ? 'Open apps directly from the cartridge. ' : 'Open installed apps on this device. ') +
       'Eject before switching device, restarting or installing a local copy in App Manager.'
-    : 'Unchecked items use this device. The portable agenda includes appointments, alarms and tasks. To edit a portable note, allow writing in Notes before insertion. Insert on A, save, eject and insert on B.';
+    : 'Unchecked items use this device. Install Calculator on both devices before using its portable history. To edit a portable note, allow writing in Notes before insertion.';
   if (previous?.id === media.id && previous.mounted === media.mounted && previous.generation === media.generation) return;
   cartFiles.hidden = !media.files.length;
   cartFiles.replaceChildren();
@@ -437,6 +456,8 @@ function renderCartridge({ cartridge: media, unit }: Pick<Device, 'unit' | 'cart
 cartOptions.onchange = () => updateControls();
 cartMount.onclick = () => send('cart-mount', JSON.stringify(mountOptions()));
 cartEject.onclick = () => send('cart-eject');
+openCalculator.onclick = () => send('launch', 'calculator');
+downloadDatabase.onclick = () => send('cart-calculator-db');
 cartImport.onclick = () => cartSource.click();
 cartExport.onclick = () => send('cart-export');
 cartSource.onchange = () => {
@@ -473,9 +494,14 @@ function updateControls() {
     if (/^(boot-|device-|reboot$)/.test(button.dataset.key!) ||
         (mediaState?.cartridge.options?.note && /^(access-|app-)/.test(button.dataset.key!))) button.disabled = true;
   }
-  const { apps, note, organizer } = mountOptions();
+  const { apps, note, organizer, database } = mountOptions();
   cartOptions.disabled = busy || !active || !!mounted || !!active.cartridge.error;
-  cartMount.disabled = cartOptions.disabled || asleep || !(apps || note || organizer);
+  cartMount.disabled = cartOptions.disabled || asleep || !(apps || note || organizer || database);
+  openCalculator.disabled = busy || asleep || !mounted;
+  downloadDatabase.disabled = busy || !mounted;
+  const readOnly = !!(portableHistory() && active?.cartridge.options?.readOnly);
+  dataAccess.disabled = busy || asleep || readOnly;
+  if (readOnly) document.querySelector<HTMLButtonElement>('[data-key=erase-history]')!.disabled = true;
   cartEject.disabled = busy || !mounted;
   cartImport.disabled = busy || !active || !!mounted;
   cartExport.disabled = cartImport.disabled || !!active?.cartridge.error;
@@ -572,9 +598,11 @@ async function send(key: string, payload?: string | File | ArrayBuffer, digest?:
   if (busy) return;
   const switching = key.startsWith('boot-') || key.startsWith('device-');
   const media = key.startsWith('cart-');
-  const download = key === 'cart-export' || key.startsWith('cart-file-');
+  const download = key === 'cart-export' || key === 'cart-calculator-db' || key.startsWith('cart-file-');
   const managing = manager.open;
-  if (key === 'event-write' && !confirm('Allow this app to save its private progress on this device?')) return;
+  if (key === 'event-write' && !confirm(portableHistory()
+    ? 'Allow Calculator to save history on this cartridge until you eject it? Your local history stays separate.'
+    : 'Allow this app to save its private progress on this device?')) return;
   if (key === 'access-write') {
     if (!active?.package?.requested.includes('write')) return;
     const { id } = active.package;
@@ -584,7 +612,8 @@ async function send(key: string, payload?: string | File | ArrayBuffer, digest?:
   if (key === 'remove' && !confirm('Remove ' + payload + ' from this device? ' +
       (typeof payload === 'string' && organizerApps.has(payload) ? 'Shared Organizer records and pending alerts will remain.'
         : active?.apps.some(app => app.id === payload && app.events) ? 'Its private progress will be deleted.' : 'Your saved note will stay.'))) return;
-  if (key === 'erase-history' && !confirm('Clear this app’s history on the device?')) return;
+  if (key === 'erase-history' && !confirm(portableHistory()
+    ? 'Clear Calculator history on the cartridge?' : 'Clear this app’s history on the device?')) return;
   if (key === 'save' && save.disabled) return;
   if (key === 'clear') {
     if (clear.disabled || !confirm('Delete the saved note and discard any edits?')) return;
@@ -623,7 +652,7 @@ async function send(key: string, payload?: string | File | ArrayBuffer, digest?:
       cartResult.textContent = state.textContent = error.message;
       return;
     }
-    if ((media || mediaState?.cartridge.mounted) && [400, 409].includes(response.status)) {
+    if ((media || mediaState?.cartridge.mounted) && [400, 409, 422].includes(response.status)) {
       cartResult.textContent = state.textContent = (await response.text()).trim() || 'Check the cartridge and try again.';
       return;
     }
@@ -647,7 +676,8 @@ async function send(key: string, payload?: string | File | ArrayBuffer, digest?:
       anchor.href = URL.createObjectURL(await response.blob());
       // Keep arbitrary imported names from suggesting an executable download.
       const dataFile = /\.(?:png|jpe?g|gif|webp|heic|avif|pbf|mbtiles|pmtiles|sqlite3?|db|bin)$/i;
-      anchor.download = file ? file.name + (dataFile.test(file.name) ? '' : '.bin') : 'portable.tascart';
+      anchor.download = key === 'cart-calculator-db' ? 'calculator.sqlite'
+        : file ? file.name + (dataFile.test(file.name) ? '' : '.bin') : 'portable.tascart';
       anchor.click();
       window.setTimeout(() => URL.revokeObjectURL(anchor.href), 30000);
       cartResult.textContent = state.textContent = 'Download requested.';

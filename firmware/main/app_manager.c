@@ -194,7 +194,9 @@ static void close_portable(void)
 static bool launch_event(int slot)
 {
     App *app = &apps[slot];
+    AppRecord *database = cart_database(app->record.id);
     if (uncertain || app->abi != ABI_EVENTS || device_missing(app->required) ||
+        (database && !cart_database_trusted(app->record.pin)) ||
         !(app->record.grants & DATA_READ)) return false;
     if (guest.slot == slot) return true;
     close_portable();
@@ -203,8 +205,10 @@ static bool launch_event(int slot)
     if (!open_package(slot, app, &package, &owned)) return false;
     int previous;
     EventFrame frame;
-    Vm *vm = prepare_event(&package, &app->record, &frame, slot, &previous);
-    if (!vm || !compatible_database(&app->record, vm)) {
+    const AppRecord *record = database ? database : &app->record;
+    Vm *vm = prepare_event(&package, record, &frame, slot, &previous);
+    if (!vm || !compatible_database(record, vm) ||
+        (database && memcmp(event_vm_schema(vm), &database->database.schema, sizeof(DbSchema)))) {
         vm_free(vm);
         free(owned);
         if (previous >= 0) launch_event(previous);
@@ -346,13 +350,29 @@ static bool commit(int slot, const AppRecord *record)
 
 static bool event_writable(void)
 {
-    return !uncertain && guest.slot >= 0 && (apps[guest.slot].record.grants & DATA_WRITE) &&
-           (apps[guest.slot].requested & DATA_WRITE);
+    if (uncertain || guest.slot < 0) return false;
+    const App *app = &apps[guest.slot];
+    const AppRecord *database = cart_database(app->record.id);
+    return ((database ? database : &app->record)->grants & app->requested & DATA_WRITE) != 0;
 }
 
 static bool checkpoint(App *app, uint32_t state, uint8_t grants)
 {
     const uint8_t *data = event_vm_data(guest.vm);
+    AppRecord *database = cart_database(app->record.id);
+    if (database) {
+        // Never stage a device bank, persist grants or advance local state.
+        // The guest can only reach the database bound to its verified ID.
+        if (cart_flags() & CART_READ_ONLY) return false;
+        if ((!database->database.length || event_vm_dirty(guest.vm, database->data)) &&
+            !cart_save_database(data)) {
+            event_vm_restore_rows(guest.vm, database->data);
+            return false;
+        }
+        database->state = state;
+        database->grants = grants;
+        return true;
+    }
     const bool dirty = event_vm_dirty(guest.vm, app->record.data);
     if (app->record.grants == grants && app->record.state == state && !dirty) return true;
     AppRecord changed = app->record;
@@ -393,6 +413,11 @@ bool event_access(bool write)
     if (device_missing(app->required) || (write && !(app->requested & DATA_WRITE))) return false;
     if (write == event_writable()) return true;
     if (write) return checkpoint(app, guest.frame.state, DATA_ALL);
+    AppRecord *database = cart_database(app->record.id);
+    if (database) {
+        database->grants = DATA_READ;
+        return true;
+    }
     AppRecord changed = app->record;
     changed.grants = DATA_READ;
     if (!commit(guest.slot, &changed)) return false;
@@ -403,9 +428,14 @@ bool event_access(bool write)
 bool event_action(unsigned event, unsigned value)
 {
     if (!guest.vm || !event || uncertain) return false;
-    EventFrame next;
-    if (!event_vm_step(guest.vm, event, value, guest.frame.state, &next)) return false;
     App *app = &apps[guest.slot];
+    AppRecord *database = cart_database(app->record.id);
+    const bool read_only = database && (cart_flags() & CART_READ_ONLY);
+    if (read_only && event == EVENT_ERASE_HISTORY) return false;
+    EventFrame next;
+    bool ok = event_vm_step(guest.vm, event, value, guest.frame.state, &next);
+    if (read_only) event_vm_restore_rows(guest.vm, database->data);
+    if (!ok) return false;
     if (guest.frame.page.layout.count) {
         if (memcmp(&next.page.layout, &guest.frame.page.layout, sizeof(WidgetLayout))) return false;
         next.page.focus = guest.frame.page.focus;
@@ -750,7 +780,8 @@ bool manager_command(char *args, const char *current, char *restored)
             activate_event(-1, NULL, NULL, (EventFrame){0});
             memset(clipboard, 0, sizeof clipboard);
         }
-    } else if (cart_flags()) error = "Eject cartridge first";
+    } else if (cart_flags() && (strncmp(args, "launch ", 7) || !cart_database(args + 7)))
+        error = "Eject cartridge first";
     else if (!strncmp(args, "install ", 8)) error = begin(args + 8, false);
     else if (!strncmp(args, "update ", 7)) error = begin(args + 7, true);
     else if (!strncmp(args, "data ", 5)) error = append(args + 5);
@@ -764,6 +795,8 @@ bool manager_command(char *args, const char *current, char *restored)
         } else if (!strncmp(args, "launch ", 7)) {
             int slot = find(args + 7);
             if (slot >= 0) error = requirements(&apps[slot]);
+            if (cart_flags() && (slot < 0 || apps[slot].abi != ABI_EVENTS))
+                error = "Install Calculator before insertion";
             if (!error && slot >= 0 && apps[slot].abi == ABI_EVENTS) {
                 selected_event = launch_event(slot);
                 if (!selected_event) error = "Cannot launch app";

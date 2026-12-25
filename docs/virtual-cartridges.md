@@ -6,7 +6,7 @@ A and B are separate devices. Switching between Rust and TinyGo changes the Core
 
 ## Try a round trip
 
-1. On Device A, save “Desk” in Notes before inserting anything. In **Virtual cartridge**, keep the three source options checked and choose **Insert cartridge**.
+1. On Device A, save “Desk” in Notes before inserting anything. In **Virtual cartridge**, keep the three default sources checked and choose **Insert cartridge**.
 2. Open Notes and save “On the train”. Open **Tasks** from the cartridge, approve its release, add “Buy a ticket” and choose **No due**. Calendar and Clock are available on the same cartridge. Opening these guests uses no local installation slot.
 3. Save edits and choose **Eject**. Reopen Notes to see “Desk”. Local Organizer records and notifications are active again. A portable reminder stays with its agenda.
 4. Select **Device B** and switch to the other Core. Insert the same cartridge. Check the note and review the permission request for Tasks. Mark the task done and save a new note.
@@ -21,6 +21,7 @@ The [profile demo](https://sim.tasc.run/) with Essential and Focus is a separate
 | Use cartridge apps | Run the three reviewed releases from the cartridge | Use the selected device’s local Organizer packages |
 | Portable note | Open the note on the cartridge using bundled Notes | Open the local note |
 | Portable agenda | Use the cartridge’s 32 shared records for appointments, alarms, timers and tasks | Use the local system agenda |
+| Calculator history | Let installed Calculator open its own SQLite history on the cartridge | Use the local history |
 | Read only | Block writes to the selected portable data and files | Permit writes subject to app access and storage availability |
 
 Select at least one source. A read-only agenda offers **Read** at launch. Eject and insert again without **Read only** to allow changes. These choices do not move or merge existing data. The experiment selects one note (512 UTF-8 bytes) and one agenda at a time. It does not combine several calendars in a single view. An app can operate on local data while its executable travels, or the reverse. Only reviewed Organizer releases can access a portable agenda. Access granted for a cartridge app or agenda expires on ejection. The local language, display settings and clock stay on the device. Notes follows its local access policy.
@@ -29,7 +30,22 @@ Select at least one source. A read-only agenda offers **Read** at launch. Eject 
 
 In the simulator, **Organizer packages** changes local availability. For example, remove the local copy of Tasks, run Tasks from the cartridge and then install Tasks on that device. In QEMU, eject first and choose **App Manager → Organizer** to install a reviewed package. You can also use **Choose .tasc file** for a trusted local app. Inserting a cartridge never upgrades or removes an installed package.
 
-To use locally installed Calendar with portable data, clear **Use cartridge apps**, select **Portable agenda** and insert. With a missing local package, eject and install it, or select the cartridge releases. Existing Notes, Calculator, Contacts and Ledger installations are unaffected. Their private application databases remain device-local.
+To use locally installed Calendar with portable data, clear **Use cartridge apps**, select **Portable agenda** and insert. With a missing local package, eject and install it, or select the cartridge releases. Existing installations are unaffected. Calculator history can be selected independently.
+
+## Take Calculator history to another device
+
+Calculator runs on each device. Select **Calculator history** on insertion to give the installed app its private SQLite database on the cartridge. This works independently of the three Organizer packages, the note and the agenda. A new database starts empty. Existing device history is neither copied nor merged.
+
+1. In [System Core](https://sim.tasc.run/core/#cartridge-lab), select Device A and Rust. With the cartridge ejected, choose **Calculator history**. You can clear the other sources. Choose **Insert cartridge** and open Calculator from the cartridge panel.
+2. Enter `6 × 7 =`. The browser saves automatically. Choose **Older** to see 42, then **Eject**. Local Calculator history is active again.
+3. Switch to Device B and TinyGo. Insert and open Calculator. Check 42, press **C** and enter `12 + 3 =`. Eject, return to A, insert and open Calculator. Choose **Older** twice to see 15 and 42.
+4. To inspect the standalone database, choose **Download SQLite** while mounted. To move the complete cartridge between environments, eject and use **Export**, then **Import**. Keep the latest export and edit only one copy. A SQLite attachment uploaded with **Add SQLite** stays a passive file.
+
+In the [local monitor](http://127.0.0.1:4178/), install **Calculator · Rust v5** on A and **Calculator · Go v6** on B through **App Manager** before insertion. Either package works with either Core. Select **Calculator history**, insert and choose **Open Calculator**. Reading is available immediately. Choose **Enable saving** before entering a calculation to allow portable writes for this insertion. No local permission transfers to the cartridge. **Read only** still permits calculations and browsing. It prevents saving and clearing history.
+
+The first portable database write upgrades the exported file from `TASCART/1` to `TASCART/2`. In QEMU enabling saving can create an empty database. Older builds cannot read version 2. Keep a version 1 backup before starting. The [database contract](https://github.com/tasc-run/specs/blob/main/decisions/0011-portable-sqlite.md) currently covers Calculator’s ten history rows and one counter. Contacts, Ledger, the clipboard and live input stay on the device.
+
+Run `pnpm firmware:portable-db` in Workspace after building both images. [The test](../tools/emulator/portable-db.mjs) exercises both Core orders, local isolation, a cold boot on A, read-only media, a browser Wasm write and an independent SQLite integrity check.
 
 ## Move a file between the simulator and QEMU
 

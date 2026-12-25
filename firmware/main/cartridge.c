@@ -11,13 +11,17 @@
 // The USB/UART monitor supplies an image, never an address or a local slot.
 // Pin the same reviewed builds as the simulator. A digest sent by the media
 // alone is not a trusted publisher identity.
-enum { CALENDAR_APP, CLOCK_APP, TASKS_APP, NOTE_FILE, ORGANIZER_FILE, FILES };
-static const char *const names[FILES] = {"calendar", "clock", "tasks", "note", "organizer"};
+enum { CALENDAR_APP, CLOCK_APP, TASKS_APP, NOTE_FILE, ORGANIZER_FILE, DATABASE_FILE, FILES };
+static const char *const names[FILES] = {"calendar", "clock", "tasks", "note", "organizer", "calculator"};
 static const char *const releases[] = {
     "4e46c296a69464e64d9a360086ac76f0f5b33b348e139048f5c4d874400b2dd6",
     "84a8d1ac77728a18c79fa6939db048923c522610903708b4bc0730140c0b40e0",
     "9c5a8cc4c7173e0e6d8639562728484fcc0637f64255a1936fc3987e25d4b211"
 };
+// Validate the schema even on a device with no Calculator installed.
+// Both reviewed packages expose this exact zero-padded SDK descriptor.
+static const uint8_t calculator_schema[sizeof(DbSchema)] =
+    "SQL2\2\2\0\0\1\12\4history\0\1operator\0\3lhs\0\3rhs\0\3result\0\2\1\1stats\0\2completed";
 
 typedef struct {
     unsigned flags, complete;
@@ -28,6 +32,8 @@ typedef struct {
     // Before mount this holds the validated incoming rows. While mounted it
     // holds the untouched local rows so eject cannot fail for lack of heap.
     uint8_t records[ORG_BYTES], prefs[ORG_PREFS];
+    AppRecord *database;
+    uint8_t *image;
     unsigned file;
     size_t length, used;
     uint8_t *target, hash[PACKAGE_DIGEST];
@@ -40,9 +46,29 @@ void cart_abort(void)
 {
     if (!media || media->mounted) return;
     for (unsigned i = 0; i < NOTE_FILE; ++i) free(media->apps[i]);
+    free(media->database);
+    free(media->image);
     memset(media, 0, sizeof *media);
     free(media);
     media = NULL;
+}
+
+AppRecord *cart_database(const char *id)
+{
+    return (cart_flags() & CART_DATABASE) && !strcmp(id, names[DATABASE_FILE]) ? media->database : NULL;
+}
+
+bool cart_database_trusted(const uint8_t *pin)
+{
+    static const char *const packages[] = {
+        "becb262e36ae1a01056e12679fd1c0127140d6207a21473d1c3f87c337aaf3c0",
+        "931d78ecda8ce42002b41dc7f756c962efad26753f4ed5a5d322bc10b4284365"
+    };
+    uint8_t reviewed[PACKAGE_DIGEST];
+    for (unsigned i = 0; i < sizeof packages / sizeof packages[0]; i++)
+        if (package_hex(packages[i], reviewed, sizeof reviewed) && !memcmp(reviewed, pin, sizeof reviewed))
+            return true;
+    return false;
 }
 
 bool cart_trusted(unsigned kind, const uint8_t *pin)
@@ -70,6 +96,19 @@ static bool validate(void)
                package.abi == ABI_EVENTS;
     }
     if (!package_matches(media->target, media->length, media->hash)) return false;
+    if (i == DATABASE_FILE) {
+        AppRecord *db = media->database;
+        if (!db_decode(&db->database.schema, db->data, media->image, media->length)) return false;
+        // Recreate the canonical image in the same scratch buffer. Extra
+        // schema objects, trailing bytes and alternate layouts never mount.
+        memset(media->image, 0, DB_LIMIT + DB_PADDING);
+        size_t size = db_encode(&db->database.schema, db->data, media->image);
+        if (size != media->length || !package_matches(media->image, size, media->hash)) return false;
+        db->database.length = size;
+        free(media->image);
+        media->image = NULL;
+        return true;
+    }
     if (i == NOTE_FILE) {
         // Use the selected Core's UTF-8/control-character validation.
         CoreState state;
@@ -112,6 +151,10 @@ static const char *file(char *args)
     } else if (i == NOTE_FILE) {
         if (!(media->flags & CART_NOTE) || n > NOTE_BYTES) return "Invalid cartridge note";
         media->target = (uint8_t *)media->note;
+    } else if (i == DATABASE_FILE) {
+        if (!media->database || !n || n > DB_LIMIT || n % DB_BLOCK) return "Invalid cartridge database";
+        media->target = media->image = calloc(1, DB_LIMIT + DB_PADDING);
+        if (!media->target) return "Insufficient cartridge RAM";
     } else {
         if (!(media->flags & CART_ORGANIZER) || n != ORG_BYTES) return "Invalid cartridge records";
         media->target = media->records;
@@ -195,10 +238,18 @@ const char *cart_command(char *command, bool trusted_notes, const char *current,
         const char *s = command + 6;
         if (!*s || strlen(s) > 2 || strspn(s, "0123456789") != strlen(s)) return "Invalid cartridge flags";
         unsigned flags = strtoul(s, NULL, 10);
-        if (flags > 15 || !(flags & (CART_APPS | CART_NOTE | CART_ORGANIZER))) return "Invalid cartridge flags";
+        const unsigned sources = CART_APPS | CART_NOTE | CART_ORGANIZER | CART_DATABASE;
+        if ((flags & ~(sources | CART_READ_ONLY)) || !(flags & sources)) return "Invalid cartridge flags";
         media = calloc(1, sizeof *media);
         if (!media) return "Insufficient cartridge RAM";
         media->flags = flags;
+        if (flags & CART_DATABASE) {
+            AppRecord *db = media->database = calloc(1, sizeof *db);
+            if (!db) { cart_abort(); return "Insufficient cartridge RAM"; }
+            db->format = RECORD_SQLITE;
+            db->grants = DATA_READ;
+            memcpy(&db->database.schema, calculator_schema, sizeof calculator_schema);
+        }
         return NULL;
     }
     if (!media) return "No cartridge transfer";
@@ -238,6 +289,22 @@ static void emit(const char *id, const uint8_t *data, size_t size)
 }
 
 void cart_read_note(char *text) { strcpy(text, media->note); }
+
+bool cart_save_database(const uint8_t *rows)
+{
+    if (!(cart_flags() & CART_DATABASE) || (cart_flags() & CART_READ_ONLY)) return false;
+    AppRecord *db = media->database;
+    uint8_t *image = calloc(1, DB_LIMIT + DB_PADDING);
+    if (!image) return false;
+    size_t size = db_encode(&db->database.schema, rows, image);
+    if (size) {
+        emit(names[DATABASE_FILE], image, size);
+        db->database.length = size;
+        memcpy(db->data, rows, DB_VIEW);
+    }
+    free(image);
+    return size != 0;
+}
 
 bool cart_save_note(const char *text)
 {

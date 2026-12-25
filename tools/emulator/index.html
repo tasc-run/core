@@ -58,11 +58,19 @@
           <label><input id="cart-apps" type="checkbox" checked> Use cartridge apps</label>
           <label><input id="cart-note" type="checkbox" checked> Portable note</label>
           <label><input id="cart-organizer" type="checkbox" checked> Portable agenda</label>
+          <label><input id="cart-database" type="checkbox"> Calculator history</label>
           <label><input id="cart-read-only" type="checkbox"> Read only</label>
         </fieldset>
         <p id="cart-help" class="core-hint"></p>
         <button id="cart-mount" disabled>Insert cartridge</button>
         <button id="cart-eject" hidden disabled>Eject</button>
+        <div id="cart-database-controls" hidden>
+          <p id="cart-database-status" class="core-hint"></p>
+          <div class="shortcuts">
+            <button id="cart-calculator" disabled>Open Calculator</button>
+            <button id="cart-download-database" hidden>Download SQLite</button>
+          </div>
+        </div>
         <div class="organizer-examples" id="cart-open" hidden>
           <button data-key="calendar">Calendar</button>
           <button data-key="alarms">Clock</button>

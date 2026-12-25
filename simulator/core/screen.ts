@@ -260,7 +260,9 @@ async function selectApp(name: string, language: Release) {
   render();
   try {
     const selected = name === 'ledger' || name === 'contacts' ? name : 'calculator';
-    const app = await loadWidget(selected, language, enabled, store ?? null);
+    const backend = selected === 'calculator' && slot.card?.options.database
+      ? await slot.card.calculatorDatabase() : store ?? null;
+    const app = await loadWidget(selected, language, enabled, backend);
     widget = { app, focus: 0, name: selected };
     widgetLanguage = language;
     guest = undefined;
@@ -368,7 +370,8 @@ for (const item of appChoices) item.onclick = () =>
 for (const item of document.querySelectorAll<HTMLButtonElement>('[data-history]')) {
   item.onclick = () => {
     const action = item.dataset.history as HistoryAction;
-    if (action === 'erase-history' && !confirm('Clear Calculator history on this browser?')) return;
+    const target = slot.card?.options.database ? 'the cartridge' : 'Device ' + slot.device;
+    if (action === 'erase-history' && !confirm('Clear Calculator history on ' + target + '?')) return;
     applyWidget(app => app.history(action));
   };
 }
@@ -528,6 +531,8 @@ function render(focus = false) {
   } else contactInput.value = '';
   element('contacts-help').hidden = !contacts;
   element('widget-actions').hidden = widget?.name !== 'calculator' || state?.page !== 'Timer';
+  const portable = widget?.name === 'calculator' && slot.card?.options.database;
+  document.querySelector<HTMLButtonElement>('[data-history="erase-history"]')!.disabled = !!(portable && slot.card?.options.readOnly);
   element('ledger-help').hidden = !ledger || state?.page !== 'Timer';
   const releases = element('widget-releases');
   releases.setAttribute('aria-label', (widget?.app.title ?? 'App') + ' package');
@@ -578,7 +583,8 @@ function render(focus = false) {
     state.page === 'Power' ? 'Auto saver starts at 10% or less when unplugged. Saver suspends sensor access.' :
     state.page === 'Device' ? 'Use Prev and Next to inspect all five groups. Virtual inputs and services are listed in Hardware lab.' :
     state.page === 'Timer' && widget ? widget.app.title + ' · ' + versions[widgetLanguage === 'go' ? 1 : 0].replace(' · ', ' ') +
-      (widget.app.persistent ? (contacts ? '. Up to 64 contacts saved in this browser.' :
+      (portable ? slot.card?.options.readOnly ? ' · Read-only history on cartridge.' : ' · SQLite history on cartridge.' :
+        widget.app.persistent ? (contacts ? '. Up to 64 contacts saved in this browser.' :
         ledger ? '. Sample entries saved in this browser.' : '. Last 10 operations saved in this browser.') :
         '. Session only. Reload to reconnect storage.') :
     state.page === 'Timer' ? 'Timer · ' + (release === 'go' ? 'Go v2' : 'Rust v1') +
@@ -642,6 +648,7 @@ async function start(kind: CoreKind, appName: string | null = device?.state.page
 
 function send(line: string) {
   if (!device || loading) return;
+  if (line === 'calculator') return void selectApp(line, widgetLanguage);
   if (device.state.page === 'Clock' && ['up', 'down', 'left', 'right', 'open'].includes(line))
     return clockAction(line);
   if (device.state.page === 'Calendar' && ['open','up','down','right','left','back'].includes(line))

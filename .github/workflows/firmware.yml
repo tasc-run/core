@@ -41,7 +41,7 @@ jobs:
             -v "$PWD/tools/emulator:/emulator:ro" \
             -v "$PWD/simulator:/simulator:ro" \
             -v "$PWD/examples:/examples:ro" \
-            tasc-local/firmware:dual-idf-6.1.1-sqlite-3.55.0 sh -ec 'sh test/run.sh && sh /examples/organizer/check-vm.sh && node /emulator/smoke.mjs both && TASC_FROZEN=1 node /emulator/widgets.mjs && TASC_FROZEN=1 node /emulator/sqlite.mjs && TASC_FROZEN=1 node /emulator/pages.mjs && TASC_FROZEN=1 node /emulator/capacity.mjs && TASC_FROZEN=1 node /emulator/contacts.mjs && TASC_FROZEN=1 node /emulator/calendar.mjs && TASC_FROZEN=1 node /emulator/portable.mjs'
+            tasc-local/firmware:dual-idf-6.1.1-sqlite-3.55.0 sh -ec 'sh test/run.sh && sh /examples/organizer/check-vm.sh && node /emulator/smoke.mjs both && TASC_FROZEN=1 node /emulator/widgets.mjs && TASC_FROZEN=1 node /emulator/sqlite.mjs && TASC_FROZEN=1 node /emulator/pages.mjs && TASC_FROZEN=1 node /emulator/capacity.mjs && TASC_FROZEN=1 node /emulator/contacts.mjs && TASC_FROZEN=1 node /emulator/calendar.mjs && TASC_FROZEN=1 node /emulator/portable.mjs && TASC_FROZEN=1 node /emulator/portable-db.mjs'
       - name: Save both emulator builds without writable device storage
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

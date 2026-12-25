@@ -53,7 +53,7 @@ export const limit = 512;
 
 // Hex-encoded app output is still private. Parse it for the live UI only.
 export function serialDiagnostic(line) {
-  return !/^(?:CART |AGENDA |cal-type |clk-type |NOTE |CLIP |WIDGET contacts |paste-|[0-9a-f]{60}$|PM OK$)/.test(line);
+  return !/^(?:CART |AGENDA |cal-type |clk-type |NOTE |CLIP |WIDGET (?:contacts|calculator) |paste-|[0-9a-f]{60}$|PM OK$)/.test(line);
 }
 
 const pages = ['Splash', 'Home', 'Status', 'About', 'Notes', 'Settings', 'Timer', 'Device', 'Power', 'Sleep', 'Calendar', 'Clock'];
@@ -244,7 +244,8 @@ class Console {
   }
 
   async manage(action, payload, approvedDigest) {
-    if (this.mediaWrite) throw rejected('Eject the cartridge before changing local packages');
+    const portableLaunch = this.mediaCalculator && action === 'launch' && payload?.toString('utf8') === 'calculator';
+    if (this.mediaWrite && !portableLaunch) throw rejected('Eject the cartridge before changing local packages');
     let id, revision;
     if (action === 'install' || action === 'update') {
       const bytes = Buffer.from(payload);

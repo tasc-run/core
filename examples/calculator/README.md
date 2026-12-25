@@ -25,6 +25,8 @@ Both implementations use signed fixed point with eight whole digits and six frac
 
 Choose **Enable saving** to keep the last ten completed operations across restarts and package updates. Updates reset this grant. Without a write grant, changes stay in memory. An unfinished calculation resets on restart. Calculator has no access to Notes.
 
+Enable [Calculator history on a virtual cartridge](../../docs/virtual-cartridges.md#take-calculator-history-to-another-device) to carry the same database between devices. The app can remain installed.
+
 Both releases use the same [SQLite schema](sqlite.json) and [generated row bindings](../../sdk/#private-sqlite-table). Core owns a private SQLite database for this app. Position 0 is the newest row in the `history` table. For `6 * 7 =`, the columns `operator`, `lhs`, `rhs` and `result` hold 42 (the ASCII code for *), 6000000, 7000000 and 42000000. **Older**, **Newer** and **Use result** call the generated `operations` query to select a matching row in position order, skipping entries with a zero operator.
 
 Schema version 2 adds a one-row `stats` table. Its `completed` counter starts at zero on migration and counts successful operations even after their results leave the ten-row history. It stops at 2,147,483,647. Clearing the log empties both tables.

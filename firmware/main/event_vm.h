@@ -26,6 +26,7 @@ int service_step(Vm *vm, unsigned action, uint8_t *mail);
 unsigned event_vm_page(const Vm *vm);
 bool event_vm_dirty(const Vm *vm, const uint8_t *first);
 void event_vm_saved(Vm *vm);
+void event_vm_restore_rows(Vm *vm, const uint8_t *rows);
 const uint8_t *event_vm_data(const Vm *vm);
 uint8_t *event_vm_clipboard(Vm *vm);
 const DbSchema *event_vm_schema(const Vm *vm);

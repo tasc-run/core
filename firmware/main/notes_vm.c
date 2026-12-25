@@ -502,6 +502,11 @@ void event_vm_saved(Vm *vm)
     if (vm->cursor) memcpy(vm->cursor->clean, vm->data, DB_VIEW);
 }
 
+void event_vm_restore_rows(Vm *vm, const uint8_t *rows)
+{
+    if (vm->data && !vm->cursor) memcpy(vm->data, rows, DB_VIEW);
+}
+
 Vm *event_vm_new(const Package *package, uint32_t saved, const uint8_t *data, EventFrame *out,
                  unsigned slot, ReadPage read_page, bool *pressure)
 {

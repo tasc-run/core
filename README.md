@@ -28,7 +28,7 @@ The [device profile](firmware/drivers/) identifies the LILYGO T-Deck Pro. Open *
 
 [Tasc UI](firmware/fonts/) draws Home, Status, About, Notes, Settings, Date & time, Organizer, Timer and Calculator with one 240 × 320 monochrome renderer in the Core simulator and local QEMU. Open **Home → Settings** to choose 12, 14, 15 or 17 px for Tasc Terminal and a System, Light or Dark theme. Both settings survive restarts and Core switches. Open **Device** to check what an app can use and **Power** to control sensor access or try simulated sleep. The [native controls](firmware/main/ui.md) and [Astro components](https://github.com/tasc-run/web/tree/main/src/components) share a [design contract](src/ui/components.json). General TSX composition and physical e-paper tests remain open.
 
-Use [Virtual cartridge](https://sim.tasc.run/core/#cartridge-lab) to take Calendar, Clock and Tasks from Device A to B. Select the app source and data separately. Local installation remains available. [Try the round trip in the simulator and local QEMU](docs/virtual-cartridges.md).
+Use [Virtual cartridge](https://sim.tasc.run/core/#cartridge-lab) to take Calendar, Clock and Tasks from Device A to B. Select the app source and data separately. Installed Calculator can open its [private SQLite history on the cartridge](docs/virtual-cartridges.md#take-calculator-history-to-another-device). Local installation remains available. [Try the round trip in the simulator and local QEMU](docs/virtual-cartridges.md).
 
 ## Development
 
