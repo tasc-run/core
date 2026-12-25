@@ -318,14 +318,14 @@ static void check_cartridge(const NotesStorage *drivers)
     assert(manager_command("cart begin 4", text, restored)); // Recover the VM heap before transfer.
     assert(!manager_command("cart abort", restored, text));
     assert(manager_command("launch calendar", stored, text));
-    assert(manager_command("cart begin 4", text, restored));
+    assert(manager_command("cart begin 12", text, restored));
     cart_file("organizer", (uint8_t[ORG_BYTES]){0}, ORG_BYTES, false);
     assert(manager_command("cart mount", stored, text));
     org_time(30500000, 1);
     org_open(1);
     assert(org_page() == ORG_CONSENT && !org_count());
     org_action(3);
-    assert(org_page() == ORG_APP);
+    assert(org_page() == ORG_APP && org_preferences()[8] == 1);
     assert(manager_command("cart eject", text, restored) && org_count() == 1);
     assert(manager_command("launch calendar", stored, text));
     assert(manager_command("remove calendar", stored, text));

@@ -573,7 +573,7 @@ function render(focus = false) {
   }
   status.textContent = state.page === 'Sleep' ? 'Asleep. Press a key or tap the display to wake.' :
     state.page === 'Calendar' ? 'Organizer · ' + (slot.card?.options.organizer ?
-      slot.card.options.readOnly ? 'Read-only agenda. Choose Read. Changes cannot be saved.' : 'Portable agenda.' :
+      slot.card.options.readOnly ? 'Read-only agenda. Eject to change the access mode.' : 'Portable agenda.' :
       'Device ' + slot.device + '.') + ' 32 shared records. Use sample data only. Browser storage is unencrypted.' :
     state.page === 'Power' ? 'Auto saver starts at 10% or less when unplugged. Saver suspends sensor access.' :
     state.page === 'Device' ? 'Use Prev and Next to inspect all five groups. Virtual inputs and services are listed in Hardware lab.' :

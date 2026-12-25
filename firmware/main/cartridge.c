@@ -174,6 +174,7 @@ static void switch_media(bool mount, const char *current, char *restored)
     memset(org_mail(), 0, ORG_MAIL);
     memset(org_text(), 0, 80);
     org_reset(1);
+    if (mount && (media->flags & CART_ORGANIZER) && (media->flags & CART_READ_ONLY)) org_read_only();
     media->mounted = mount;
     if (!mount) cart_abort();
 }

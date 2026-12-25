@@ -9,7 +9,7 @@ enum { IT, TWELVE, DAY_FIRST, SUNDAY, QUIET, WAKE, PRIORITY, OPTIONS };
 enum { LEFT = 2, ENTER, RIGHT, UP, DOWN, BACK };
 static uint8_t records[ORG_BYTES], prefs[ORG_PREFS], mail[ORG_MAIL], text[80], pin[32];
 static unsigned page, kind, focus, due, now, seconds, result, saved, selected;
-static bool available, history, failed;
+static bool available, history, failed, read_only;
 static const char *reason;
 #define SAY(a,b) (prefs[IT] ? (b) : (a))
 #define LINE(i) ((char *)mail + ORG_LINES + (i) * 64)
@@ -74,6 +74,7 @@ unsigned org_count(void)
 unsigned org_reset(unsigned ready)
 {
     available = ready;
+    read_only = false;
     due = page = kind = focus = selected = result = saved = now = seconds = 0;
     history = failed = false;
     for (unsigned i = 0; i < PRIORITY; ++i) if (prefs[i] > 1) available = false;
@@ -83,6 +84,14 @@ unsigned org_reset(unsigned ready)
         if (row(i)[4] && !org_valid_record(row(i))) available = false;
     if (!available) clear(prefs, ORG_PREFS);
     return available;
+}
+// Mount policy is transient. A device preference must never enable writes
+// to this medium, even if a previously granted package is still available.
+void org_read_only(void)
+{
+    read_only = true;
+    for (unsigned i = 1; i <= 3; ++i) grant(i)[0] &= READ;
+    refresh();
 }
 uint8_t *org_records(void) { return records; }
 uint8_t *org_preferences(void) { return prefs; }
@@ -305,7 +314,16 @@ static void draw(void)
         char id[17] = {0};
         for (unsigned i = 0; i < 8; ++i) { id[i*2] = hex[pin[i]>>4]; id[i*2+1] = hex[pin[i]&15]; }
         append(2, id);
-        if (page == ORG_CONSENT) {
+        if (read_only) {
+            append(4, SAY("Read-only cartridge","Solo lettura"));
+            if (page == ORG_CONSENT) {
+                append(5, SAY("Read this category?", "Aprire la categoria?"));
+                keys(back, SAY("Read","Leggi"), "");
+            } else {
+                append(6, SAY("Read ","Lettura ")); append(6, yn[grant(kind)[0] & READ]);
+                keys("", SAY("Toggle","Cambia"), next);
+            }
+        } else if (page == ORG_CONSENT) {
             append(4, SAY("Read, write and send","Lettura, scrittura"));
             append(5, SAY("notifications?","e notifiche?"));
             append(7, SAY("This app category only","Solo questa categoria"));
@@ -377,6 +395,10 @@ static void guest(unsigned action)
         if (op == 0) {
             for (unsigned i = 0; i < 12; ++i) LINE(i)[63] = 0;
             if (mail[3297] > 2) mail[3297] = 0;
+            if (pass && read_only) {
+                LINE(8)[0] = 0;
+                append(8, SAY("Read-only cartridge","Solo lettura"));
+            }
             return;
         }
         if (op == 3) { page = ORG_MENU; focus = kind - 1; draw(); return; }
@@ -443,9 +465,9 @@ unsigned org_action(unsigned action)
             if (focus == 0 && !(next & READ)) next = 0;
             if (focus && next) next |= READ;
             change(grant(kind), next, false);
-        } else focus = choose(focus, 3, action == LEFT ? DOWN : action);
+        } else if (!read_only) focus = choose(focus, 3, action == LEFT ? DOWN : action);
     } else if (page == ORG_CONSENT && (action == ENTER || action == RIGHT)) {
-        if (change(grant(kind), action == ENTER ? 7 : READ, true)) { page = ORG_APP; guest(1); return 0; }
+        if (change(grant(kind), !read_only && action == ENTER ? 7 : READ, true)) { page = ORG_APP; guest(1); return 0; }
     } else if (page == ORG_INBOX) inbox(action);
     draw();
     return 0;

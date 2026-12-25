@@ -126,12 +126,19 @@ for (const primary of ['rust', 'tinygo'] as const) {
     other.core.command('notes');
     assert.throws(() => other.core.save('rejected'), /unconfirmed/);
     other.app.enter('calendar');
+    assert.match(other.app.view().labels.join(' '), /Read.only cartridge/i);
+    assert.ok(!other.app.view().labels.includes('Allow'));
     other.app.action('open');
+    assert.equal(locked.grants[0], 1);
     assert.match(other.app.view().labels.join(' '), /Viaggio/);
     other.app.enter('alarms');
     for (const key of ['open', 'org-left', 'cal-type', 'open', 'open', 'open', 'open', 'open'])
       other.app.action(key, 'Alarm');
     assert.equal(other.app.count, 1);
+    other.app.enter('tasks');
+    for (const key of ['open', 'org-left', 'cal-type', 'open', 'org-left'])
+      other.app.action(key, 'Blocked');
+    assert.match(other.app.view().labels.join(' '), /Read.only cartridge/i);
     assert.throws(() => locked.saveFiles([]), /Read-only/);
     assert.equal(storage.getItem(mediaKey), snapshot);
   });

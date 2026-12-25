@@ -63,7 +63,7 @@ async function release(bytes: ArrayBuffer, index: number) {
 }
 
 type Service = {
-  memory: WebAssembly.Memory; org_reset(ready: number): number;
+  memory: WebAssembly.Memory; org_reset(ready: number): number; org_read_only(): void;
   org_records(): number; org_preferences(): number; org_mail(): number; org_text(): number;
   org_time(utc: number, seconds: number): number; org_open(target: number): void;
   org_action(action: number): number; org_page(): number; org_mode(): number;
@@ -176,6 +176,7 @@ export async function organizer(core: Core, storage: Port | undefined, clock: Re
       records.set(portable.records);
     }
     if (!service.org_reset(1)) throw Error('Invalid portable agenda.');
+    if (portable?.options.readOnly) service.org_read_only();
   }
   function tick(stamp: string, seconds = Math.floor(performance.now()/1000)) {
     service.org_time(core.minute(stamp), seconds);

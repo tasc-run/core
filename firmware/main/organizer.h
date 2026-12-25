@@ -21,6 +21,7 @@ unsigned org_focus(void);
 unsigned org_wake(void);
 unsigned org_language(void);
 unsigned org_reset(unsigned ready);
+void org_read_only(void);
 unsigned org_time(unsigned utc, unsigned seconds);
 // target 0 launcher, 1..3 guest, 4 notifications, 5 settings, 6 current package.
 void org_open(unsigned target);

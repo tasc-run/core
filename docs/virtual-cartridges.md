@@ -23,7 +23,7 @@ The [profile demo](https://sim.tasc.run/) with Essential and Focus is a separate
 | Portable agenda | Use the cartridge’s 32 shared records for appointments, alarms, timers and tasks | Use the local system agenda |
 | Read only | Block writes to the selected portable data and files | Permit writes subject to app access and storage availability |
 
-Select at least one source. These choices do not move or merge existing data. The experiment selects one note (512 UTF-8 bytes) and one agenda at a time. It does not combine several calendars in a single view. An app can operate on local data while its executable travels, or the reverse. Only reviewed Organizer releases can access a portable agenda. Access granted for a cartridge app or agenda expires on ejection. The local language, display settings and clock stay on the device. Notes follows its local access policy.
+Select at least one source. A read-only agenda offers **Read** at launch. Eject and insert again without **Read only** to allow changes. These choices do not move or merge existing data. The experiment selects one note (512 UTF-8 bytes) and one agenda at a time. It does not combine several calendars in a single view. An app can operate on local data while its executable travels, or the reverse. Only reviewed Organizer releases can access a portable agenda. Access granted for a cartridge app or agenda expires on ejection. The local language, display settings and clock stay on the device. Notes follows its local access policy.
 
 ### Keep the app installed
 

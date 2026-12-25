@@ -139,6 +139,8 @@ async function roundtrip(primary) {
     const snapshot = await second.export();
     await second.mount(d, { ...full, apps: false, readOnly: true });
     assert.equal((await open(d, 'calendar')).calendar.count, 2);
+    const rejected = await input(d, 'org-left', ['Blocked'], 'open', ['20280302'], 'open', ['0900'], 'open', 'open', 'open');
+    assert.equal(rejected.calendar.count, 2);
     await assert.rejects(d.snapshot('save', 'Should fail'), /read.only|did not confirm/i);
     await second.eject(d);
     assert.deepEqual(await second.export(), snapshot);
