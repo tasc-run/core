@@ -54,6 +54,7 @@ export type WidgetApp = Layout & {
   copy(): string;
   paste(input: string): ReturnType<WidgetApp['view']>;
   view(): { value: string; caption: string };
+  blocked(action: string): boolean;
   press(action: string): { value: string; caption: string };
 };
 
@@ -91,8 +92,8 @@ export async function openWidgets(bytes: ArrayBuffer, pin: string, enabled: () =
   const key = 'tasc.app.' + id + '.data.v1';
   const writable = !!(header.getUint8(6) & 2);
   const database = storage && !('getItem' in storage) ? storage : undefined;
-  if (database && (id !== 'calculator' || !Object.values(calculatorReleases).some(release => release.pin === pin)))
-    throw Error('This package cannot access the Calculator database');
+  if (database && (id !== database.owner || !Object.values(releases[database.owner]).some(release => release.pin === pin)))
+    throw Error('This package cannot access this cartridge database');
   queries.open(writable, key, storage && 'getItem' in storage ? storage : undefined, database);
   const step = widgetEvents(wasm, queries, (offset, limit) => text(memory(), offset, limit));
   let current = step(0);
@@ -105,11 +106,13 @@ export async function openWidgets(bytes: ArrayBuffer, pin: string, enabled: () =
   const descriptor = memory().slice(pointer, pointer + 144);
   const layout = readLayout(descriptor);
   const view = () => ({ ...current });
+  const blocked = (action: string) => !!database?.readOnly && id === 'contacts' && ['N', 'E', 'D'].includes(action);
   return {
-    ...layout, descriptor, view,
+    ...layout, descriptor, view, blocked,
     get persistent() { return queries.persistent; },
     press(action: string) {
       if (!layout.buttons.some(b => b.action === action)) throw Error('Unknown action');
+      if (blocked(action)) throw Error('Read-only cartridge.');
       dispatch(7, action.charCodeAt(0));
       // Each Contacts search step inspects at most four occupied slots.
       // Keep the host bound even if a package returns a stalled cursor.

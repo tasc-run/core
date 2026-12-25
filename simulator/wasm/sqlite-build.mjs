@@ -56,7 +56,7 @@ try {
   compile('sqlite.c', 'codec.o');
   const linker = join(execFileSync('rustc', ['--print', 'target-libdir'], { encoding: 'utf8' }).trim(),
     '../bin/gcc-ld/wasm-ld');
-  run(linker, ['--no-entry', '--export=db_encode', '--export=db_decode', '--export=descriptor',
+  run(linker, ['--no-entry', '--export=db_encode_pages', '--export=db_decode_pages', '--export=descriptor',
     '--export=rows', '--export=image', '--strip-all', '--gc-sections', '--stack-first', '-z', 'stack-size=131072',
     '--initial-memory=1048576', '--max-memory=1048576', '-o', 'sqlite.wasm', 'sqlite.o', 'codec.o',
     'usr/lib/wasm32-wasi/libc.a', 'usr/lib/llvm-22/lib/clang/22/lib/wasi/libclang_rt.builtins-wasm32.a']);

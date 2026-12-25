@@ -254,3 +254,129 @@ test('a damaged private database cannot open as an empty or local log', async ()
   damaged.eject();
   assert.equal((await calculator('go', storage)).history('older').value, '2');
 });
+
+const contactsOnly = { ...databaseOnly, database: false, contacts: true };
+
+function contacts(language: keyof typeof contactsReleases, storage: Parameters<typeof openWidgets>[3]) {
+  const { url, pin } = contactsReleases[language];
+  return openWidgets(read('../../examples/contacts/dist/' + url.slice(3)), pin, () => 9, storage);
+}
+
+function addContact(app: WidgetApp, name: string, phone: string) {
+  app.press('N');
+  app.paste(name);
+  app.press('K');
+  app.paste(phone);
+  return app.press('K');
+}
+
+function findContact(app: WidgetApp, name: string) {
+  app.press('F');
+  app.paste(name);
+  return app.press('K');
+}
+
+for (const primary of ['rust', 'tinygo'] as const) {
+  test(primary + ' A → B → A edits and deletes Contacts across four portable SQLite windows', async () => {
+    const { boot, storage, insert } = await lab();
+    const secondary = primary === 'rust' ? 'tinygo' : 'rust';
+    async function open(id: Device, card?: Cartridge) {
+      const { core, local } = await boot(id, id === 'A' ? primary : secondary, card);
+      core.command('timer');
+      assert.equal(core.state.page, 'Timer');
+      return contacts(id === 'A' ? 'rust' : 'go', card?.options.contacts ? await card.contactsDatabase() : local);
+    }
+    addContact(await open('A'), 'Local A', '111');
+    addContact(await open('B'), 'Local B', '222');
+    const first = insert(contactsOnly);
+    const a = await open('A', first);
+    assert.equal(first.medium.generation, 0);
+    for (let i = 1; i <= 64; i++) {
+      const n = String(i).padStart(2, '0');
+      assert.equal(addContact(a, 'Test' + n, '+100' + n).caption, '#' + n + ' Test' + n);
+    }
+    assert.equal(addContact(a, 'Overflow', '999').caption, 'Directory full');
+    assert.equal(first.medium.generation, 64);
+    assert.deepEqual(await decodeMedium(await encodeMedium(first.medium)), first.medium);
+    first.eject();
+    assert.throws(() => a.press('>'), /unavailable/);
+    const second = insert(contactsOnly);
+    const b = await open('B', second);
+    assert.deepEqual(findContact(b, 'Test64'), { caption: '*64 Test64', value: '+10064' });
+    b.press('E');
+    b.paste('B');
+    b.press('K');
+    b.paste('9');
+    assert.deepEqual(b.press('K'), { caption: '#64 Test64B', value: '+100649' });
+    assert.equal(findContact(b, 'Test17').caption, '*17 Test17');
+    b.press('D');
+    assert.equal(b.press('K').caption, 'Removed');
+    second.eject();
+    const locked = insert({ ...contactsOnly, readOnly: true });
+    const before = storage.getItem(mediaKey);
+    const back = await open('A', locked);
+    assert.equal(back.view().caption, '#01 Test01');
+    for (const action of ['N', 'E', 'D']) assert.throws(() => back.press(action), /Read-only/);
+    assert.equal(findContact(back, 'Test16').value, '+10016');
+    back.press('X');
+    assert.equal(back.press('>').caption, '#18 Test18');
+    assert.equal(findContact(back, 'Test33').value, '+10033');
+    back.press('X');
+    assert.deepEqual(findContact(back, 'Test64B'), { caption: '*64 Test64B', value: '+100649' });
+    assert.equal(storage.getItem(mediaKey), before);
+    locked.eject();
+    assert.equal((await open('A')).view().caption, '#01 Local A');
+    assert.equal((await open('B')).view().caption, '#01 Local B');
+  });
+}
+
+test('Contacts and Calculator share a cartridge with independent owners and stale handles', async () => {
+  const { insert } = await lab();
+  const local = insert(databaseOnly);
+  await assert.rejects(local.contactsDatabase(), /not selected/);
+  local.eject();
+  const card = insert({ ...databaseOnly, contacts: true });
+  const directory = await card.contactsDatabase();
+  await assert.rejects(calculator('go', directory), /cannot access/);
+  const a = await contacts('rust', directory);
+  const stale = await contacts('go', await card.contactsDatabase());
+  const calc = await calculator('rust', await card.calculatorDatabase());
+  addContact(a, 'A', '111');
+  assert.throws(() => stale.press('>'), /Reopen/);
+  const image = card.medium.databases!.contacts;
+  assert.equal(calculate(calc, '6*7'), '42');
+  assert.equal(card.medium.databases!.contacts, image);
+  const history = card.medium.databases!.calculator;
+  addContact(a, 'B', '222');
+  assert.equal(card.medium.databases!.calculator, history);
+  assert.deepEqual(await decodeMedium(await encodeMedium(card.medium)), card.medium);
+  assert.equal((await contacts('go', await card.contactsDatabase())).press('>').caption, '#02 B');
+  assert.equal((await calculator('go', await card.calculatorDatabase())).history('older').value, '42');
+});
+
+test('failed and corrupt Contacts databases never switch to local data or replace a committed image', async () => {
+  const { storage, insert } = await lab();
+  const card = insert(contactsOnly);
+  const app = await contacts('rust', await card.contactsDatabase());
+  addContact(app, 'First', '111');
+  const saved = storage.getItem(mediaKey)!;
+  const corrupted = structuredClone(card.medium);
+  card.eject();
+  const full = mount({ ...storage, setItem() { throw Error('full'); } }, saved, contactsOnly);
+  const blocked = await contacts('go', await full.contactsDatabase());
+  assert.throws(() => addContact(blocked, 'Second', '222'), /full/);
+  assert.throws(() => blocked.press('>'), /Reopen Contacts/);
+  assert.equal((await contacts('rust', await full.contactsDatabase())).press('>').caption, '#01 First');
+  assert.equal(storage.getItem(mediaKey), saved);
+  assert.equal(storage.getItem('tasc.app.contacts.data.v1'), null);
+  full.eject();
+  const bytes = from64(corrupted.databases!.contacts!);
+  bytes.fill(0, 100);
+  corrupted.databases!.contacts = to64(bytes);
+  const snapshot = JSON.stringify(corrupted);
+  storage.setItem(mediaKey, snapshot);
+  const damaged = insert(contactsOnly);
+  await assert.rejects(contacts('go', await damaged.contactsDatabase()), /SQLite/);
+  assert.equal(storage.getItem(mediaKey), snapshot);
+  assert.equal(storage.getItem('tasc.app.contacts.data.v1'), null);
+});

@@ -244,7 +244,7 @@ class Console {
   }
 
   async manage(action, payload, approvedDigest) {
-    const portableLaunch = this.mediaCalculator && action === 'launch' && payload?.toString('utf8') === 'calculator';
+    const portableLaunch = action === 'launch' && this.mediaApps?.includes(payload?.toString('utf8'));
     if (this.mediaWrite && !portableLaunch) throw rejected('Eject the cartridge before changing local packages');
     let id, revision;
     if (action === 'install' || action === 'update') {

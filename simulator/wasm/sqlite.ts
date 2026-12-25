@@ -4,8 +4,8 @@ type SQLite = {
   descriptor: WebAssembly.Global;
   rows: WebAssembly.Global;
   image: WebAssembly.Global;
-  db_encode(descriptor: number, rows: number, image: number): number;
-  db_decode(descriptor: number, rows: number, image: number, length: number): number;
+  db_encode_pages(descriptor: number, rows: number, pages: number, image: number): number;
+  db_decode_pages(descriptor: number, rows: number, pages: number, image: number, length: number): number;
 };
 
 async function binary(): Promise<ArrayBuffer> {
@@ -25,31 +25,34 @@ async function load() {
   // The module has a fixed memory size. Reuse its buffers synchronously and
   // always return an independent copy so a second app cannot change a result.
   const schema = new Uint8Array(db.memory.buffer, db.descriptor.value, 164);
-  const rows = new Uint8Array(db.memory.buffer, db.rows.value, 512);
+  const rows = new Uint8Array(db.memory.buffer, db.rows.value, 4 * 512);
   const image = new Uint8Array(db.memory.buffer, db.image.value, 16384 + 32);
 
   function prepare(descriptor: Uint8Array) {
     if (descriptor.length !== schema.length) throw Error('Invalid SQLite descriptor');
+    const pages = descriptor[3] === 0x33 ? descriptor[6] : 1;
+    if (!pages || pages * 512 > rows.length) throw Error('Unsupported SQLite page count');
     schema.set(descriptor);
     image.fill(0);
     rows.fill(0);
+    return pages;
   }
   return {
     encode(descriptor: Uint8Array, data: Uint8Array) {
-      if (data.length !== rows.length) throw Error('Invalid SQLite rows');
-      prepare(descriptor);
+      const pages = prepare(descriptor);
+      if (data.length !== pages * 512) throw Error('Invalid SQLite rows');
       rows.set(data);
-      const n = db.db_encode(schema.byteOffset, rows.byteOffset, image.byteOffset);
+      const n = db.db_encode_pages(schema.byteOffset, rows.byteOffset, pages, image.byteOffset);
       if (!n || n > 16384) throw Error('Cannot encode SQLite database');
       return image.slice(0, n);
     },
     decode(descriptor: Uint8Array, data: Uint8Array) {
       if (data.length < 512 || data.length > 16384) throw Error('Invalid SQLite image size');
-      prepare(descriptor);
+      const pages = prepare(descriptor);
       image.set(data);
-      if (!db.db_decode(schema.byteOffset, rows.byteOffset, image.byteOffset, data.length))
+      if (!db.db_decode_pages(schema.byteOffset, rows.byteOffset, pages, image.byteOffset, data.length))
         throw Error('Invalid SQLite database');
-      return rows.slice();
+      return rows.slice(0, pages * 512);
     },
   };
 }

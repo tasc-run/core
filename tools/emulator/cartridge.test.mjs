@@ -9,7 +9,7 @@ import { cartridge } from './cartridge.mjs';
 import { serialDiagnostic } from './console.mjs';
 import { compileSchema } from '../../sdk/sqlite.ts';
 import { sqliteCodec } from '../../simulator/wasm/sqlite.ts';
-import { calculatorSchema, decodeMedium, encodeMedium, MAX_MEDIA_BYTES, validateMedium, validateOptions } from '../../simulator/media.ts';
+import { calculatorSchema, contactsSchema, validateContacts, decodeMedium, encodeMedium, MAX_MEDIA_BYTES, validateMedium, validateOptions } from '../../simulator/media.ts';
 
 const options = { apps: true, note: true, organizer: true, readOnly: false };
 async function setup(t) {
@@ -114,15 +114,15 @@ test('only the pinned Calculator schema can promote v1 to v2 and the driver tran
   const line = 'CART WRITE calculator ' + image.toString('hex');
   assert.equal(serialDiagnostic(line), false);
   assert.equal(serialDiagnostic('WIDGET calculator 0 4 write 43427e 43616c 3432 36202a2037'), false);
-  assert.throws(() => cart.calculatorDatabase());
+  assert.throws(() => cart.database('calculator'));
   assert.throws(() => validateOptions({ ...selected, database: 1 }));
   await cart.mount(device, selected);
   assert.equal(commands[0], 'cart begin 16');
   assert.equal(cart.status().calculatorBytes, 0);
   await device.mediaWrite(line);
-  assert.deepEqual(cart.calculatorDatabase(), image);
+  assert.deepEqual(cart.database('calculator'), image);
   await cart.eject(device);
-  assert.equal(device.mediaCalculator, false);
+  assert.equal(device.mediaApps, undefined);
   const updated = await cart.export();
   assert.equal(bytes.subarray(0, 10).toString(), 'TASCART/1\n');
   assert.equal(updated.subarray(0, 10).toString(), 'TASCART/2\n');
@@ -138,7 +138,7 @@ test('only the pinned Calculator schema can promote v1 to v2 and the driver tran
   await cart.eject(device);
   assert.deepEqual(await cart.export(), updated);
   await cart.mount(device, options);
-  assert.throws(() => cart.calculatorDatabase());
+  assert.throws(() => cart.database('calculator'));
   await assert.rejects(device.mediaWrite(line), /unconfirmed/);
   await cart.eject(device);
   assert.deepEqual(await cart.export(), updated);
@@ -165,4 +165,57 @@ test('host rejects conflicting headers, unowned databases, malformed, altered an
   await assert.rejects(device.mediaWrite('CART WRITE calculator 00'), /unconfirmed/);
   await cart.eject(device);
   assert.deepEqual(await cart.export(), bytes);
+});
+
+test('v3 routes the selected SQLite owners independently and preserves both on an upgrade', async t => {
+  const { cart, device, medium, commands } = await setup(t);
+  const schema = compileSchema(readFileSync(new URL('../../examples/contacts/sqlite.json', import.meta.url), 'utf8'));
+  assert.deepEqual(Buffer.from(contactsSchema()), schema.bytes);
+  const db = await sqliteCodec();
+  const calculator = Buffer.from(db.encode(calculatorSchema(), new Uint8Array(512)));
+  const rows = Buffer.alloc(2048);
+  rows.write('Last', 63 * 32);
+  rows.write('+111', 63 * 32 + 16);
+  const contacts = Buffer.from(db.encode(contactsSchema(), rows));
+  const selected = { apps: false, note: false, organizer: false, contacts: true, readOnly: false };
+  await cart.mount(device, { ...selected, database: true });
+  assert.equal(commands[0], 'cart begin 48');
+  assert.deepEqual(device.mediaApps, ['calculator', 'contacts']);
+  await device.mediaWrite('CART WRITE calculator ' + calculator.toString('hex'));
+  await device.mediaWrite('CART WRITE contacts ' + contacts.toString('hex'));
+  assert.deepEqual(cart.database('calculator'), calculator);
+  assert.equal(cart.status().contactsBytes, contacts.length);
+  await device.mediaWrite('CART WRITE calculator ' + calculator.toString('hex'));
+  assert.deepEqual(cart.database('contacts'), contacts);
+  await cart.eject(device);
+  const bytes = await cart.export();
+  assert.equal(bytes.subarray(0, 10).toString(), 'TASCART/3\n');
+  const databases = { calculator: calculator.toString('base64'), contacts: contacts.toString('base64') };
+  assert.deepEqual(await decodeMedium(bytes), { ...medium, generation: 3, databases });
+  const downgraded = Buffer.from(bytes);
+  downgraded[8] = 50;
+  await assert.rejects(decodeMedium(downgraded), /version/);
+  await assert.rejects(encodeMedium({ ...medium, databases: { contacts: databases.calculator } }));
+  commands.length = 0;
+  await cart.mount(device, { ...selected, readOnly: true });
+  assert.equal(commands[0], 'cart begin 40');
+  assert.match(commands[1], /^cart file contacts /);
+  assert.deepEqual(device.mediaApps, ['contacts']);
+  assert.throws(() => cart.database('calculator'));
+  await assert.rejects(device.mediaWrite('CART WRITE contacts ' + contacts.toString('hex')), /unconfirmed/);
+  await cart.eject(device);
+  assert.deepEqual(await cart.export(), bytes);
+});
+
+test('reject invalid names, phones and hidden bytes in the last Contacts window', async t => {
+  const { medium } = await setup(t);
+  const db = await sqliteCodec();
+  for (const [name, phone] of [['', '1'], ['_', '1'], ['A ', '2'], ['B', '+'], ['C', '1+2'], ['A\0B', '1'], ['A', '1\0x']]) {
+    const rows = Buffer.alloc(2048);
+    rows.write(name, 2016);
+    rows.write(phone, 2032);
+    assert.throws(() => validateContacts(rows));
+    const contacts = Buffer.from(db.encode(contactsSchema(), rows)).toString('base64');
+    await assert.rejects(encodeMedium({ ...medium, databases: { contacts } }), /[Cc]ontact/);
+  }
 });

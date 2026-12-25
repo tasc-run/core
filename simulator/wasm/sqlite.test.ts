@@ -65,3 +65,67 @@ test('invalid images and rows cannot reuse earlier data or overwrite returned bu
   assert.deepEqual(image, original);
   assert.deepEqual(codec.decode(descriptor, image), zeros);
 });
+
+const contacts = read('../../examples/contacts/sqlite.json').toString();
+const people = compileSchema(contacts).bytes;
+
+test('Contacts stores all four windows in one SQLite table with native SQL3 bytes', async t => {
+  const codec = await sqliteCodec();
+  const rows = new Uint8Array(4 * 512);
+  for (let i = 0; i < 64; i++) {
+    const suffix = String(i).padStart(2, '0');
+    rows.set(Buffer.from('Contact ' + suffix), i * 32);
+    rows.set(Buffer.from('+39000000' + suffix), i * 32 + 16);
+  }
+  const image = codec.encode(people, rows);
+  // Same rows encoded natively by db_encode_pages with the pinned SQLite build.
+  assert.equal(sha(image), 'ad97ddfe5359885d561a9eca4461e50ff087403f9a1da747834f663e466da3d3');
+  assert.deepEqual(codec.decode(people, image), rows);
+  const dir = mkdtempSync(join(tmpdir(), 'tasc-contacts-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, 'contacts.sqlite');
+  writeFileSync(file, image);
+  const db = new DatabaseSync(file);
+  try {
+    assert.equal(db.prepare('PRAGMA integrity_check').get()?.integrity_check, 'ok');
+    assert.equal(db.prepare('PRAGMA user_version').get()?.user_version, 1);
+    const query = db.prepare('SELECT * FROM people ORDER BY position');
+    query.setReadBigInts(true);
+    const records = query.all();
+    assert.equal(records.length, 64);
+    const view = new DataView(rows.buffer);
+    records.forEach((row, i) => {
+      assert.equal(row.position, BigInt(i));
+      for (const [j, key] of ['n0', 'n1', 'p0', 'p1'].entries())
+        assert.equal(row[key], view.getBigInt64(i * 32 + j * 8, true));
+    });
+    db.exec('UPDATE people SET position = 64 WHERE position = 63');
+  } finally { db.close(); }
+  assert.throws(() => codec.decode(people, readFileSync(file)), /SQLite/);
+});
+
+test('SQL3 preserves holes and rejects mismatched window counts and nonzero padding', async () => {
+  const codec = await sqliteCodec();
+  const rows = new Uint8Array(2048);
+  for (const i of [0, 15, 16, 48, 63]) rows[i * 32] = i + 1;
+  const image = codec.encode(people, rows);
+  const decoded = codec.decode(people, image);
+  assert.deepEqual(decoded, rows);
+  assert.deepEqual(codec.encode(people, decoded), image);
+  for (const length of [512, 1536, 2047, 2049])
+    assert.throws(() => codec.encode(people, new Uint8Array(length)), /SQLite/);
+  for (const pages of [0, 5, 64]) {
+    const invalid = people.slice();
+    invalid[6] = pages;
+    assert.throws(() => codec.decode(invalid, image), /SQLite/);
+    assert.throws(() => codec.encode(invalid, rows), /SQLite/);
+  }
+  const schema = JSON.parse(contacts);
+  schema.tables[0].rows = 15;
+  const padded = compileSchema(JSON.stringify(schema)).bytes;
+  for (let page = 0; page < 4; page++) {
+    const view = new Uint8Array(2048);
+    view[page * 512 + 511] = 1;
+    assert.throws(() => codec.encode(padded, view), /SQLite/);
+  }
+});

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-import { calculatorSchema, from64, to64, validateMedium, validateOptions, type MediaFile, type Medium, type MountOptions } from '../media.ts';
+import { calculatorSchema, contactsSchema, validateContacts, from64, to64, validateMedium, validateOptions, type MediaFile, type Medium, type MountOptions } from '../media.ts';
 import type { RowDatabase } from './query.ts';
 
 export type Device = 'A' | 'B';
@@ -59,6 +59,47 @@ export function mount(storage: Store, snapshot: string, options: MountOptions, c
     medium = next;
     changed();
   }
+  async function openDatabase(owner: RowDatabase['owner']): Promise<RowDatabase> {
+    const contacts = owner === 'contacts';
+    const title = contacts ? 'Contacts' : 'Calculator';
+    if (!(contacts ? options.contacts : options.database)) throw Error(title + ' was not selected.');
+    const { sqliteCodec } = await import('../wasm/sqlite.ts');
+    const codec = await sqliteCodec();
+    const schema = contacts ? contactsSchema() : calculatorSchema();
+    check();
+    let image = medium.databases?.[owner];
+    let failed = false;
+    function current() {
+      check();
+      if (failed || image !== medium.databases?.[owner]) throw Error('Reopen ' + title + ' to load the latest data.');
+    }
+    return {
+      owner, readOnly: options.readOnly,
+      check: current,
+      read(descriptor) {
+        current();
+        if (descriptor.length !== schema.length || descriptor.some((b, i) => b !== schema[i]))
+          throw Error('Incompatible ' + title + ' schema.');
+        const rows = image ? codec.decode(schema, from64(image)) : new Uint8Array(contacts ? 2048 : 512);
+        if (contacts) validateContacts(rows);
+        return rows;
+      },
+      write(rows) {
+        current();
+        try {
+          if (contacts) validateContacts(rows);
+          const next = to64(codec.encode(schema, rows));
+          save({ databases: { ...medium.databases, [owner]: next } });
+          image = next;
+        } catch (error) {
+          // Contacts caches the selected row in guest memory before the checkpoint.
+          // Reopen on failure so a subsequent edit cannot use an uncommitted row.
+          failed = contacts;
+          throw error;
+        }
+      },
+    };
+  }
   return {
     options, grants, check,
     get medium() { check(); return medium; },
@@ -70,34 +111,8 @@ export function mount(storage: Store, snapshot: string, options: MountOptions, c
     get records() { check(); return from64(medium.organizer); },
     saveRecords(records: Uint8Array) { save({ organizer: to64(records) }); },
     saveFiles(files: Medium['files']) { save({ files }); },
-    async calculatorDatabase(): Promise<RowDatabase> {
-      if (!options.database) throw Error('Calculator history was not selected.');
-      const { sqliteCodec } = await import('../wasm/sqlite.ts');
-      const codec = await sqliteCodec();
-      const schema = calculatorSchema();
-      check();
-      let image = medium.databases?.calculator;
-      function current() {
-        check();
-        if (image !== medium.databases?.calculator) throw Error('Reopen Calculator to load the latest history.');
-      }
-      return {
-        readOnly: options.readOnly,
-        check: current,
-        read(descriptor) {
-          current();
-          if (descriptor.length !== schema.length || descriptor.some((b, i) => b !== schema[i]))
-            throw Error('Incompatible Calculator schema.');
-          return image ? codec.decode(schema, from64(image)) : new Uint8Array(512);
-        },
-        write(rows) {
-          current();
-          const next = to64(codec.encode(schema, rows));
-          save({ databases: { calculator: next } });
-          image = next;
-        },
-      };
-    },
+    calculatorDatabase: () => openDatabase('calculator'),
+    contactsDatabase: () => openDatabase('contacts'),
     notes(local: Store) {
       if (!options.note) return local;
       return {

@@ -8,6 +8,8 @@
 
 ## Search and edit with Contacts
 
+[Move an address book between devices](virtual-cartridges.md#take-contacts-to-another-device) by selecting **Contacts** before insertion. The shared SQL3 codec encodes four 512-byte SDK windows into a single bounded SQLite image. Each occupied slot maps to `people.position = window * 16 + row` with zero-based indices. Empty slots are omitted. Removing a record leaves other positions stable. The codec checks the pinned descriptor, field constraints and canonical bytes on import. The 16 KiB image limit applies separately to each approved database. SQLite file pages are 1,024 bytes each.
+
 [Try Contacts](https://sim.tasc.run/core/?app=contacts) with invented records. The [Rust and Go guests](../examples/contacts/) share four SQL3 pages of 16 rows each. Search runs in the guest over packed names and numbers. Read-only navigation and cancelled edits leave the SQLite file untouched. The simulator stores records in browser storage. Use `TASC_DB_STRESS=1 pnpm firmware:contacts` from Workspace to test the real SQLite file on both emulated Cores, including a full directory and slot reuse.
 
 ## Paged access with Ledger

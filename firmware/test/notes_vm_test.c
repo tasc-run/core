@@ -418,7 +418,7 @@ static void check_portable_history(void)
     char text[NOTE_BYTES + 1];
     AppRecord local = records[2];
     unsigned writes = record_writes;
-    assert(local.grants == DATA_ALL && cart_database_trusted(local.pin));
+    assert(local.grants == DATA_ALL && cart_database_trusted(local.id, local.pin));
     assert(manager_command("cart begin 16", stored, text));
     assert(manager_command("cart mount", stored, text));
     assert(!manager_command("remove calculator", stored, text));
@@ -457,6 +457,90 @@ static void check_portable_history(void)
     puts("PASS portable SQLite, consent, read-only calculations, schema checks and local restoration");
 }
 
+static void check_portable_contacts(void)
+{
+    static uint8_t bytes[APP_BYTES], image[DB_LIMIT + DB_PADDING];
+    uint8_t rows[4 * DB_VIEW] = {0};
+    char text[NOTE_BYTES + 1];
+    size_t size = read_timer("../examples/contacts/dist/contacts.tasc", bytes);
+    upload(bytes, size, "contacts", false);
+    assert(manager_command("commit", stored, text));
+    AppRecord local[2] = {records[2], records[3]};
+    assert(cart_database_trusted("contacts", local[1].pin));
+    assert(!cart_database_trusted("calculator", local[1].pin));
+    assert(!cart_database_trusted("contacts", local[0].pin));
+    unsigned writes = record_writes;
+
+    assert(manager_command("cart begin 32", stored, text));
+    assert(manager_command("cart mount", stored, text) && event_open());
+    assert(!strcmp(event_widgets()->caption, "No contacts") && !event_input("key-78"));
+    assert(!manager_command("launch calculator", stored, text));
+    DbSchema schema = cart_database("contacts")->database.schema;
+    assert(manager_command("cart eject", stored, text));
+    for (unsigned i = 0; i < 16; ++i) {
+        sprintf((char *)rows + 32*i, "Person %u", i);
+        sprintf((char *)rows + 32*i + 16, "+123%u", i);
+    }
+    uint8_t *last = rows + 63*32;
+    memcpy(last, "Last", 4);
+    memcpy(last + 16, "+900", 4);
+    size_t length = db_encode_pages(&schema, rows, 4, image);
+    assert(length && !manager_command("cart begin 48", stored, text));
+    cart_file("contacts", image, length, false);
+    assert(manager_command("cart mount", stored, text));
+    assert(manager_command("launch calculator", stored, text) && event_access(true));
+    AppRecord *calculator = cart_database("calculator");
+    AppRecord before = *calculator;
+    assert(manager_command("launch contacts", stored, text));
+    AppRecord *contacts = cart_database("contacts");
+    assert(contacts->grants == DATA_READ && !event_input("key-68") && !event_input("key-69"));
+    assert(event_input("key-60") && !strcmp(event_widgets()->caption, "#64 Last"));
+    assert(!cart_database_page(contacts, 4) && !cart_database_page(calculator, 1));
+    assert(event_access(true) && event_input("key-69") && event_input("key-75"));
+    assert(event_input("paste-31") && event_input("key-75"));
+    assert(!strcmp(event_widgets()->value, "+9001"));
+    last[20] = '1';
+    assert(event_input("key-78") && event_input("paste-416461") && event_input("key-75"));
+    assert(event_input("paste-313233") && event_input("key-75"));
+    assert(!strcmp(event_widgets()->caption, "#17 Ada"));
+    assert(!memcmp(cart_database_page(contacts, 1), "Ada", 4));
+    assert(event_input("key-68") && event_input("key-75"));
+    assert(!memcmp(&before, calculator, sizeof before));
+    assert(manager_command("launch calculator", stored, text) && calculator->grants == DATA_ALL);
+    assert(manager_command("launch contacts", stored, text) && contacts->grants == DATA_ALL);
+    for (unsigned page = 0; page < 4; ++page)
+        assert(!memcmp(cart_database_page(contacts, page), rows + page * DB_VIEW, DB_VIEW));
+    memset(image, 0, sizeof image);
+    length = db_encode_pages(&schema, cart_database_page(contacts, 0), 4, image);
+    assert(length && length == contacts->database.length);
+    assert(manager_command("cart eject", stored, text));
+    assert(record_writes == writes && !memcmp(local, records + 2, sizeof local));
+
+    size = read_timer("../examples/contacts/dist/contacts-go.tasc", bytes);
+    upload(bytes, size, "contacts", true);
+    assert(manager_command("commit", stored, text));
+    assert(manager_command("cart begin 40", stored, text));
+    cart_file("contacts", image, length, false);
+    assert(manager_command("cart mount", stored, text) && event_open());
+    assert(!event_access(true) && !event_input("key-78"));
+    assert(event_input("key-60") && !strcmp(event_widgets()->value, "+9001"));
+    assert(!event_input("key-69") && !event_input("key-68"));
+    assert(!memcmp(cart_database_page(cart_database("contacts"), 0), rows, sizeof rows));
+    assert(manager_command("cart eject", stored, text));
+    assert(manager_command("launch contacts", stored, text));
+    assert(!strcmp(event_widgets()->caption, "No contacts"));
+    // A canonical, correctly checksummed SQLite image can still hide an
+    // invalid field after NUL, including on the very last logical page.
+    last[8] = 'x';
+    memset(image, 0, sizeof image);
+    length = db_encode_pages(&schema, rows, 4, image);
+    assert(length && manager_command("cart begin 32", stored, text));
+    cart_file("contacts", image, length, false);
+    assert(!manager_command("cart mount", stored, text) && !cart_flags());
+    assert(manager_command("remove contacts", stored, text));
+    puts("PASS portable Contacts Rust/Go, four pages, private grants, read-only and malformed fields");
+}
+
 static void check_widgets(const NotesStorage *drivers)
 {
     static uint8_t bytes[APP_BYTES];
@@ -480,6 +564,8 @@ static void check_widgets(const NotesStorage *drivers)
     assert(event_input("older") && event_input("recall") && !strcmp(event_widgets()->value, "42"));
     assert(record_writes == before);
     check_portable_history();
+    check_portable_contacts();
+    assert(manager_command("launch calculator", stored, text));
 
     size = read_timer("../examples/calculator/dist/calculator-go.tasc", bytes);
     upload(bytes, size, "calculator", true);

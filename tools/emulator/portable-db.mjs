@@ -95,7 +95,7 @@ async function roundtrip(primary) {
   }
   async function restore(d, card, sample, path, original) {
     await card.eject(d);
-    assert.throws(() => card.calculatorDatabase());
+    assert.throws(() => card.database('calculator'));
     assert.equal(fileHash(path), original, 'portable session changed device flash');
     assert.equal((await d.manage('launch', 'calculator')).event.access, 'write');
     await older(d, [sample]);
@@ -107,7 +107,7 @@ async function roundtrip(primary) {
     assert.equal((await d.snapshot('older')).event.ui.caption, 'No history');
     assert.equal((await d.snapshot('event-write')).event.access, 'write');
     await compute(d, product);
-    checkImage(mediumA.calculatorDatabase(), [product]);
+    checkImage(mediumA.database('calculator'), [product]);
     const status = (await d.snapshot('status')).output;
     for (const prefix of ['Heap free:', 'SQLITE ']) {
       const row = status.find(s => s.startsWith(prefix));
@@ -126,7 +126,7 @@ async function roundtrip(primary) {
     await d.snapshot('newer');
     assert.equal((await d.snapshot('event-write')).event.access, 'write');
     await compute(d, sum);
-    checkImage(mediumB.calculatorDatabase(), [sum, product]);
+    checkImage(mediumB.database('calculator'), [sum, product]);
     await restore(d, mediumB, localB, b, original);
   });
   const second = await mediumB.export();
@@ -140,14 +140,14 @@ async function roundtrip(primary) {
     assert.equal((await d.snapshot('event-write')).event.access, 'read');
     assert.ok((await d.snapshot('erase-history')).event.error);
     await compute(d, difference);
-    checkImage(mediumA.calculatorDatabase(), [sum, product]);
+    checkImage(mediumA.database('calculator'), [sum, product]);
     await restore(d, mediumA, localA, a, original);
     assert.deepEqual(await mediumA.export(), second);
     await mediumA.import(await browserUpdate(second));
     const baseline = fileHash(a);
     await launch(d, mediumA, database);
     await older(d, [difference, sum, product]);
-    checkImage(mediumA.calculatorDatabase(), [difference, sum, product]);
+    checkImage(mediumA.database('calculator'), [difference, sum, product]);
     await restore(d, mediumA, localA, a, baseline);
   });
   assert.deepEqual(hashes(), frozen);

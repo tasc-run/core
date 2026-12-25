@@ -113,6 +113,14 @@ export function attachCartridge(canChange: () => boolean, restart: () => Promise
     const medium = card.medium;
     message.textContent = 'Cartridge ' + medium.id.slice(0, 8) +
       ' · Revision ' + medium.generation + '. Eject before switching devices.';
+    element('card-contacts-panel').hidden = !card.options.contacts;
+    if (card.options.contacts) {
+      button('card-download-contacts').hidden = !medium.databases?.contacts;
+      element('card-contacts-status').textContent = card.options.readOnly
+        ? 'Read-only cartridge. Browse or search contacts.'
+        : medium.databases?.contacts ? 'SQLite on cartridge · Up to 64 contacts.'
+        : 'Saving a contact creates a database on the cartridge. Local contacts stay on this device.';
+    }
     element('card-calculator').hidden = !card.options.database;
     if (card.options.database) {
       button('card-download-database').hidden = !medium.databases?.calculator;
@@ -122,6 +130,12 @@ export function attachCartridge(canChange: () => boolean, restart: () => Promise
         : 'First calculation creates a new database on the cartridge. Your local history stays on this device.';
     }
   }
+
+  button('card-download-contacts').onclick = () => run(() => {
+    if (!card?.options.contacts) return;
+    const image = card.medium.databases?.contacts;
+    if (image) download('contacts.sqlite', from64(image));
+  });
 
   button('card-download-database').onclick = () => run(() => {
     if (!card?.options.database) return;
@@ -137,7 +151,7 @@ export function attachCartridge(canChange: () => boolean, restart: () => Promise
     } else {
       const options = { apps: input('card-apps').checked, note: input('card-note').checked,
         organizer: input('card-organizer').checked, database: input('card-database').checked,
-        readOnly: input('card-readonly').checked };
+        contacts: input('card-contacts').checked, readOnly: input('card-readonly').checked };
       validateOptions(options);
       const unlock = await acquire();
       try {

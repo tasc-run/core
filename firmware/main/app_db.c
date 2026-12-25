@@ -216,7 +216,7 @@ static bool insert_rows(sqlite3 *db, const DbSchema *s, const uint8_t *rows, uns
     return ok;
 }
 
-static bool read_rows(sqlite3 *db, const DbSchema *s, uint8_t *rows, int page)
+static bool read_rows(sqlite3 *db, const DbSchema *s, uint8_t *rows, int page, unsigned windows)
 {
     char sql[128];
     if (page < 0) snprintf(sql, sizeof sql, "SELECT * FROM \"%s\" ORDER BY position", s->table);
@@ -237,9 +237,12 @@ static bool read_rows(sqlite3 *db, const DbSchema *s, uint8_t *rows, int page)
         int64_t index = sqlite3_column_int64(stmt, 0);
         if (index < start) { ok = false; break; }
         index -= start;
-        if (sqlite3_column_type(stmt, 0) != SQLITE_INTEGER || index <= last || index >= s->rows) { ok = false; break; }
+        if (sqlite3_column_type(stmt, 0) != SQLITE_INTEGER || index <= last || index >= s->rows * windows) { ok = false; break; }
         last = (int)index;
-        uint8_t *row = rows + index * width;
+        // Full images may contain holes. A table starts at the same offset
+        // within each window, even when its rows occupy less than DB_VIEW.
+        unsigned slot = (unsigned)index;
+        uint8_t *row = rows + (slot / s->rows) * DB_VIEW + (slot % s->rows) * width;
         for (unsigned j = 0; j < s->count; j++) {
             unsigned size = widths[s->columns[j].type];
             int64_t value = sqlite3_column_int64(stmt, j+1);
@@ -275,7 +278,7 @@ sqlite3 *db_open_image(uint8_t *image, size_t length)
     return db;
 }
 
-static bool write_all(sqlite3 *db, const Layout *layout, const uint8_t *rows, bool versioned)
+static bool write_all(sqlite3 *db, const Layout *layout, const uint8_t *rows, unsigned pages, bool versioned)
 {
     if (sqlite3_exec(db, "BEGIN", NULL, NULL, NULL) != SQLITE_OK) return false;
     if (versioned) {
@@ -285,7 +288,9 @@ static bool write_all(sqlite3 *db, const Layout *layout, const uint8_t *rows, bo
     }
     for (unsigned i = 0; i < layout->count; i++) {
         const DbSchema *table = &layout->tables[i];
-        if (!create_table(db, table) || !insert_rows(db, table, rows, 0, NULL)) return false;
+        if (!create_table(db, table)) return false;
+        for (unsigned page = 0; page < pages; page++)
+            if (!insert_rows(db, table, rows + page * DB_VIEW, page, NULL)) return false;
         rows += table_bytes(table);
     }
     return sqlite3_exec(db, "COMMIT", NULL, NULL, NULL) == SQLITE_OK;
@@ -293,12 +298,19 @@ static bool write_all(sqlite3 *db, const Layout *layout, const uint8_t *rows, bo
 
 size_t db_encode(const DbSchema *s, const uint8_t *rows, uint8_t *image)
 {
+    return db_encode_pages(s, rows, 1, image);
+}
+
+size_t db_encode_pages(const DbSchema *s, const uint8_t *rows, unsigned pages, uint8_t *image)
+{
     Layout layout;
-    if (!image || !rows || !parse(s, &layout) || db_pages(s) > 1 || !zero(rows + layout.bytes, DB_VIEW - layout.bytes)) return 0;
+    if (!image || !rows || !parse(s, &layout) || pages != db_pages(s) || pages > DB_IMAGE_PAGES) return 0;
+    for (unsigned page = 0; page < pages; page++)
+        if (!zero(rows + page * DB_VIEW + layout.bytes, DB_VIEW - layout.bytes)) return 0;
     sqlite3 *db = db_open_image(image, 0);
     if (!db) return 0;
     sqlite3_int64 length = 0;
-    if (!write_all(db, &layout, rows, s->magic[3] == '2') ||
+    if (!write_all(db, &layout, rows, pages, s->magic[3] != '1') ||
         sqlite3_serialize(db, "main", &length, SQLITE_SERIALIZE_NOCOPY) != image ||
         length <= 0 || length > DB_LIMIT) {
         printf("SQLite write error %d\n", sqlite3_errcode(db));
@@ -320,22 +332,28 @@ static bool matches(sqlite3 *db, const char *sql, int expected)
 
 bool db_decode(const DbSchema *s, uint8_t *rows, uint8_t *image, size_t length)
 {
+    return db_decode_pages(s, rows, 1, image, length);
+}
+
+bool db_decode_pages(const DbSchema *s, uint8_t *rows, unsigned pages, uint8_t *image, size_t length)
+{
     Layout layout;
-    if (!rows || !image || !parse(s, &layout) || db_pages(s) > 1 || length < 512 || length > DB_LIMIT ||
+    if (!rows || !image || !parse(s, &layout) || pages != db_pages(s) || pages > DB_IMAGE_PAGES ||
+        length < 512 || length > DB_LIMIT ||
         memcmp(image, "SQLite format 3", 16)) return false;
     sqlite3 *db = db_open_image(image, length);
     if (!db) return false;
-    memset(rows, 0, DB_VIEW);
-    bool ok = matches(db, "PRAGMA user_version", s->magic[3] == '2' ? layout.version : 0) &&
+    memset(rows, 0, pages * DB_VIEW);
+    bool ok = matches(db, "PRAGMA user_version", s->magic[3] == '1' ? 0 : layout.version) &&
               matches(db, "SELECT count(*) FROM sqlite_schema WHERE type='table'", layout.count);
     unsigned start = 0;
     for (unsigned i = 0; ok && i < layout.count; i++) {
-        ok = read_rows(db, &layout.tables[i], rows + start, -1);
+        ok = read_rows(db, &layout.tables[i], rows + start, -1, pages);
         start += table_bytes(&layout.tables[i]);
     }
     sqlite3_close(db);
     if (ok) image_bytes = length;
-    else memset(rows, 0, DB_VIEW);
+    else memset(rows, 0, pages * DB_VIEW);
     return ok;
 }
 
@@ -358,7 +376,7 @@ bool db_read_page(DbFile *file, const DbSchema *s, unsigned page, uint8_t *rows)
     memset(rows, 0, DB_VIEW);
     for (unsigned i = 0; ok && i < layout.count; i++) {
         const DbSchema *t = &layout.tables[i];
-        ok = read_rows(db, t, rows, db_pages(s) == 1 ? -1 : (int)page);
+        ok = read_rows(db, t, rows, db_pages(s) == 1 ? -1 : (int)page, 1);
         rows += table_bytes(t);
     }
     sqlite3_close(db);
@@ -390,7 +408,7 @@ bool db_write_page(DbFile *file, const DbSchema *old, const DbSchema *s, unsigne
         uint8_t previous[DB_VIEW] = {0};
         if (i < before.count) {
             // Avoid rebalancing unchanged rows when only one entry changed.
-            ok = read_rows(db, t, previous, (int)page);
+            ok = read_rows(db, t, previous, (int)page, 1);
             if (ok && !memcmp(previous, rows, table_bytes(t))) {
                 rows += table_bytes(t);
                 continue;

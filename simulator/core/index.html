@@ -120,9 +120,10 @@
           <label><input id="card-note" type="checkbox" checked> Portable note</label>
           <label><input id="card-organizer" type="checkbox" checked> Portable agenda</label>
           <label><input id="card-database" type="checkbox"> Calculator history</label>
+          <label><input id="card-contacts" type="checkbox"> Contacts</label>
           <label><input id="card-readonly" type="checkbox"> Read only</label>
         </fieldset>
-        <p>Unchecked items use this device. Select Calculator history to let Calculator open and save its own SQLite database on the cartridge. Eject to restore local data.</p>
+        <p>Unchecked items use this device. Calculator and Contacts each use a separate SQLite database on the cartridge when selected. Eject to restore local data.</p>
         <div class="card-actions">
           <button id="card-toggle">Insert cartridge</button>
           <button id="card-import">Import</button>
@@ -144,6 +145,14 @@
             <div class="card-actions">
               <button data-open="calculator">Open Calculator</button>
               <button id="card-download-database" hidden>Download SQLite</button>
+            </div>
+          </section>
+          <section id="card-contacts-panel" hidden>
+            <h3>Contacts</h3>
+            <p id="card-contacts-status"></p>
+            <div class="card-actions">
+              <button data-open="contacts">Open Contacts</button>
+              <button id="card-download-contacts" aria-label="Download Contacts SQLite" hidden>Download SQLite</button>
             </div>
           </section>
           <h3>Cartridge files</h3>

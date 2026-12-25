@@ -52,6 +52,8 @@ Open Calendar, review the release fingerprint and choose **Allow**. Choose **New
 
 [Open Contacts](https://sim.tasc.run/core/?app=contacts) on either Core. Use synthetic data only. Rust v1 and Go v2 share up to 64 records in `tasc.app.contacts.data.v1` on this browser origin. Browser storage is unencrypted and independent of QEMU. Switching guests or reloading discards unfinished edits.
 
+Select **Contacts** before inserting a [virtual cartridge](../docs/virtual-cartridges.md#take-contacts-to-another-device) to use its SQLite address book instead. The simulator saves confirmed edits automatically on writable media. You can select Calculator history on the same cartridge. Download either database while inserted or export both together after ejection.
+
 Choose **New** or press **N**. Type `Ada Test`, press **Enter**, type `+12025550123` and press **Enter** again. On a phone, tap the active field for the system keyboard and use **OK** to advance or save. The simulated hardware keyboard also accepts these entries. Each field accepts up to 16 printable ASCII characters. A phone number accepts digits with an optional leading `+`. Characters append at the end. Use **Backspace** to correct them.
 
 Press **F**, enter `ada` and confirm to search. Browse matches with the left and right arrows. **Esc** clears a filter or cancels an edit. Press **E** to edit the current entry. **D** asks for confirmation before deleting it. Use **Ctrl+C** or **Cmd+C** while browsing to copy the selected number. Contacts uses the guest’s clipboard buffer to accept text without automatically reading the system clipboard.

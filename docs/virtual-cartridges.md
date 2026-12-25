@@ -22,6 +22,7 @@ The [profile demo](https://sim.tasc.run/) with Essential and Focus is a separate
 | Portable note | Open the note on the cartridge using bundled Notes | Open the local note |
 | Portable agenda | Use the cartridge’s 32 shared records for appointments, alarms, timers and tasks | Use the local system agenda |
 | Calculator history | Let installed Calculator open its own SQLite history on the cartridge | Use the local history |
+| Contacts | Open a dedicated SQLite address book on the cartridge | Use the local address book |
 | Read only | Block writes to the selected portable data and files | Permit writes subject to app access and storage availability |
 
 Select at least one source. A read-only agenda offers **Read** at launch. Eject and insert again without **Read only** to allow changes. These choices do not move or merge existing data. The experiment selects one note (512 UTF-8 bytes) and one agenda at a time. It does not combine several calendars in a single view. An app can operate on local data while its executable travels, or the reverse. Only reviewed Organizer releases can access a portable agenda. Access granted for a cartridge app or agenda expires on ejection. The local language, display settings and clock stay on the device. Notes follows its local access policy.
@@ -30,7 +31,7 @@ Select at least one source. A read-only agenda offers **Read** at launch. Eject 
 
 In the simulator, **Organizer packages** changes local availability. For example, remove the local copy of Tasks, run Tasks from the cartridge and then install Tasks on that device. In QEMU, eject first and choose **App Manager → Organizer** to install a reviewed package. You can also use **Choose .tasc file** for a trusted local app. Inserting a cartridge never upgrades or removes an installed package.
 
-To use locally installed Calendar with portable data, clear **Use cartridge apps**, select **Portable agenda** and insert. With a missing local package, eject and install it, or select the cartridge releases. Existing installations are unaffected. Calculator history can be selected independently.
+To use locally installed Calendar with portable data, clear **Use cartridge apps**, select **Portable agenda** and insert. With a missing local package, eject and install it, or select the cartridge releases. Existing installations are unaffected. Calculator history and Contacts can each be selected independently.
 
 ## Take Calculator history to another device
 
@@ -43,9 +44,24 @@ Calculator runs on each device. Select **Calculator history** on insertion to gi
 
 In the [local monitor](http://127.0.0.1:4178/), install **Calculator · Rust v5** on A and **Calculator · Go v6** on B through **App Manager** before insertion. Either package works with either Core. Select **Calculator history**, insert and choose **Open Calculator**. Reading is available immediately. Choose **Enable saving** before entering a calculation to allow portable writes for this insertion. No local permission transfers to the cartridge. **Read only** still permits calculations and browsing. It prevents saving and clearing history.
 
-The first portable database write upgrades the exported file from `TASCART/1` to `TASCART/2`. In QEMU enabling saving can create an empty database. Older builds cannot read version 2. Keep a version 1 backup before starting. The [database contract](https://github.com/tasc-run/specs/blob/main/decisions/0011-portable-sqlite.md) currently covers Calculator’s ten history rows and one counter. Contacts, Ledger, the clipboard and live input stay on the device.
+On a cartridge without Contacts, the first portable Calculator write upgrades the export from `TASCART/1` to `TASCART/2`. In QEMU enabling saving can create an empty database. Older builds cannot read version 2. Keep a version 1 backup before starting. The [database contract](https://github.com/tasc-run/specs/blob/main/decisions/0011-portable-sqlite.md) currently covers Calculator’s ten history rows and one counter. Ledger, the clipboard and live input stay on the device.
 
 Run `pnpm firmware:portable-db` in Workspace after building both images. [The test](../tools/emulator/portable-db.mjs) exercises both Core orders, local isolation, a cold boot on A, read-only media, a browser Wasm write and an independent SQLite integrity check.
+
+## Take Contacts to another device
+
+Use invented records only. Back up your cartridge before the first write. The first Contacts database creates a `TASCART/3` export, including on an existing Calculator cartridge. Older readers reject this version. Choosing **Contacts** opens a separate address book. Local records are never copied over or merged.
+
+1. In [System Core](https://sim.tasc.run/core/#cartridge-lab), select A and Rust. With the cartridge ejected, select **Contacts**. You can clear the other sources. Insert and choose **Open Contacts**.
+2. Choose **New**, type `Test17`, confirm, type `+10017` and confirm. Eject. The local book is available again.
+3. Switch to B and TinyGo. Select **Contacts**, insert, open and find `Test17`. Edit the name to `Test17B`, confirm both fields and eject.
+4. Return to A. Select **Contacts** and **Read only**, insert and find `Test17B`. **Download SQLite** gives you the address book alone. To transfer everything, eject and **Export** the latest `.tascart`.
+
+In [local QEMU](http://127.0.0.1:4178/) install Contacts through **App Manager** on each device before inserting. Try Rust v1 on A and Go v2 on B. Select **Contacts database** and choose **Open Contacts** after insertion. Choose **Enable saving** before creating, editing or deleting a record. Permission applies only to Contacts for this insertion. Calculator needs its own permission. **Read only** allows browsing and searching.
+
+The [SQL3 contract](https://github.com/tasc-run/specs/blob/main/decisions/0012-portable-contacts.md) covers four windows of 16 records in one SQLite file. Both fields are limited to 16 bytes. [Contacts](../examples/contacts/) explains the supported characters. If a save fails, reopen the last confirmed copy and check it before continuing.
+
+Run `pnpm firmware:portable-contacts` on frozen builds. [The test](../tools/emulator/portable-contacts.mjs) fills the directory through the browser guest, frees slot 17, inserts there on A, edits slot 64 and removes slot 16 on B. A cold boot on A verifies the changes in read-only mode. It repeats with the Core order reversed and checks the contents with an independent SQLite reader.
 
 ## Move a file between the simulator and QEMU
 

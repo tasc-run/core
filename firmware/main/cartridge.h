@@ -2,7 +2,7 @@
 #pragma once
 #include "app_manager.h"
 
-enum { CART_APPS = 1, CART_NOTE = 2, CART_ORGANIZER = 4, CART_READ_ONLY = 8, CART_DATABASE = 16 };
+enum { CART_APPS = 1, CART_NOTE = 2, CART_ORGANIZER = 4, CART_READ_ONLY = 8, CART_DATABASE = 16, CART_CONTACTS = 32 };
 
 // The mounted image is volatile. The virtual media driver owns its durable copy.
 unsigned cart_flags(void);
@@ -15,6 +15,7 @@ bool cart_save_note(const char *text);
 bool cart_save_records(void);
 // Only the app manager binds an installed package to this volatile record.
 AppRecord *cart_database(const char *id);
-bool cart_database_trusted(const uint8_t *pin);
-bool cart_save_database(const uint8_t *rows);
+bool cart_database_trusted(const char *id, const uint8_t *pin);
+const uint8_t *cart_database_page(const AppRecord *db, unsigned page);
+bool cart_save_database(AppRecord *db, unsigned page, const uint8_t *rows);
 bool cart_save_preferences(bool (*save)(const uint8_t *));

@@ -1,9 +1,9 @@
 {
-  "sqlite-build.mjs": "e95e7e548355efa04ba6d36764b4a60e9636b8cfd906a2415bd017307f1ffab0",
-  "sqlite.c": "91ebda82975053085d9799d0234a5d42de91645ed7c2d610fcce7f21f9744ccc",
-  "../../firmware/main/app_db.c": "d8b5d16858673c3a610775a26a46016899389ba653ced4a748c62ff68636ff6e",
-  "../../firmware/main/app_db.h": "32d25494a84088e1dd6b40b3ea9e187ce0ea7f43412992bbee90ef3a3813f99a",
+  "sqlite-build.mjs": "2a11ad8d9ea925e3a82c8e962115b72d270208f121b3e912d6236afd638e950a",
+  "sqlite.c": "2637839254686c3d1cc0b4722f0aafaf6964a91ba7078f96db69deb49e9c8950",
+  "../../firmware/main/app_db.c": "4bbb2e40bbdd840777658c9723ca73d4ee1873aa7d1a9aca07358c0a290927b8",
+  "../../firmware/main/app_db.h": "8d443f5db760267984dc9dd59718b88200595fbf020a5bdc00e30f59a2ecb5dd",
   "../../firmware/main/app_pager.h": "96b67b4bdec8079a4aac54d762602e9c874d7bffbc15ebc8b41e83ec5e0282f4",
   "../../firmware/main/sqlite_build.c": "07a297795a6a4d3e2b270f9e28b8a1433d081f9697fbfcf5a31cca00b2571edc",
-  "sqlite.wasm": "b857b976699e9d96d341faceb2700b5186db1c933ecab95e36998c6724e6d8d4"
+  "sqlite.wasm": "9954f3ea9b6caf06de660acf0a9b6a60ce9d9f6d432790c0d64392458466d08a"
 }

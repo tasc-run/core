@@ -6,7 +6,7 @@ import type { MountOptions, MediaFile } from '../../simulator/media.ts';
 
 type Core = 'rust' | 'tinygo';
 type Cartridge = {
-  id: string; generation: number; mounted: boolean; options: MountOptions | null; calculatorBytes: number;
+  id: string; generation: number; mounted: boolean; options: MountOptions | null; calculatorBytes: number; contactsBytes: number;
   apps: string[]; files: (Omit<MediaFile, 'data'> & { size: number })[]; error?: string;
 };
 type App = { id: string; revision: number; requested: string[]; events?: boolean };
@@ -52,6 +52,7 @@ const choices = {
   apps: document.querySelector<HTMLInputElement>('#cart-apps')!,
   note: document.querySelector<HTMLInputElement>('#cart-note')!,
   organizer: document.querySelector<HTMLInputElement>('#cart-organizer')!,
+  contacts: document.querySelector<HTMLInputElement>('#cart-contacts')!,
   database: document.querySelector<HTMLInputElement>('#cart-database')!,
   readOnly: document.querySelector<HTMLInputElement>('#cart-read-only')!,
 };
@@ -59,6 +60,8 @@ const cartMount = document.querySelector<HTMLButtonElement>('#cart-mount')!;
 const cartEject = document.querySelector<HTMLButtonElement>('#cart-eject')!;
 const openCalculator = document.querySelector<HTMLButtonElement>('#cart-calculator')!;
 const downloadDatabase = document.querySelector<HTMLButtonElement>('#cart-download-database')!;
+const openContacts = document.querySelector<HTMLButtonElement>('#cart-open-contacts')!;
+const downloadContacts = document.querySelector<HTMLButtonElement>('#cart-download-contacts')!;
 const cartImport = document.querySelector<HTMLButtonElement>('#cart-import')!;
 const cartExport = document.querySelector<HTMLButtonElement>('#cart-export')!;
 const cartSource = document.querySelector<HTMLInputElement>('#cart-source')!;
@@ -254,7 +257,7 @@ function renderApps({ package: pkg, apps, device, event, launcher }: Device) {
     document.querySelector<HTMLElement>('#calculator-actions')!.hidden = guest?.id === 'ledger' || guest?.id === 'contacts';
     document.querySelector<HTMLElement>('#ledger-help')!.hidden = guest?.id !== 'ledger';
     document.querySelector<HTMLElement>('#contacts-help')!.hidden = guest?.id !== 'contacts';
-    dataAccess.textContent = portableHistory() && active?.cartridge.options?.readOnly ? 'Read-only cartridge'
+    dataAccess.textContent = portableDatabase() && active?.cartridge.options?.readOnly ? 'Read-only cartridge'
       : event.access === 'write' ? 'Disable saving' : 'Enable saving';
     document.querySelector('#guest-caption')!.textContent = ui.caption;
     document.querySelector('#guest-value')!.textContent = ui.value;
@@ -398,11 +401,12 @@ function renderAgenda(a: Agenda) {
 
 function mountOptions(): MountOptions {
   return { apps: choices.apps.checked, note: choices.note.checked, organizer: choices.organizer.checked,
-    database: choices.database.checked, readOnly: choices.readOnly.checked };
+    database: choices.database.checked, contacts: choices.contacts.checked, readOnly: choices.readOnly.checked };
 }
 
-function portableHistory() {
-  return active?.event?.id === 'calculator' && active.cartridge.options?.database;
+function portableDatabase() {
+  const options = active?.cartridge.options;
+  return active?.event?.id === 'calculator' ? options?.database : active?.event?.id === 'contacts' && options?.contacts;
 }
 
 function renderCartridge({ cartridge: media, unit }: Pick<Device, 'unit' | 'cartridge'>) {
@@ -418,22 +422,27 @@ function renderCartridge({ cartridge: media, unit }: Pick<Device, 'unit' | 'cart
   }
   cartMount.hidden = media.mounted;
   cartEject.hidden = !media.mounted;
-  document.querySelector<HTMLElement>('#cart-database-controls')!.hidden = !options?.database;
-  const installed = active?.apps.some(app => app.id === 'calculator' && app.events);
-  const history = media.calculatorBytes ? 'SQLite · ' + media.calculatorBytes.toLocaleString() + ' bytes' : 'New history';
-  document.querySelector('#cart-database-status')!.textContent = !installed
-    ? 'Eject and install Calculator on this device in App Manager. The cartridge keeps its history.'
-    : history + ' on cartridge. ' + (options?.readOnly ? 'Read only.' :
-        portableHistory() && active?.event?.access === 'write' ? 'Saving enabled until ejection.' :
-          'Open Calculator and choose Enable saving to record calculations.');
-  openCalculator.hidden = !installed;
-  downloadDatabase.hidden = !media.calculatorBytes;
+  for (const [id, key, title, size, open, download] of [
+    ['calculator', 'database', 'Calculator', media.calculatorBytes, openCalculator, downloadDatabase],
+    ['contacts', 'contacts', 'Contacts', media.contactsBytes, openContacts, downloadContacts],
+  ] as const) {
+    document.querySelector<HTMLElement>('#cart-' + key + '-controls')!.hidden = !options?.[key];
+    const installed = active?.apps.some(app => app.id === id && app.events);
+    const description = size ? 'SQLite · ' + size.toLocaleString() + ' bytes' : 'New database';
+    document.querySelector('#cart-' + key + '-status')!.textContent = !installed
+      ? 'Eject and install ' + title + ' on this device in App Manager. The cartridge keeps its data.'
+      : description + ' on cartridge. ' + (options?.readOnly ? 'Read only.' :
+          active?.event?.id === id && active.event.access === 'write' ? 'Saving enabled until ejection.' :
+            'Open ' + title + ' and choose Enable saving to make changes.');
+    open.hidden = !installed;
+    download.hidden = !size;
+  }
   document.querySelector<HTMLElement>('#cart-open')!.hidden = !options?.apps;
   document.querySelector<HTMLElement>('#cart-transfer')!.hidden = media.mounted;
   document.querySelector('#cart-help')!.textContent = media.mounted
     ? (options?.apps ? 'Open apps directly from the cartridge. ' : 'Open installed apps on this device. ') +
       'Eject before switching device, restarting or installing a local copy in App Manager.'
-    : 'Unchecked items use this device. Install Calculator on both devices before using its portable history. To edit a portable note, allow writing in Notes before insertion.';
+    : 'Unchecked items use this device. Install Contacts or Calculator on both devices to use its portable database. To edit a portable note, allow writing in Notes before insertion.';
   if (previous?.id === media.id && previous.mounted === media.mounted && previous.generation === media.generation) return;
   cartFiles.hidden = !media.files.length;
   cartFiles.replaceChildren();
@@ -457,6 +466,8 @@ cartOptions.onchange = () => updateControls();
 cartMount.onclick = () => send('cart-mount', JSON.stringify(mountOptions()));
 cartEject.onclick = () => send('cart-eject');
 openCalculator.onclick = () => send('launch', 'calculator');
+openContacts.onclick = () => send('launch', 'contacts');
+downloadContacts.onclick = () => send('cart-contacts-db');
 downloadDatabase.onclick = () => send('cart-calculator-db');
 cartImport.onclick = () => cartSource.click();
 cartExport.onclick = () => send('cart-export');
@@ -494,12 +505,12 @@ function updateControls() {
     if (/^(boot-|device-|reboot$)/.test(button.dataset.key!) ||
         (mediaState?.cartridge.options?.note && /^(access-|app-)/.test(button.dataset.key!))) button.disabled = true;
   }
-  const { apps, note, organizer, database } = mountOptions();
+  const { apps, note, organizer, database, contacts } = mountOptions();
   cartOptions.disabled = busy || !active || !!mounted || !!active.cartridge.error;
-  cartMount.disabled = cartOptions.disabled || asleep || !(apps || note || organizer || database);
-  openCalculator.disabled = busy || asleep || !mounted;
-  downloadDatabase.disabled = busy || !mounted;
-  const readOnly = !!(portableHistory() && active?.cartridge.options?.readOnly);
+  cartMount.disabled = cartOptions.disabled || asleep || !(apps || note || organizer || database || contacts);
+  openCalculator.disabled = openContacts.disabled = busy || asleep || !mounted;
+  downloadDatabase.disabled = downloadContacts.disabled = busy || !mounted;
+  const readOnly = !!(portableDatabase() && active?.cartridge.options?.readOnly);
   dataAccess.disabled = busy || asleep || readOnly;
   if (readOnly) document.querySelector<HTMLButtonElement>('[data-key=erase-history]')!.disabled = true;
   cartEject.disabled = busy || !mounted;
@@ -598,10 +609,12 @@ async function send(key: string, payload?: string | File | ArrayBuffer, digest?:
   if (busy) return;
   const switching = key.startsWith('boot-') || key.startsWith('device-');
   const media = key.startsWith('cart-');
-  const download = key === 'cart-export' || key === 'cart-calculator-db' || key.startsWith('cart-file-');
+  const download = key === 'cart-export' || key === 'cart-calculator-db' || key === 'cart-contacts-db' || key.startsWith('cart-file-');
   const managing = manager.open;
-  if (key === 'event-write' && !confirm(portableHistory()
-    ? 'Allow Calculator to save history on this cartridge until you eject it? Your local history stays separate.'
+  if (key === 'event-write' && !confirm(portableDatabase()
+    ? active?.event?.id === 'contacts'
+      ? 'Allow Contacts to change this cartridge’s address book until ejection? Your local contacts stay separate.'
+      : 'Allow Calculator to save history on this cartridge until you eject it? Your local history stays separate.'
     : 'Allow this app to save its private progress on this device?')) return;
   if (key === 'access-write') {
     if (!active?.package?.requested.includes('write')) return;
@@ -612,7 +625,7 @@ async function send(key: string, payload?: string | File | ArrayBuffer, digest?:
   if (key === 'remove' && !confirm('Remove ' + payload + ' from this device? ' +
       (typeof payload === 'string' && organizerApps.has(payload) ? 'Shared Organizer records and pending alerts will remain.'
         : active?.apps.some(app => app.id === payload && app.events) ? 'Its private progress will be deleted.' : 'Your saved note will stay.'))) return;
-  if (key === 'erase-history' && !confirm(portableHistory()
+  if (key === 'erase-history' && !confirm(portableDatabase()
     ? 'Clear Calculator history on the cartridge?' : 'Clear this app’s history on the device?')) return;
   if (key === 'save' && save.disabled) return;
   if (key === 'clear') {
@@ -676,7 +689,8 @@ async function send(key: string, payload?: string | File | ArrayBuffer, digest?:
       anchor.href = URL.createObjectURL(await response.blob());
       // Keep arbitrary imported names from suggesting an executable download.
       const dataFile = /\.(?:png|jpe?g|gif|webp|heic|avif|pbf|mbtiles|pmtiles|sqlite3?|db|bin)$/i;
-      anchor.download = key === 'cart-calculator-db' ? 'calculator.sqlite'
+      anchor.download = key === 'cart-contacts-db' ? 'contacts.sqlite'
+        : key === 'cart-calculator-db' ? 'calculator.sqlite'
         : file ? file.name + (dataFile.test(file.name) ? '' : '.bin') : 'portable.tascart';
       anchor.click();
       window.setTimeout(() => URL.revokeObjectURL(anchor.href), 30000);

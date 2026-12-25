@@ -11,17 +11,24 @@
 // The USB/UART monitor supplies an image, never an address or a local slot.
 // Pin the same reviewed builds as the simulator. A digest sent by the media
 // alone is not a trusted publisher identity.
-enum { CALENDAR_APP, CLOCK_APP, TASKS_APP, NOTE_FILE, ORGANIZER_FILE, DATABASE_FILE, FILES };
-static const char *const names[FILES] = {"calendar", "clock", "tasks", "note", "organizer", "calculator"};
+enum { CALENDAR_APP, CLOCK_APP, TASKS_APP, NOTE_FILE, ORGANIZER_FILE, DATABASE_FILE, CONTACTS_FILE, FILES };
+static const char *const names[FILES] = {"calendar", "clock", "tasks", "note", "organizer", "calculator", "contacts"};
 static const char *const releases[] = {
     "4e46c296a69464e64d9a360086ac76f0f5b33b348e139048f5c4d874400b2dd6",
     "84a8d1ac77728a18c79fa6939db048923c522610903708b4bc0730140c0b40e0",
     "9c5a8cc4c7173e0e6d8639562728484fcc0637f64255a1936fc3987e25d4b211"
 };
-// Validate the schema even on a device with no Calculator installed.
-// Both reviewed packages expose this exact zero-padded SDK descriptor.
+// Validate each reviewed SDK descriptor even before the app is installed.
 static const uint8_t calculator_schema[sizeof(DbSchema)] =
     "SQL2\2\2\0\0\1\12\4history\0\1operator\0\3lhs\0\3rhs\0\3result\0\2\1\1stats\0\2completed";
+
+static const uint8_t contacts_schema[sizeof(DbSchema)] =
+    "SQL3\1\1\4\0\1\20\4people\0\3n0\0\3n1\0\3p0\0\3p1";
+
+typedef struct {
+    AppRecord record;
+    uint8_t rows[];
+} MountedDatabase;
 
 typedef struct {
     unsigned flags, complete;
@@ -32,7 +39,7 @@ typedef struct {
     // Before mount this holds the validated incoming rows. While mounted it
     // holds the untouched local rows so eject cannot fail for lack of heap.
     uint8_t records[ORG_BYTES], prefs[ORG_PREFS];
-    AppRecord *database;
+    MountedDatabase *databases[FILES - DATABASE_FILE];
     uint8_t *image;
     unsigned file;
     size_t length, used;
@@ -46,7 +53,7 @@ void cart_abort(void)
 {
     if (!media || media->mounted) return;
     for (unsigned i = 0; i < NOTE_FILE; ++i) free(media->apps[i]);
-    free(media->database);
+    for (unsigned i = DATABASE_FILE; i < FILES; i++) free(media->databases[i - DATABASE_FILE]);
     free(media->image);
     memset(media, 0, sizeof *media);
     free(media);
@@ -55,20 +62,52 @@ void cart_abort(void)
 
 AppRecord *cart_database(const char *id)
 {
-    return (cart_flags() & CART_DATABASE) && !strcmp(id, names[DATABASE_FILE]) ? media->database : NULL;
+    if (!cart_flags()) return NULL;
+    for (unsigned i = DATABASE_FILE; i < FILES; ++i) {
+        MountedDatabase *db = media->databases[i - DATABASE_FILE];
+        if (db && !strcmp(id, names[i])) return &db->record;
+    }
+    return NULL;
 }
 
-bool cart_database_trusted(const uint8_t *pin)
+const uint8_t *cart_database_page(const AppRecord *db, unsigned page)
 {
-    static const char *const packages[] = {
-        "becb262e36ae1a01056e12679fd1c0127140d6207a21473d1c3f87c337aaf3c0",
-        "931d78ecda8ce42002b41dc7f756c962efad26753f4ed5a5d322bc10b4284365"
+    if (!db || cart_database(db->id) != db || page >= db_pages(&db->database.schema)) return NULL;
+    return ((const MountedDatabase *)db)->rows + page * DB_VIEW;
+}
+
+bool cart_database_trusted(const char *id, const uint8_t *pin)
+{
+    static const char *const packages[][2] = {
+        { "becb262e36ae1a01056e12679fd1c0127140d6207a21473d1c3f87c337aaf3c0",
+          "931d78ecda8ce42002b41dc7f756c962efad26753f4ed5a5d322bc10b4284365" },
+        { "a5ba8130c1acebf583c6060c1baed701d253955cf91a0b4626bf5bdb6e7b4b75",
+          "318250ce67abeecbf5b9c69566fa7944f8c9edd9fa6f2bc5bed71b7e9dd0504a" }
     };
     uint8_t reviewed[PACKAGE_DIGEST];
-    for (unsigned i = 0; i < sizeof packages / sizeof packages[0]; i++)
-        if (package_hex(packages[i], reviewed, sizeof reviewed) && !memcmp(reviewed, pin, sizeof reviewed))
-            return true;
+    for (unsigned i = DATABASE_FILE; i < FILES; ++i) {
+        if (strcmp(id, names[i])) continue;
+        for (unsigned j = 0; j < 2; ++j)
+            if (package_hex(packages[i - DATABASE_FILE][j], reviewed, sizeof reviewed) &&
+                !memcmp(reviewed, pin, sizeof reviewed)) return true;
+    }
     return false;
+}
+
+static bool valid_contacts(const uint8_t *rows, unsigned pages)
+{
+    for (unsigned i = 0; i < pages * DB_VIEW; i += 32) {
+        const uint8_t *name = rows + i, *phone = name + 16;
+        if (!memcmp(name, (uint8_t[32]){0}, 32)) continue;
+        unsigned n = 0, p = phone[0] == '+';
+        while (n < 16 && name[n] >= 32 && name[n] <= 126) ++n;
+        if (!n || name[0] == ' ' || name[n-1] == ' ' || (n == 1 && name[0] == '_')) return false;
+        while (n < 16) if (name[n++]) return false;
+        if (phone[p] < '0' || phone[p] > '9') return false;
+        while (p < 16 && phone[p] >= '0' && phone[p] <= '9') ++p;
+        while (p < 16) if (phone[p++]) return false;
+    }
+    return true;
 }
 
 bool cart_trusted(unsigned kind, const uint8_t *pin)
@@ -96,15 +135,19 @@ static bool validate(void)
                package.abi == ABI_EVENTS;
     }
     if (!package_matches(media->target, media->length, media->hash)) return false;
-    if (i == DATABASE_FILE) {
-        AppRecord *db = media->database;
-        if (!db_decode(&db->database.schema, db->data, media->image, media->length)) return false;
+    if (i >= DATABASE_FILE) {
+        MountedDatabase *db = media->databases[i - DATABASE_FILE];
+        const DbSchema *schema = &db->record.database.schema;
+        unsigned pages = db_pages(schema);
+        if (!db_decode_pages(schema, db->rows, pages, media->image, media->length) ||
+            (i == CONTACTS_FILE && !valid_contacts(db->rows, pages))) return false;
         // Recreate the canonical image in the same scratch buffer. Extra
         // schema objects, trailing bytes and alternate layouts never mount.
         memset(media->image, 0, DB_LIMIT + DB_PADDING);
-        size_t size = db_encode(&db->database.schema, db->data, media->image);
+        size_t size = db_encode_pages(schema, db->rows, pages, media->image);
         if (size != media->length || !package_matches(media->image, size, media->hash)) return false;
-        db->database.length = size;
+        db->record.database.length = size;
+        memcpy(db->record.data, db->rows, DB_VIEW);
         free(media->image);
         media->image = NULL;
         return true;
@@ -151,8 +194,8 @@ static const char *file(char *args)
     } else if (i == NOTE_FILE) {
         if (!(media->flags & CART_NOTE) || n > NOTE_BYTES) return "Invalid cartridge note";
         media->target = (uint8_t *)media->note;
-    } else if (i == DATABASE_FILE) {
-        if (!media->database || !n || n > DB_LIMIT || n % DB_BLOCK) return "Invalid cartridge database";
+    } else if (i >= DATABASE_FILE) {
+        if (!media->databases[i - DATABASE_FILE] || !n || n > DB_LIMIT || n % DB_BLOCK) return "Invalid cartridge database";
         media->target = media->image = calloc(1, DB_LIMIT + DB_PADDING);
         if (!media->target) return "Insufficient cartridge RAM";
     } else {
@@ -238,17 +281,21 @@ const char *cart_command(char *command, bool trusted_notes, const char *current,
         const char *s = command + 6;
         if (!*s || strlen(s) > 2 || strspn(s, "0123456789") != strlen(s)) return "Invalid cartridge flags";
         unsigned flags = strtoul(s, NULL, 10);
-        const unsigned sources = CART_APPS | CART_NOTE | CART_ORGANIZER | CART_DATABASE;
+        const unsigned sources = CART_APPS | CART_NOTE | CART_ORGANIZER | CART_DATABASE | CART_CONTACTS;
         if ((flags & ~(sources | CART_READ_ONLY)) || !(flags & sources)) return "Invalid cartridge flags";
         media = calloc(1, sizeof *media);
         if (!media) return "Insufficient cartridge RAM";
         media->flags = flags;
-        if (flags & CART_DATABASE) {
-            AppRecord *db = media->database = calloc(1, sizeof *db);
+        for (unsigned i = DATABASE_FILE; i < FILES; ++i) {
+            if (!(flags & (i == CONTACTS_FILE ? CART_CONTACTS : CART_DATABASE))) continue;
+            unsigned pages = i == CONTACTS_FILE ? DB_IMAGE_PAGES : 1;
+            MountedDatabase *db = calloc(1, sizeof *db + pages * DB_VIEW);
             if (!db) { cart_abort(); return "Insufficient cartridge RAM"; }
-            db->format = RECORD_SQLITE;
-            db->grants = DATA_READ;
-            memcpy(&db->database.schema, calculator_schema, sizeof calculator_schema);
+            media->databases[i - DATABASE_FILE] = db;
+            strcpy(db->record.id, names[i]);
+            db->record.format = RECORD_SQLITE;
+            db->record.grants = DATA_READ;
+            memcpy(&db->record.database.schema, i == CONTACTS_FILE ? contacts_schema : calculator_schema, sizeof(DbSchema));
         }
         return NULL;
     }
@@ -290,18 +337,24 @@ static void emit(const char *id, const uint8_t *data, size_t size)
 
 void cart_read_note(char *text) { strcpy(text, media->note); }
 
-bool cart_save_database(const uint8_t *rows)
+bool cart_save_database(AppRecord *db, unsigned page, const uint8_t *rows)
 {
-    if (!(cart_flags() & CART_DATABASE) || (cart_flags() & CART_READ_ONLY)) return false;
-    AppRecord *db = media->database;
+    if ((cart_flags() & CART_READ_ONLY) || !cart_database_page(db, page)) return false;
+    if (!strcmp(db->id, "contacts") && !valid_contacts(rows, 1)) return false;
     uint8_t *image = calloc(1, DB_LIMIT + DB_PADDING);
     if (!image) return false;
-    size_t size = db_encode(&db->database.schema, rows, image);
+    uint8_t *all = ((MountedDatabase *)db)->rows;
+    uint8_t *target = all + page * DB_VIEW;
+    uint8_t previous[DB_VIEW];
+    memcpy(previous, target, DB_VIEW);
+    memcpy(target, rows, DB_VIEW);
+    const DbSchema *schema = &db->database.schema;
+    size_t size = db_encode_pages(schema, all, db_pages(schema), image);
     if (size) {
-        emit(names[DATABASE_FILE], image, size);
+        emit(db->id, image, size);
         db->database.length = size;
-        memcpy(db->data, rows, DB_VIEW);
-    }
+        if (!page) memcpy(db->data, rows, DB_VIEW);
+    } else memcpy(target, previous, DB_VIEW);
     free(image);
     return size != 0;
 }

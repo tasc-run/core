@@ -261,7 +261,8 @@ async function selectApp(name: string, language: Release) {
   try {
     const selected = name === 'ledger' || name === 'contacts' ? name : 'calculator';
     const backend = selected === 'calculator' && slot.card?.options.database
-      ? await slot.card.calculatorDatabase() : store ?? null;
+      ? await slot.card.calculatorDatabase()
+      : selected === 'contacts' && slot.card?.options.contacts ? await slot.card.contactsDatabase() : store ?? null;
     const app = await loadWidget(selected, language, enabled, backend);
     widget = { app, focus: 0, name: selected };
     widgetLanguage = language;
@@ -271,6 +272,7 @@ async function selectApp(name: string, language: Release) {
       const key = document.createElement('button');
       key.textContent = label;
       key.dataset.action = action;
+      key.disabled = app.blocked(action);
       key.onclick = () => pressWidget(index);
       return key;
     }));
@@ -584,6 +586,8 @@ function render(focus = false) {
     state.page === 'Device' ? 'Use Prev and Next to inspect all five groups. Virtual inputs and services are listed in Hardware lab.' :
     state.page === 'Timer' && widget ? widget.app.title + ' · ' + versions[widgetLanguage === 'go' ? 1 : 0].replace(' · ', ' ') +
       (portable ? slot.card?.options.readOnly ? ' · Read-only history on cartridge.' : ' · SQLite history on cartridge.' :
+        contacts && slot.card?.options.contacts ? slot.card.options.readOnly
+          ? ' · Read-only contacts on cartridge.' : ' · SQLite on cartridge · Up to 64 contacts.' :
         widget.app.persistent ? (contacts ? '. Up to 64 contacts saved in this browser.' :
         ledger ? '. Sample entries saved in this browser.' : '. Last 10 operations saved in this browser.') :
         '. Session only. Reload to reconnect storage.') :
@@ -648,7 +652,7 @@ async function start(kind: CoreKind, appName: string | null = device?.state.page
 
 function send(line: string) {
   if (!device || loading) return;
-  if (line === 'calculator') return void selectApp(line, widgetLanguage);
+  if (line === 'calculator' || line === 'contacts') return void selectApp(line, widgetLanguage);
   if (device.state.page === 'Clock' && ['up', 'down', 'left', 'right', 'open'].includes(line))
     return clockAction(line);
   if (device.state.page === 'Calendar' && ['open','up','down','right','left','back'].includes(line))

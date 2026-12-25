@@ -140,6 +140,13 @@ static bool read_page(unsigned slot, unsigned page, uint8_t *rows)
 {
     if (slot >= APP_COUNT) return false;
     const AppRecord *record = &apps[slot].record;
+    const AppRecord *database = cart_database(record->id);
+    if (database) {
+        const uint8_t *source = cart_database_page(database, page);
+        if (!source) return false;
+        memcpy(rows, source, DB_VIEW);
+        return true;
+    }
     if (!page) memcpy(rows, record->data, DB_VIEW);
     else if (record->format != RECORD_SQLITE || db_pages(&record->database.schema) == 1)
         memset(rows, 0, DB_VIEW);
@@ -196,7 +203,7 @@ static bool launch_event(int slot)
     App *app = &apps[slot];
     AppRecord *database = cart_database(app->record.id);
     if (uncertain || app->abi != ABI_EVENTS || device_missing(app->required) ||
-        (database && !cart_database_trusted(app->record.pin)) ||
+        (database && !cart_database_trusted(app->record.id, app->record.pin)) ||
         !(app->record.grants & DATA_READ)) return false;
     if (guest.slot == slot) return true;
     close_portable();
@@ -263,9 +270,11 @@ bool event_selected(void)
 
 bool event_open(void)
 {
-    if (guest.slot >= 0) return launch_event(guest.slot);
+    bool portable_db = cart_flags() & (CART_DATABASE | CART_CONTACTS);
+    if (guest.slot >= 0 && (!portable_db || cart_database(apps[guest.slot].record.id)))
+        return launch_event(guest.slot);
     for (int i = 0; i < APP_COUNT; ++i)
-        if (launch_event(i)) return true;
+        if ((!portable_db || cart_database(apps[i].record.id)) && launch_event(i)) return true;
     return false;
 }
 
@@ -365,10 +374,11 @@ static bool checkpoint(App *app, uint32_t state, uint8_t grants)
         // The guest can only reach the database bound to its verified ID.
         if (cart_flags() & CART_READ_ONLY) return false;
         if ((!database->database.length || event_vm_dirty(guest.vm, database->data)) &&
-            !cart_save_database(data)) {
+            !cart_save_database(database, event_vm_page(guest.vm), data)) {
             event_vm_restore_rows(guest.vm, database->data);
             return false;
         }
+        event_vm_saved(guest.vm);
         database->state = state;
         database->grants = grants;
         return true;
@@ -431,10 +441,13 @@ bool event_action(unsigned event, unsigned value)
     App *app = &apps[guest.slot];
     AppRecord *database = cart_database(app->record.id);
     const bool read_only = database && (cart_flags() & CART_READ_ONLY);
+    bool locked_contacts = database && !strcmp(database->id, "contacts") && !event_writable();
+    if (locked_contacts && event == EVENT_KEY && (value == 'N' || value == 'E' || value == 'D')) return false;
     if (read_only && event == EVENT_ERASE_HISTORY) return false;
     EventFrame next;
     bool ok = event_vm_step(guest.vm, event, value, guest.frame.state, &next);
-    if (read_only) event_vm_restore_rows(guest.vm, database->data);
+    if (locked_contacts && event_vm_dirty(guest.vm, database->data)) ok = false;
+    if (read_only || locked_contacts) event_vm_restore_rows(guest.vm, database->data);
     if (!ok) return false;
     if (guest.frame.page.layout.count) {
         if (memcmp(&next.page.layout, &guest.frame.page.layout, sizeof(WidgetLayout))) return false;
@@ -796,7 +809,7 @@ bool manager_command(char *args, const char *current, char *restored)
             int slot = find(args + 7);
             if (slot >= 0) error = requirements(&apps[slot]);
             if (cart_flags() && (slot < 0 || apps[slot].abi != ABI_EVENTS))
-                error = "Install Calculator before insertion";
+                error = !strcmp(args + 7, "contacts") ? "Install Contacts before insertion" : "Install Calculator before insertion";
             if (!error && slot >= 0 && apps[slot].abi == ABI_EVENTS) {
                 selected_event = launch_event(slot);
                 if (!selected_event) error = "Cannot launch app";

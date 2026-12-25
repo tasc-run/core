@@ -2,7 +2,9 @@
 
 [Open Contacts in the simulator](https://sim.tasc.run/core/?app=contacts) or install [Rust v1](dist/contacts.tasc) and update to [Go v2](dist/contacts-go.tasc) on the local QEMU monitor. Both releases use the same [TSX view](ui.tsx), application ID and [schema](sqlite.json). Either release runs on either system Core.
 
-Use invented names and numbers only. The simulator stores records unencrypted in this browser on this origin. QEMU stores its own private SQLite file in local emulated flash. Neither environment syncs contacts. Uninstalling the app in QEMU removes its records.
+Use invented names and numbers only. By default each device keeps its own records in browser storage or emulated flash. Uninstalling Contacts in QEMU removes the local records. Storage is unencrypted.
+
+[Move the address book between devices](../../docs/virtual-cartridges.md#take-contacts-to-another-device) by selecting **Contacts** before insertion. A separate SQLite file on the cartridge holds all four windows. Ejection restores the local book. Export the entire cartridge to move it between browser and QEMU. In QEMU install the app on both devices and enable saving on each writable insertion.
 
 ## Try it
 
@@ -34,6 +36,7 @@ Use `--language go` for the other preview. SDK previews keep data in memory. For
 
 ```sh
 pnpm firmware:contacts
+pnpm firmware:portable-contacts
 TASC_DB_STRESS=1 pnpm firmware:contacts
 ```
 

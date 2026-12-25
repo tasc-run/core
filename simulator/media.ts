@@ -2,13 +2,17 @@
 // The same removable image is consumed by the browser and the local UART driver.
 // Executable trust comes from this release, never from a checksum on imported media.
 export type AppId = 'calendar' | 'clock' | 'tasks';
+export const databaseIds = ['calculator', 'contacts'] as const;
+export type DatabaseId = typeof databaseIds[number];
 export type MediaFile = { name: string; kind: 'photo' | 'map' | 'database'; data: string };
 export type Medium = {
   id: string; generation: number; apps: Record<AppId, string>;
   note: string; organizer: string; files: MediaFile[];
-  databases?: { calculator?: string };
+  databases?: Partial<Record<DatabaseId, string>>;
 };
-export type MountOptions = { apps: boolean; note: boolean; organizer: boolean; database?: boolean; readOnly: boolean };
+export type MountOptions = {
+  apps: boolean; note: boolean; organizer: boolean; database?: boolean; contacts?: boolean; readOnly: boolean;
+};
 export const MAX_MEDIA_BYTES = 3 * 1024 * 1024;
 export const MAX_FILE_BYTES = 1536 * 1024;
 export const appIds = ['calendar', 'clock', 'tasks'] as const;
@@ -19,8 +23,11 @@ const hashes = [
 ];
 const encoder = new TextEncoder();
 const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
-const header = 'TASCART/1\n';
-const databaseHeader = 'TASCART/2\n';
+const headers = ['TASCART/1\n', 'TASCART/2\n', 'TASCART/3\n'];
+function headerFor(m: Medium) {
+  if (m.databases?.contacts) return headers[2];
+  return m.databases ? headers[1] : headers[0];
+}
 
 // Pin the owner and layout here. A cartridge cannot supply SQL or pick its own schema.
 // Checked against the SDK compiler and both reviewed packages in the media tests.
@@ -29,6 +36,29 @@ export function calculatorSchema() {
   descriptor.set(encoder.encode('SQL2\x02\x02\0\0\x01\x0a\x04history\0\x01operator\0\x03lhs\0\x03rhs\0\x03result\0' +
     '\x02\x01\x01stats\0\x02completed\0'));
   return descriptor;
+}
+export function contactsSchema() {
+  const descriptor = new Uint8Array(164);
+  descriptor.set(encoder.encode('SQL3\x01\x01\x04\0\x01\x10\x04people\0\x03n0\0\x03n1\0\x03p0\0\x03p1\0'));
+  return descriptor;
+}
+
+// Each SDK window holds 16 pairs of fixed-width ASCII fields. Empty positions
+// remain zero-filled so edits and deletions never renumber another page.
+export function validateContacts(rows: Uint8Array) {
+  if (rows.length !== 4 * 512) throw Error('Invalid Contacts window count');
+  const field = (bytes: Uint8Array) => {
+    const end = bytes.indexOf(0);
+    if (end < 0) return String.fromCharCode(...bytes);
+    if (bytes.subarray(end).some(Boolean)) throw Error('Invalid Contacts padding');
+    return String.fromCharCode(...bytes.subarray(0, end));
+  };
+  for (let i = 0; i < rows.length; i += 32) {
+    if (!rows.subarray(i, i + 32).some(Boolean)) continue;
+    const name = field(rows.subarray(i, i + 16)), phone = field(rows.subarray(i + 16, i + 32));
+    if (!/^[\x20-\x7e]+$/.test(name) || name.trim() !== name || name === '_' || !/^\+?[0-9]+$/.test(phone))
+      throw Error('Invalid contact record');
+  }
 }
 
 export function to64(bytes: Uint8Array): string {
@@ -53,10 +83,10 @@ function fields(value: unknown, names: readonly string[]) {
 
 export function validateOptions(value: unknown): asserts value is MountOptions {
   const keys = ['apps', 'note', 'organizer', 'readOnly'];
-  if (value && Object.hasOwn(value, 'database')) keys.push('database');
+  for (const key of ['database', 'contacts']) if (value && Object.hasOwn(value, key)) keys.push(key);
   fields(value, keys);
   const o = value as MountOptions;
-  if (Object.values(o).some(v => typeof v !== 'boolean') || !(o.apps || o.note || o.organizer || o.database))
+  if (Object.values(o).some(v => typeof v !== 'boolean') || !(o.apps || o.note || o.organizer || o.database || o.contacts))
     throw Error('Select cartridge apps or a portable collection');
 }
 
@@ -84,11 +114,15 @@ export function validateMedium(value: unknown): asserts value is Medium {
   fields(value, keys);
   const m = value as Medium;
   if (Object.hasOwn(m, 'databases')) {
-    fields(m.databases, ['calculator']);
-    const bytes = from64(m.databases!.calculator!);
-    if (bytes.length < 1024 || bytes.length > 16384 || bytes.length % 1024 ||
-        decoder.decode(bytes.subarray(0, 16)) !== 'SQLite format 3\0')
-      throw Error('Invalid Calculator database');
+    const db = m.databases;
+    if (!db || !Object.keys(db).length) throw Error('Missing private database');
+    fields(db, databaseIds.filter(id => Object.hasOwn(db, id)));
+    for (const value of Object.values(db)) {
+      const bytes = from64(value);
+      if (bytes.length < 1024 || bytes.length > 16384 || bytes.length % 1024 ||
+          decoder.decode(bytes.subarray(0, 16)) !== 'SQLite format 3\0')
+        throw Error('Invalid private database');
+    }
   }
   if (typeof m.id !== 'string' || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(m.id) ||
       !Number.isSafeInteger(m.generation) || m.generation < 0 || !Array.isArray(m.files) || m.files.length > 32)
@@ -116,7 +150,7 @@ export function validateMedium(value: unknown): asserts value is Medium {
     if (file.kind === 'database' && (bytes.length < 512 || bytes.length % 512 ||
         decoder.decode(bytes.subarray(0,16)) !== 'SQLite format 3\0')) throw Error('Expected a standalone SQLite file');
   }
-  if (encoder.encode(JSON.stringify(m)).length + header.length + 65 > MAX_MEDIA_BYTES) throw Error('Cartridge full');
+  if (encoder.encode(JSON.stringify(m)).length + headerFor(m).length + 65 > MAX_MEDIA_BYTES) throw Error('Cartridge full');
 }
 
 async function digest(bytes: Uint8Array<ArrayBuffer>) {
@@ -124,13 +158,17 @@ async function digest(bytes: Uint8Array<ArrayBuffer>) {
   return Array.from(new Uint8Array(result), b => b.toString(16).padStart(2, '0')).join('');
 }
 async function checkApps(m: Medium) {
-  if (m.databases?.calculator) {
+  if (m.databases) {
     const { sqliteCodec } = await import('./wasm/sqlite.ts');
     const sqlite = await sqliteCodec();
-    const schema = calculatorSchema(), bytes = from64(m.databases.calculator);
-    const rows = sqlite.decode(schema, bytes);
-    if (to64(sqlite.encode(schema, rows)) !== m.databases.calculator)
-      throw Error('Unexpected Calculator database content');
+    for (const id of databaseIds) {
+      const data = m.databases[id];
+      if (!data) continue;
+      const schema = id === 'calculator' ? calculatorSchema() : contactsSchema();
+      const rows = sqlite.decode(schema, from64(data));
+      if (id === 'contacts') validateContacts(rows);
+      if (to64(sqlite.encode(schema, rows)) !== data) throw Error('Unexpected private database content');
+    }
   }
   for (const [index, id] of appIds.entries()) {
     if (await digest(from64(m.apps[id])) !== hashes[index]) throw Error('Unrecognized cartridge package: ' + id);
@@ -152,20 +190,20 @@ export async function encodeMedium(m: Medium) {
   validateMedium(snapshot);
   const body = JSON.stringify(snapshot);
   await checkApps(snapshot);
-  return encoder.encode((snapshot.databases ? databaseHeader : header) + await digest(encoder.encode(body)) + '\n' + body);
+  return encoder.encode(headerFor(snapshot) + await digest(encoder.encode(body)) + '\n' + body);
 }
 export async function decodeMedium(bytes: Uint8Array): Promise<Medium> {
   if (bytes.length > MAX_MEDIA_BYTES) throw Error('Cartridge too large');
   const text = decoder.decode(bytes);
-  const v2 = text.startsWith(databaseHeader);
-  if ((!v2 && !text.startsWith(header)) || text[header.length + 64] !== '\n') throw Error('Unsupported cartridge');
+  const header = headers.find(value => text.startsWith(value));
+  if (!header || text[header.length + 64] !== '\n') throw Error('Unsupported cartridge');
   const body = text.slice(header.length + 65);
   if (await digest(encoder.encode(body)) !== text.slice(header.length, header.length + 64))
     throw Error('Cartridge integrity check failed');
   const m: unknown = JSON.parse(body);
   if (JSON.stringify(m) !== body) throw Error('Non-canonical cartridge');
   validateMedium(m);
-  if (v2 !== !!m.databases) throw Error('Cartridge version does not match contents');
+  if (header !== headerFor(m)) throw Error('Cartridge version does not match contents');
   await checkApps(m);
   return m;
 }

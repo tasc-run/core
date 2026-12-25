@@ -4,9 +4,14 @@ import { closeSync, constants, fsyncSync, openSync, readFileSync, renameSync, rm
 import { dirname } from 'node:path';
 
 const container = import.meta.dirname === '/emulator';
-const { appIds, createMedium, validateOptions, decodeMedium, encodeMedium, MAX_MEDIA_BYTES } =
+const { appIds, databaseIds, createMedium, validateOptions, decodeMedium, encodeMedium, MAX_MEDIA_BYTES } =
   await import(container ? '/simulator/media.ts' : '../../simulator/media.ts');
 export { MAX_MEDIA_BYTES };
+
+// Keep the original Calculator switch compatible with TASCART/2 monitor clients.
+export function selectedDatabase(options, id) {
+  return databaseIds.includes(id) && !!options?.[id === 'calculator' ? 'database' : id];
+}
 
 function read(path) {
   try {
@@ -83,7 +88,7 @@ export async function cartridge(path) {
   function release() {
     if (owner) {
       owner.mediaWrite = undefined;
-      owner.mediaCalculator = false;
+      owner.mediaApps = undefined;
     }
     owner = options = undefined;
     locked.delete(path);
@@ -91,13 +96,15 @@ export async function cartridge(path) {
   async function commit(line) {
     try {
       ensureCurrent();
-      const parts = /^CART WRITE (note|organizer|calculator) (-|(?:[0-9a-f]{2}){1,16384})$/.exec(line);
-      if (!parts || options.readOnly || !options[parts[1] === 'calculator' ? 'database' : parts[1]])
+      const parts = /^CART WRITE (note|organizer|calculator|contacts) (-|(?:[0-9a-f]{2}){1,16384})$/.exec(line);
+      if (!parts || options.readOnly || !(databaseIds.includes(parts[1])
+        ? selectedDatabase(options, parts[1]) : options[parts[1]]))
         throw Error('Invalid cartridge write');
       const data = Buffer.from(parts[2] === '-' ? '' : parts[2], 'hex');
       const value = parts[1] === 'note' ?
         new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(data) : data.toString('base64');
-      const update = parts[1] === 'calculator' ? { databases: { calculator: value } } : { [parts[1]]: value };
+      const update = databaseIds.includes(parts[1])
+        ? { databases: { ...medium.databases, [parts[1]]: value } } : { [parts[1]]: value };
       const next = { ...medium, ...update, generation: medium.generation + 1 };
       const bytes = Buffer.from(await encodeMedium(next));
       publish(path, raw, bytes);
@@ -115,8 +122,9 @@ export async function cartridge(path) {
         id: medium?.id ?? '', generation: medium?.generation ?? 0,
         mounted: !!owner, options: options ? { ...options } : null,
         apps: medium ? [...appIds] : [],
-        calculatorBytes: options?.database && medium?.databases?.calculator ?
-          Buffer.byteLength(medium.databases.calculator, 'base64') : 0,
+        ...Object.fromEntries(databaseIds.map(id => [id + 'Bytes',
+          selectedDatabase(options, id) && medium?.databases?.[id] ?
+            Buffer.byteLength(medium.databases[id], 'base64') : 0])),
         files: medium?.files.map(({ name, kind, data }) => ({ name, kind, size: Buffer.byteLength(data, 'base64') })) ?? [],
         ...(fault ? { error: fault } : {}),
       };
@@ -131,17 +139,19 @@ export async function cartridge(path) {
       owner = device;
       try {
         const flags = +options.apps + 2 * options.note + 4 * options.organizer + 8 * options.readOnly +
-          (options.database ? 16 : 0);
+          (options.database ? 16 : 0) + (options.contacts ? 32 : 0);
         await device.pm('cart begin ' + flags);
         if (options.apps) for (const id of appIds) await sendFile(device, id, Buffer.from(medium.apps[id], 'base64'), true);
         if (options.note && medium.note) await sendFile(device, 'note', Buffer.from(medium.note));
         if (options.organizer) await sendFile(device, 'organizer', Buffer.from(medium.organizer, 'base64'));
-        if (options.database && medium.databases?.calculator)
-          await sendFile(device, 'calculator', Buffer.from(medium.databases.calculator, 'base64'));
+        const selected = databaseIds.filter(id => selectedDatabase(options, id));
+        for (const id of selected) {
+          if (medium.databases?.[id]) await sendFile(device, id, Buffer.from(medium.databases[id], 'base64'));
+        }
         ensureCurrent();
         await device.pm('cart mount');
         device.mediaWrite = commit;
-        device.mediaCalculator = !!options.database;
+        device.mediaApps = selected;
       } catch (error) {
         try { await device.pm('cart abort'); } finally { release(); }
         throw error;
@@ -160,10 +170,10 @@ export async function cartridge(path) {
         } catch { fault = 'Cannot reload cartridge. Check the last confirmed copy.'; }
       }
     },
-    calculatorDatabase() {
-      if (!owner || !options.database || !medium.databases?.calculator) throw Error('No mounted Calculator history');
+    database(id) {
+      if (!owner || !selectedDatabase(options, id) || !medium.databases?.[id]) throw Error('No mounted app database');
       ensureCurrent();
-      return Buffer.from(medium.databases.calculator, 'base64');
+      return Buffer.from(medium.databases[id], 'base64');
     },
     readFile(index) {
       if (!owner || !Number.isInteger(index) || !medium.files[index]) throw Error('File unavailable');

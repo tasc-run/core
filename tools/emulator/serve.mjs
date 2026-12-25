@@ -6,7 +6,7 @@ import { stripTypeScriptTypes } from 'node:module';
 import { once } from 'node:events';
 import { commands, displayWrites, inspect, limit, maxPackageBytes, panel, startDevice } from './console.mjs';
 import { buildImage, cores, selectCore } from './flash.mjs';
-import { cartridge, MAX_MEDIA_BYTES } from './cartridge.mjs';
+import { cartridge, MAX_MEDIA_BYTES, selectedDatabase } from './cartridge.mjs';
 import { validateOptions } from '../../simulator/media.ts';
 
 const port = Number(process.env.PORT ?? 4178);
@@ -131,7 +131,7 @@ async function serve() {
     const nextUnit = command === 'device-a' ? 'A' : command === 'device-b' ? 'B' : undefined;
     const media = ['cart-mount', 'cart-eject', 'cart-import'].includes(command);
     const file = /^cart-file-(0|[1-9]\d{0,3})$/.exec(command);
-    const database = command === 'cart-calculator-db';
+    const database = /^cart-(calculator|contacts)-db$/.exec(command)?.[1];
     const download = command === 'cart-export' || database || Boolean(file);
     const upload = ['install', 'update', 'inspect'].includes(command);
     const manager = upload || command === 'remove' || command === 'launch';
@@ -189,14 +189,14 @@ async function serve() {
     if ((write || manager || preview || refresh || download) && headers['x-tasc-revision'] !== revision) return reply(412);
     const medium = cart.status();
     if (medium.mounted) {
-      const calculatorLaunch = medium.options?.database && command === 'launch' && payload?.toString('utf8') === 'calculator';
-      if (nextUnit || target || (manager && !calculatorLaunch) || command === 'reboot' ||
+      const portableLaunch = command === 'launch' && selectedDatabase(medium.options, payload?.toString('utf8'));
+      if (nextUnit || target || (manager && !portableLaunch) || command === 'reboot' ||
           (medium.options?.note && (command.startsWith('app-') || command.startsWith('access-'))) ||
           ['cart-mount', 'cart-import', 'cart-export'].includes(command))
         return reply(409, 'text/plain', 'Eject the cartridge first.');
       if (medium.options?.note && medium.options.readOnly && (command === 'save' || command === 'clear'))
         return reply(409, 'text/plain', 'The cartridge is read only.');
-      if (database && !medium.calculatorBytes) return reply(409, 'text/plain', 'No mounted Calculator history.');
+      if (database && !medium[database + 'Bytes']) return reply(409, 'text/plain', 'No mounted app database.');
     } else if (command === 'cart-eject' || file || database) return reply(409, 'text/plain', 'No cartridge inserted.');
     busy = true;
     const previous = revision;
@@ -214,7 +214,7 @@ async function serve() {
       if (media || download) {
         try {
           if (download) {
-            const bytes = database ? cart.calculatorDatabase() : file ? cart.readFile(Number(file[1])) : await cart.export();
+            const bytes = database ? cart.database(database) : file ? cart.readFile(Number(file[1])) : await cart.export();
             response.setHeader('Content-Disposition', 'attachment');
             return reply(200, 'application/octet-stream', bytes);
           }

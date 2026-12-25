@@ -41,6 +41,11 @@ struct sqlite3 *db_open_image(uint8_t *image, size_t length);
 // Keep padding zero. A successful write returns the stored image size.
 size_t db_encode(const DbSchema *schema, const uint8_t *rows, uint8_t *image);
 bool db_decode(const DbSchema *schema, uint8_t *rows, uint8_t *image, size_t length);
+// Portable images contain exactly db_pages(schema) contiguous SDK windows.
+// The local flash pager has a separate, larger capacity.
+enum { DB_IMAGE_PAGES = 4 };
+size_t db_encode_pages(const DbSchema *schema, const uint8_t *rows, unsigned pages, uint8_t *image);
+bool db_decode_pages(const DbSchema *schema, uint8_t *rows, unsigned pages, uint8_t *image, size_t length);
 // A single short-lived, synchronous connection. Only the storage driver can
 // choose a bank. SQLite accesses logical file offsets, never partition handles.
 typedef struct {
