@@ -158,13 +158,15 @@ export function loadCalculator(language: keyof typeof calculatorReleases, enable
   return loadWidget('calculator', language, enabled);
 }
 
-export async function loadWidget(name: WidgetName, language: keyof typeof calculatorReleases, enabled: () => number) {
+export async function loadWidget(name: WidgetName, language: keyof typeof calculatorReleases, enabled: () => number,
+  storage?: Pick<Storage, 'getItem' | 'setItem'> | null) {
   const {url, pin} = releases[name][language];
   const response = await fetch(new URL(url, import.meta.url));
   if (!response.ok) throw Error('Cannot load ' + name);
-  let storage: Storage | undefined;
-  try { storage = window.localStorage; } catch { /* Memory-only when storage is disabled. */ }
-  return openWidgets(await response.arrayBuffer(), pin, enabled, storage);
+  if (storage === undefined) {
+    try { storage = window.localStorage; } catch { /* Memory-only when storage is disabled. */ }
+  }
+  return openWidgets(await response.arrayBuffer(), pin, enabled, storage ?? undefined);
 }
 
 export function hitTest(app: Layout, size: number, x: number, y: number) {

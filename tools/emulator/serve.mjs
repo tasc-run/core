@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: MPL-2.0
 import { randomUUID } from 'node:crypto';
-import { copyFileSync, readFileSync, renameSync, rmSync } from 'node:fs';
+import { constants, copyFileSync, existsSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { stripTypeScriptTypes } from 'node:module';
 import { once } from 'node:events';
 import { commands, displayWrites, inspect, limit, maxPackageBytes, panel, startDevice } from './console.mjs';
 import { buildImage, cores, selectCore } from './flash.mjs';
+import { cartridge, MAX_MEDIA_BYTES } from './cartridge.mjs';
+import { validateOptions } from '../../simulator/media.ts';
 
 const port = Number(process.env.PORT ?? 4178);
+const paths = { A: '/data/screen.bin', B: '/data/screen-b.bin' };
 const read = file => readFileSync(new URL(file, import.meta.url), 'utf8');
 const assets = new Map([
   ['/calculator.tasc', ['application/octet-stream', readFileSync('/examples/calculator/dist/calculator.tasc')]],
@@ -45,9 +48,10 @@ function decodeNote(bytes) {
 }
 
 async function serve() {
-  const path = '/data/screen.bin';
+  let unit = 'A';
+  const cart = await cartridge('/data/portable.tascart');
   let layout = await buildImage(selectCore(), true);
-  let device = await startDevice(layout, path);
+  let device = await startDevice(layout, paths[unit]);
   let busy = false;
   let stopping = false;
   let switching = false;
@@ -70,26 +74,28 @@ async function serve() {
     });
   }
 
-  async function switchCore(core) {
-    if (device.core === core) return;
+  async function switchDevice(core, nextUnit) {
+    if (device.core === core && unit === nextUnit) return;
     // Keep the current device running while compiling the other image.
-    const next = await buildImage(core, true);
+    const next = device.core === core ? layout : await buildImage(core, true);
     if (stopping) throw new Error('Stopping');
     switching = true;
+    const path = paths[nextUnit];
     const backup = path + '.previous';
+    const existing = existsSync(path);
     try {
       await device.close();
-      copyFileSync(path, backup);
+      if (existing) copyFileSync(path, backup, constants.COPYFILE_EXCL);
       try {
         device = await startDevice(next, path);
       } catch (error) {
-        renameSync(backup, path);
+        if (existing) renameSync(backup, path);
         throw error;
       }
     } catch (error) {
-      console.error('Core startup failed. Restoring ' + layout.core);
+      console.error('Boot failed. Restoring device ' + unit + ' with ' + layout.core);
       try {
-        device = await startDevice(layout, path);
+        device = await startDevice(layout, paths[unit]);
       } catch {
         shutdown('Unable to restart the previous Core');
       }
@@ -100,13 +106,14 @@ async function serve() {
       else supervise(device);
     }
     layout = next;
-    rmSync(backup, { force: true });
+    unit = nextUnit;
+    if (existing) rmSync(backup, { force: true });
   }
 
   const server = createServer({ requestTimeout: 10000 }, async (request, response) => {
     function reply(status, type = 'text/plain', body = '') {
       response.writeHead(status, {
-        'Content-Type': type + '; charset=utf-8', 'Cache-Control': 'no-store',
+        'Content-Type': type === 'application/octet-stream' ? type : type + '; charset=utf-8', 'Cache-Control': 'no-store',
         'X-Content-Type-Options': 'nosniff',
         'Content-Security-Policy': "default-src 'self'; frame-ancestors 'none'; base-uri 'none'",
       }).end(body);
@@ -121,16 +128,32 @@ async function serve() {
         || origin !== 'http://' + host || headers['x-tasc-console'] !== '1') return reply(403);
     const command = url.slice(7);
     const target = cores.find(name => command === 'boot-' + name);
+    const nextUnit = command === 'device-a' ? 'A' : command === 'device-b' ? 'B' : undefined;
+    const media = ['cart-mount', 'cart-eject', 'cart-import'].includes(command);
+    const file = /^cart-file-(0|[1-9]\d{0,3})$/.exec(command);
+    const download = command === 'cart-export' || Boolean(file);
     const upload = ['install', 'update', 'inspect'].includes(command);
     const manager = upload || command === 'remove' || command === 'launch';
-    const write = (manager && command !== 'inspect') || command === 'save' || command === 'clear' || Boolean(target)
+    const write = media || Boolean(nextUnit) || (manager && command !== 'inspect') || command === 'save' || command === 'clear' || Boolean(target)
       || ['event-write', 'event-read', 'reset', 'up', 'down'].includes(command)
       || command === 'access-read' || command === 'access-write'
       || command === 'app-rust' || command === 'app-go' || command === 'reboot' || displayWrites.has(command);
     const preview = command === 'preview';
-    if (!url.startsWith('/input/') || !(commands.has(command) || write || manager || preview)) return reply(400);
+    if (!url.startsWith('/input/') || !(commands.has(command) || write || manager || preview || download)) return reply(400);
     let payload;
-    if (preview) {
+    if (command === 'cart-mount') {
+      try {
+        const body = await readBody(request, 128);
+        if (!body) return reply(400);
+        payload = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(body));
+        validateOptions(payload);
+      } catch { return reply(400, 'text/plain', 'Choose apps, a note or an agenda.'); }
+    } else if (command === 'cart-import') {
+      try {
+        payload = await readBody(request, MAX_MEDIA_BYTES);
+        if (!payload) return reply(400, 'text/plain', 'Invalid cartridge size.');
+      } catch { return reply(400); }
+    } else if (preview) {
       try {
         // JSON can encode one input byte as six ASCII characters (\uXXXX).
         const body = await readBody(request, 6 * limit + 128);
@@ -162,13 +185,43 @@ async function serve() {
     // still follow a successful switch or write, so retire the revision first.
     if (busy) return reply(409);
     const refresh = command === 'frame' && headers['x-tasc-revision'];
-    if ((write || manager || preview || refresh) && headers['x-tasc-revision'] !== revision) return reply(412);
+    if ((write || manager || preview || refresh || download) && headers['x-tasc-revision'] !== revision) return reply(412);
+    const medium = cart.status();
+    if (medium.mounted) {
+      if (nextUnit || target || manager || command === 'reboot' ||
+          (medium.options?.note && (command.startsWith('app-') || command.startsWith('access-'))) ||
+          ['cart-mount', 'cart-import', 'cart-export'].includes(command))
+        return reply(409, 'text/plain', 'Eject the cartridge first.');
+      if (medium.options?.note && medium.options.readOnly && (command === 'save' || command === 'clear'))
+        return reply(409, 'text/plain', 'The cartridge is read only.');
+    } else if (command === 'cart-eject' || file) return reply(409, 'text/plain', 'No cartridge inserted.');
     busy = true;
     const previous = revision;
+    const mediaState = () => {
+      const cartridge = cart.status();
+      // The lab can offer a new insertion without listing detached file names.
+      if (!cartridge.mounted) cartridge.files = [];
+      return { revision, unit, cartridge };
+    };
+    const mediaError = message => reply(422, 'application/json', JSON.stringify({ message, ...mediaState() }));
     try {
       if (command === 'inspect') return reply(200, 'application/json', JSON.stringify(inspect(payload)));
       if (write) revision = randomUUID();
-      if (target) await switchCore(target);
+      if (target || nextUnit) await switchDevice(target ?? device.core, nextUnit ?? unit);
+      if (media || download) {
+        try {
+          if (download) {
+            const bytes = file ? await cart.readFile(Number(file[1])) : await cart.export();
+            response.setHeader('Content-Disposition', 'attachment');
+            return reply(200, 'application/octet-stream', bytes);
+          }
+          if (command === 'cart-mount') await cart.mount(device, payload);
+          else if (command === 'cart-eject') await cart.eject(device);
+          else await cart.import(payload);
+        } catch (error) {
+          return mediaError(error.message);
+        }
+      }
       // Only the monitor supplies wall time. Tests control the UART clock explicitly.
       device.hostClock = () => new Date().toISOString().slice(0, 16).replace('T', ' ');
       const utc = device.hostClock();
@@ -177,16 +230,17 @@ async function serve() {
       if (command === 'reboot') device.receiver = false;
       if (device.receiver && !command.startsWith('gps-')) device.send('fixutc ' + utc);
       const state = manager ? await device.manage(command, payload, headers['x-tasc-digest'])
-        : await device.snapshot(target ? 'frame' : command, payload);
-      reply(200, 'application/json', JSON.stringify({ ...state, revision }));
+        : await device.snapshot(target || nextUnit || media ? 'frame' : command, media ? undefined : payload);
+      reply(200, 'application/json', JSON.stringify({ ...state, ...mediaState() }));
     } catch (error) {
+      if (error?.code === 'CARTRIDGE_WRITE') return mediaError(error.message);
       if (error?.code === 'APP_MANAGER') {
         revision = previous;
         return reply(422, 'text/plain', error.message);
       }
       if (error?.code === 'READ_ONLY') return reply(403);
       if (error?.code === 'INVALID_PREVIEW') return reply(400);
-      if (target) console.error('No confirmed boot for ' + target);
+      if (target || nextUnit) console.error('No confirmed boot for ' + (target ?? nextUnit));
       reply(503, 'text/plain', 'No confirmed response from QEMU');
     } finally { busy = false; }
   });

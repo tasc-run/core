@@ -53,9 +53,9 @@ A recurring reminder advances when acknowledged. The month and week views show t
 
 In **Preferences**, **Priority** promotes a category before the earliest due reminder. **Quiet** suppresses banners and automatic wake. You can still review due items in Notifications. **Wake** allows a due alert to leave simulated sleep while the runtime is active. The browser cannot wake a closed tab or deliver operating-system alerts. Overdue items are checked again when Core resumes.
 
-## Portability proposal
+## Virtual cartridges
 
-The [portable cartridge draft](https://github.com/tasc-run/specs/blob/main/rfcs/0003-portable-cartridges.md) separates launching an app from selecting where its database lives. The existing firmware uses local installation and device storage. Carrying a database to another device and retaining selected local alarms after eject are proposed features.
+Open [Virtual cartridge](virtual-cartridges.md) to choose between mounted and locally installed releases. Select **Portable agenda** to take appointments, alarms, timers and tasks to another device. Ejecting restores the local agenda. Portable reminders leave with the cartridge.
 
 ## Verify locally
 

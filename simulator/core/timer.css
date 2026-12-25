@@ -54,3 +54,20 @@
 #running.raster [data-organizer="down"] { top:50% }
 #organizer-packages div { display:flex; flex-wrap:wrap; gap:.4rem }
 #organizer-packages button { padding:.35rem .5rem; font-size:.875rem }
+#cartridge-lab { margin-top:12px; border-top:1px solid var(--line); overflow-wrap:anywhere }
+#card-state { float:right; color:var(--muted); font-size:14px; line-height:1.6 }
+#card-options { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:0 6px }
+#card-options label { display:flex; align-items:center; gap:7px; min-height:40px; cursor:pointer }
+#card-options input { margin:0; width:17px; height:17px; accent-color:var(--ink) }
+#card-options[disabled] label { cursor:default }
+#cartridge-lab [data-device][aria-pressed=true] { opacity:1 }
+#cartridge-lab h3 { margin:16px 0 6px; font-size:15px; font-weight:600 }
+#cartridge-lab .card-actions { display:flex; gap:6px; flex-wrap:wrap; margin-top:10px }
+#cartridge-lab .card-actions button { padding:5px 8px; flex:auto; line-height:1.25 }
+#card-toggle { color:var(--paper); background:var(--ink) }
+#card-toggle:not(:disabled):hover { background:var(--muted) }
+#card-message { border-left:3px solid var(--accent); padding-left:10px; color:var(--ink) }
+#card-files { margin:8px 0; padding:0; list-style:none }
+#card-files li { display:flex; gap:6px; align-items:center; border-top:1px solid var(--line); padding-block:4px }
+#card-files span { flex:1; min-width:0 }
+#card-files button { padding:4px; border:0; text-decoration:underline; text-underline-offset:3px }

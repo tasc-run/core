@@ -181,7 +181,8 @@ void shell_boot(Shell *shell, const Platform *platform)
     if (platform->load_organizer) {
         memset(org_preferences(), 0, ORG_PREFS);
         memset(org_records(), 0, ORG_BYTES);
-        if (!org_reset(ready && platform->load_organizer())) platform->line("Organizer storage unavailable");
+        shell->organizer_ready = org_reset(ready && platform->load_organizer());
+        if (!shell->organizer_ready) platform->line("Organizer storage unavailable");
     } else calendar_load(&shell->calendar, ready ? platform->load_agenda : NULL);
     TimePrefs time = {.version = 1};
     SystemClock *clock = &shell->calendar.clock;
@@ -481,13 +482,19 @@ static bool execute(Shell *shell)
     if (p->manage && !strncmp(shell->input, "pm ", 3)) {
         char restored[NOTE_BYTES + 1] = {0};
         bool refresh = false;
-        if (shell->core.storage) refresh = p->manage(shell->input + 3, shell->core.note, restored);
+        bool media = !strncmp(shell->input + 3, "cart ", 5);
+        if (media && !shell->organizer_ready) p->line("PM ERROR Organizer storage unavailable");
+        else if (shell->core.storage) refresh = p->manage(shell->input + 3, shell->core.note, restored);
         else p->line("PM ERROR Storage unavailable");
         p->line("PM END");
         if (refresh) {
             tasc_step(BOOT, &shell->core, (const uint8_t *)restored, strlen(restored), shell->draft);
             if (!shell->core.storage) device_disable(FEATURE_STORAGE);
-            if (e && e->selected() && shell->core.storage) {
+            if (media) {
+                memset(shell->draft, 0, sizeof shell->draft);
+                memset(shell->input, 0, sizeof shell->input);
+                service_time(shell);
+            } else if (e && e->selected() && shell->core.storage) {
                 if (p->service_kind && p->service_kind()) {
                     tasc_step(COMMAND, &shell->core, (const uint8_t *)"calendar", 8, shell->draft);
                     service_time(shell);

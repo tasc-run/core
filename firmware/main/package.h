@@ -18,6 +18,8 @@ typedef struct {
     uint8_t requested, format, abi;
 } Package;
 
+bool package_hex(const char *input, uint8_t *out, size_t count);
+
 // Supplied by the platform. Verify the header and payload against the reviewed pin.
 bool package_matches(const uint8_t *data, size_t size, const uint8_t *pin);
 bool package_open(Package *out, const uint8_t *data, size_t size,

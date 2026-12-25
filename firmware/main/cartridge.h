@@ -1,0 +1,16 @@
+// SPDX-License-Identifier: MPL-2.0
+#pragma once
+#include "package.h"
+
+enum { CART_APPS = 1, CART_NOTE = 2, CART_ORGANIZER = 4, CART_READ_ONLY = 8 };
+
+// The mounted image is volatile. The virtual media driver owns its durable copy.
+unsigned cart_flags(void);
+void cart_abort(void);
+const char *cart_command(char *command, bool trusted_notes, const char *current, char *restored);
+bool cart_trusted(unsigned kind, const uint8_t *pin);
+bool cart_package(unsigned kind, Package *package, uint8_t *pin);
+void cart_read_note(char *text);
+bool cart_save_note(const char *text);
+bool cart_save_records(void);
+bool cart_save_preferences(bool (*save)(const uint8_t *));

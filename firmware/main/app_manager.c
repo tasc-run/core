@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "app_manager.h"
+#include "cartridge.h"
 #include "core.h"
 #include "capabilities.h"
 #include "event_vm.h"
@@ -28,7 +29,7 @@ static bool uncertain;
 static bool selected_event;
 static uint8_t clipboard[EVENT_CLIP_BYTES];
 
-static bool hex(const char *input, uint8_t *out, size_t count);
+static Vm *portable;
 
 // Keep the event guest separate from the Notes VM and its shared text.
 static struct {
@@ -184,12 +185,19 @@ static Vm *prepare_event(const Package *package, const AppRecord *record, EventF
     return vm;
 }
 
+static void close_portable(void)
+{
+    vm_free(portable);
+    portable = NULL;
+}
+
 static bool launch_event(int slot)
 {
     App *app = &apps[slot];
     if (uncertain || app->abi != ABI_EVENTS || device_missing(app->required) ||
         !(app->record.grants & DATA_READ)) return false;
     if (guest.slot == slot) return true;
+    close_portable();
     Package package;
     uint8_t *owned;
     if (!open_package(slot, app, &package, &owned)) return false;
@@ -211,18 +219,37 @@ unsigned manager_service(void) { return service_kind(guest.vm); }
 int org_launch(unsigned kind, uint8_t *pin)
 {
     static const char *names[] = {"calendar", "clock", "tasks"};
+    if (uncertain) return 0;
+    // A generic launcher may encounter a locally installed service first.
+    // Re-resolve it by category when the owner chose the cartridge source.
+    if (kind == 6 && (cart_flags() & CART_APPS)) kind = service_kind(guest.vm);
     if (kind >= 1 && kind <= 3) {
+        if (cart_flags() & CART_APPS) {
+            // The interpreter borrows a verified package until switch/eject.
+            // No installed slot or AppRecord is created for this guest.
+            close_portable();
+            activate_event(-1, NULL, NULL, (EventFrame){0});
+            Package package;
+            if (!cart_package(kind, &package, pin) || device_missing(package.required)) return 0;
+            EventFrame frame;
+            bool pressure;
+            portable = event_vm_new(&package, 0, NULL, &frame, APP_COUNT, NULL, &pressure);
+            if (service_kind(portable) != kind) { close_portable(); return 0; }
+            return (int)kind;
+        }
         int slot = find(names[kind-1]);
         if (slot < 0 || !launch_event(slot)) return 0;
     }
     if (guest.slot < 0 || uncertain || !service_kind(guest.vm)) return 0;
+    if ((cart_flags() & CART_ORGANIZER) &&
+        !cart_trusted(service_kind(guest.vm), apps[guest.slot].record.pin)) return 0;
     memcpy(pin, apps[guest.slot].record.pin, PACKAGE_DIGEST);
     return (int)service_kind(guest.vm);
 }
 
 int org_dispatch(unsigned action, uint8_t *mail)
 {
-    return uncertain ? -1 : service_step(guest.vm, action, mail);
+    return uncertain ? -1 : service_step(portable ? portable : guest.vm, action, mail);
 }
 
 bool event_selected(void)
@@ -409,7 +436,7 @@ static bool exchange_clipboard(const char *line)
         memcpy(buffer, clipboard, sizeof clipboard);
     } else {
         size_t n = strlen(line + 6) / 2;
-        if (!n || n >= EVENT_CLIP_BYTES || !hex(line + 6, buffer, n)) goto invalid;
+        if (!n || n >= EVENT_CLIP_BYTES || !package_hex(line + 6, buffer, n)) goto invalid;
         for (size_t i = 0; i < n; ++i)
             if (buffer[i] < 32 || buffer[i] > 126) goto invalid;
     }
@@ -503,7 +530,7 @@ void event_report(void)
 
 bool notes_set_access(bool writable)
 {
-    if (running < 0 || uncertain) return false;
+    if (running < 0 || uncertain || (cart_flags() & CART_NOTE)) return false;
     App *app = &apps[running];
     uint8_t policy = writable ? NOTES_ALL : NOTES_READ;
     if ((app->requested & policy) != policy) return false;
@@ -524,7 +551,7 @@ bool notes_set_access(bool writable)
 bool notes_app(const char *name, const char *current)
 {
     if (*name) {
-        if (uncertain) return false;
+        if (uncertain || (cart_flags() & CART_NOTE)) return false;
         char restored[NOTE_BYTES + 1];
         const char *id = !strcmp(name, "rust") ? "notes-rust" : !strcmp(name, "go") ? "notes-go" : NULL;
         if (!id || !launch(find(id), current, restored)) return false;
@@ -543,19 +570,6 @@ bool notes_app(const char *name, const char *current)
     return true;
 }
 
-static bool hex(const char *input, uint8_t *out, size_t count)
-{
-    static const char digits[] = "0123456789abcdef";
-    if (!input || strlen(input) != count * 2) return false;
-    for (size_t i = 0; i < count; ++i) {
-        const char *a = strchr(digits, input[2 * i]);
-        const char *b = strchr(digits, input[2 * i + 1]);
-        if (!a || !b) return false;
-        out[i] = (uint8_t)((a - digits) * 16 + (b - digits));
-    }
-    return true;
-}
-
 static const char *begin(char *args, bool update)
 {
     upload.slot = -1;
@@ -564,7 +578,7 @@ static const char *begin(char *args, bool update)
     char *digest = strtok(NULL, " ");
     AppRecord record = {.format = 1, .grants = NOTES_READ};
     if (!identifier(id) || !size || strlen(size) > 5 || strspn(size, "0123456789") != strlen(size) ||
-        !hex(digest, record.pin, sizeof record.pin) || strtok(NULL, " ")) return "Invalid transfer";
+        !package_hex(digest, record.pin, sizeof record.pin) || strtok(NULL, " ")) return "Invalid transfer";
     record.length = strtoul(size, NULL, 10);
     if (record.length < PACKAGE_HEADER + 8 + PACKAGE_DIGEST || record.length > APP_BYTES)
         return "Invalid package size";
@@ -593,7 +607,7 @@ static const char *append(const char *encoded)
     uint8_t chunk[384];
     size_t n = strlen(encoded) / 2;
     if (upload.slot < 0 || !n || n > sizeof chunk || n > upload.record.length - upload.received ||
-        !hex(encoded, chunk, n)) return "Invalid package chunk";
+        !package_hex(encoded, chunk, n)) return "Invalid package chunk";
     if (!store->write(upload.offset + upload.received, chunk, n)) return "App storage write failed";
     upload.received += n;
     return NULL;
@@ -718,7 +732,25 @@ bool manager_command(char *args, const char *current, char *restored)
     bool refresh = false;
     selected_event = false;
     if (running < 0) current = NULL;
+    if (strncmp(args, "cart ", 5)) cart_abort();
     if (uncertain) error = "Storage unconfirmed. Restart firmware";
+    else if (!strncmp(args, "cart ", 5)) {
+        upload.slot = -1;
+        bool mounted = cart_flags() != 0;
+        if (mounted && !strcmp(args + 5, "eject")) close_portable();
+        error = cart_command(args + 5, running >= 0 && !apps[running].record.bank, current, restored);
+        refresh = !error && mounted != (cart_flags() != 0);
+        // Release a large foreground guest before staging the three packages.
+        // Its committed state remains in its slot if insertion later fails.
+        if (!error && guest.vm && !strncmp(args + 5, "begin ", 6)) {
+            strcpy(restored, current ? current : "");
+            refresh = true;
+        }
+        if (refresh) {
+            activate_event(-1, NULL, NULL, (EventFrame){0});
+            memset(clipboard, 0, sizeof clipboard);
+        }
+    } else if (cart_flags()) error = "Eject cartridge first";
     else if (!strncmp(args, "install ", 8)) error = begin(args + 8, false);
     else if (!strncmp(args, "update ", 7)) error = begin(args + 7, true);
     else if (!strncmp(args, "data ", 5)) error = append(args + 5);

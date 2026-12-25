@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "notes_vm.h"
+#include "cartridge.h"
 #include "event_vm.h"
 #include "core.h"
 #include "capabilities.h"
@@ -548,7 +549,8 @@ bool notes_save(const char *text)
 
 bool notes_can_write(void)
 {
-    return active && (active->grants & NOTES_WRITE);
+    return active && (active->grants & NOTES_WRITE) &&
+           (cart_flags() & (CART_NOTE | CART_READ_ONLY)) != (CART_NOTE | CART_READ_ONLY);
 }
 
 void vm_grant(uint8_t policy)

@@ -53,7 +53,7 @@ export const limit = 512;
 
 // Hex-encoded app output is still private. Parse it for the live UI only.
 export function serialDiagnostic(line) {
-  return !/^(?:AGENDA |cal-type |clk-type |NOTE |CLIP |WIDGET contacts |paste-|[0-9a-f]{60}$|PM OK$)/.test(line);
+  return !/^(?:CART |AGENDA |cal-type |clk-type |NOTE |CLIP |WIDGET contacts |paste-|[0-9a-f]{60}$|PM OK$)/.test(line);
 }
 
 const pages = ['Splash', 'Home', 'Status', 'About', 'Notes', 'Settings', 'Timer', 'Device', 'Power', 'Sleep', 'Calendar', 'Clock'];
@@ -197,6 +197,15 @@ class Console {
         const { value: line, done } = await this.lines.next();
         if (done) break;
         if (line === marker) return lines;
+        // Never send portable content to diagnostics. Drain the complete
+        // response on I/O failure to keep the eject command usable.
+        if (line.startsWith('CART WRITE ')) {
+          try {
+            if (!this.mediaWrite) throw Error('Unexpected cartridge write');
+            await this.mediaWrite(line);
+          } catch { this.mediaFault = true; }
+          continue;
+        }
         if (line.includes('Guru Meditation') || line === 'System degraded.') {
           throw new Error('Firmware boot failure');
         }
@@ -235,6 +244,7 @@ class Console {
   }
 
   async manage(action, payload, approvedDigest) {
+    if (this.mediaWrite) throw rejected('Eject the cartridge before changing local packages');
     let id, revision;
     if (action === 'install' || action === 'update') {
       const bytes = Buffer.from(payload);
@@ -264,6 +274,7 @@ class Console {
   }
 
   async snapshot(command, note) {
+    if (command === 'reboot' && this.mediaWrite) throw rejected('Eject before rebooting');
     let frame = await this.readFrame(command, note);
     // Finish a Contacts search in bounded read-only steps after a key press.
     // The guest also accepts OK to continue from a bare serial terminal.
@@ -322,6 +333,10 @@ class Console {
     if (rows.length !== 320 || rows.some(row => !/^[0-9a-f]{60}$/.test(row))) {
       throw new Error('Invalid 240 × 320 monochrome frame');
     }
+    if (this.mediaFault && this.mediaWrite) {
+      throw Object.assign(Error('Portable save unconfirmed. Eject and check the cartridge.'), { code: 'CARTRIDGE_WRITE' });
+    }
+    this.mediaFault = false;
     const wasm = appReport(log);
     const pkg = wasm && packageReport(log, wasm.app);
     if (command === 'preview' && !log.includes('UI OK')) {

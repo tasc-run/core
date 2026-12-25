@@ -59,6 +59,7 @@ typedef struct {
     uint8_t theme;
     bool display_error;
     bool event_error;
+    bool organizer_ready;
     uint8_t power_prefs;
     bool power_error;
     uint32_t power;

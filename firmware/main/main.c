@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "shell.h"
 #include "organizer_store.h"
+#include "cartridge.h"
 #include "app_manager.h"
 #include "capabilities.h"
 
@@ -124,6 +125,7 @@ static bool save_power(uint8_t prefs)
 
 static bool load_note(char *text)
 {
+    if (cart_flags() & CART_NOTE) { cart_read_note(text); return true; }
     nvs_handle_t handle;
     text[0] = '\0';
     esp_err_t result = nvs_open("notes", NVS_READONLY, &handle);
@@ -141,6 +143,7 @@ static bool load_note(char *text)
 
 static bool save_note(const char *text)
 {
+    if (cart_flags() & CART_NOTE) return cart_save_note(text);
     nvs_handle_t handle;
     if (nvs_open("notes", NVS_READWRITE, &handle) != ESP_OK) return false;
     esp_err_t result;
@@ -217,19 +220,24 @@ static bool load_organizer(void)
     return rc == ESP_ERR_NVS_NOT_FOUND || (rc == ESP_OK && n == ORG_PREFS);
 }
 
-int org_commit(unsigned preferences)
+static bool save_preferences(const uint8_t *prefs)
 {
-    if (!preferences) return organizer_save(org_records());
     nvs_handle_t handle;
     if (nvs_open("calendar", NVS_READWRITE, &handle) != ESP_OK) return 0;
-    bool ok = nvs_set_blob(handle, "services_v1", org_preferences(), ORG_PREFS) == ESP_OK &&
+    bool ok = nvs_set_blob(handle, "services_v1", prefs, ORG_PREFS) == ESP_OK &&
               nvs_commit(handle) == ESP_OK;
     uint8_t stored[ORG_PREFS];
     size_t length = ORG_PREFS;
     ok = ok && nvs_get_blob(handle, "services_v1", stored, &length) == ESP_OK &&
-         length == ORG_PREFS && !memcmp(stored, org_preferences(), length);
+         length == ORG_PREFS && !memcmp(stored, prefs, length);
     nvs_close(handle);
     return ok;
+}
+
+int org_commit(unsigned preferences)
+{
+    if (preferences) return cart_save_preferences(save_preferences);
+    return cart_flags() & CART_ORGANIZER ? cart_save_records() : organizer_save(org_records());
 }
 
 static void console_line(const char *text)

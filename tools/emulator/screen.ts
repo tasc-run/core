@@ -2,8 +2,13 @@
 import { caretAt, launcherRows, layoutFor } from '../../simulator/caret.ts';
 
 import { clockHit, navigate, settingsHit } from '../../simulator/input.ts';
+import type { MountOptions, MediaFile } from '../../simulator/media.ts';
 
 type Core = 'rust' | 'tinygo';
+type Cartridge = {
+  id: string; generation: number; mounted: boolean; options: MountOptions | null;
+  apps: string[]; files: (Omit<MediaFile, 'data'> & { size: number })[]; error?: string;
+};
 type App = { id: string; revision: number; requested: string[]; events?: boolean };
 type Features = { requires: string[]; optional: string[] };
 type Inspection = App & Features & { digest: string; bytes: number };
@@ -13,6 +18,8 @@ type Agenda = {
   manual: boolean; field: number; editingManual: boolean; gps: boolean; error: boolean;
 };
 type Device = {
+  unit: 'A' | 'B';
+  cartridge: Cartridge;
   calendar: Agenda;
   launcher?: string;
   core: Core;
@@ -38,7 +45,22 @@ const note = document.querySelector<HTMLTextAreaElement>('#note')!;
 const feedback = document.querySelector<HTMLElement>('#feedback')!;
 const save = document.querySelector<HTMLButtonElement>('[data-key=save]')!;
 const clear = document.querySelector<HTMLButtonElement>('[data-key=clear]')!;
-const serial = document.querySelector<HTMLDetailsElement>('main details')!;
+const serial = document.querySelector<HTMLDetailsElement>('#serial')!;
+const cartLab = document.querySelector<HTMLDetailsElement>('#cartridge-lab')!;
+const cartOptions = document.querySelector<HTMLFieldSetElement>('#cart-options')!;
+const choices = {
+  apps: document.querySelector<HTMLInputElement>('#cart-apps')!,
+  note: document.querySelector<HTMLInputElement>('#cart-note')!,
+  organizer: document.querySelector<HTMLInputElement>('#cart-organizer')!,
+  readOnly: document.querySelector<HTMLInputElement>('#cart-read-only')!,
+};
+const cartMount = document.querySelector<HTMLButtonElement>('#cart-mount')!;
+const cartEject = document.querySelector<HTMLButtonElement>('#cart-eject')!;
+const cartImport = document.querySelector<HTMLButtonElement>('#cart-import')!;
+const cartExport = document.querySelector<HTMLButtonElement>('#cart-export')!;
+const cartSource = document.querySelector<HTMLInputElement>('#cart-source')!;
+const cartFiles = document.querySelector<HTMLUListElement>('#cart-files')!;
+const cartResult = document.querySelector<HTMLOutputElement>('#cart-result')!;
 const manager = document.querySelector<HTMLDialogElement>('#manager')!;
 const managerStatus = document.querySelector<HTMLElement>('#manager-status')!;
 const openManager = document.querySelector<HTMLButtonElement>('#open-manager')!;
@@ -68,6 +90,7 @@ const encoder = new TextEncoder();
 const dark = matchMedia('(prefers-color-scheme: dark)');
 const invalidText = /[\x00-\x09\x0b-\x1f\x7f-\x9f\ud800-\udfff]/u;
 let active: Device | undefined;
+let mediaState: Pick<Device, 'unit' | 'cartridge'> | undefined;
 let candidate: { action: 'install' | 'update'; info: Inspection; bytes: ArrayBuffer } | undefined;
 let busy = false;
 let transaction = Promise.resolve();
@@ -92,15 +115,16 @@ function updateEditor() {
   const bytes = encoder.encode(note.value).length;
   document.querySelector('#counter')!.textContent = bytes + ' / 512 bytes';
   const invalid = invalidText.test(note.value);
-  note.readOnly = busy || !active?.package || active.access !== 'write';
+  const portable = active?.cartridge.options?.note;
+  note.readOnly = busy || !active?.package || active.access !== 'write' || !!(portable && active?.cartridge.options?.readOnly);
   save.disabled = note.readOnly || !dirty() || bytes === 0 || bytes > 512 || invalid;
   clear.disabled = note.readOnly || (!saved && !note.value);
   if (!active) feedback.textContent = 'Access unconfirmed';
-  else if (active.access === 'read') feedback.textContent = 'Read only';
+  else if (active.access === 'read' || (portable && active.cartridge.options?.readOnly)) feedback.textContent = 'Read only';
   else if (bytes > 512) feedback.textContent = 'Note too long';
   else if (invalid) feedback.textContent = 'Remove invalid characters';
   else if (dirty()) feedback.textContent = bytes ? 'Unsaved changes' : 'Use Clear to delete';
-  else feedback.textContent = saved ? 'Saved on device' : 'Empty note';
+  else feedback.textContent = saved ? portable ? 'Saved on cartridge' : 'Saved on device' : 'Empty note';
 }
 
 function cancelPreview() {
@@ -341,7 +365,9 @@ function renderAgenda(a: Agenda) {
   const status = a.error ? ' · Check the device message' : '';
   if (calendar) {
     const field = a.mode === 1 ? 'Text' : a.mode === 2 ? 'Digits' : 'Organizer';
-    hint.textContent = 'Use the arrows to navigate. Tap a bottom key or press F1, Enter or F2. Tap a field to type. Esc goes back. Install Calendar, Clock and Tasks from App Manager and manage their access in Settings → Preferences.';
+    hint.textContent = 'Use the arrows to navigate. Tap a bottom key or press F1, Enter or F2. Tap a field to type. Esc goes back. ' +
+      (active?.cartridge.options?.apps ? 'Calendar, Clock and Tasks run from the cartridge.' : 'Install Calendar, Clock and Tasks in App Manager.') +
+      ' Manage access in Settings → Preferences.';
     agendaStatus.textContent = [field, local].join(' · ') + (a.due ? ' · Reminder due' : '') + status;
     const top = Math.max(44, layoutFor(display.size).header) / canvas.height * 100;
     calendarInput.style.top = top + '%';
@@ -366,8 +392,68 @@ function renderAgenda(a: Agenda) {
   }
 }
 
+function mountOptions(): MountOptions {
+  return { apps: choices.apps.checked, note: choices.note.checked, organizer: choices.organizer.checked, readOnly: choices.readOnly.checked };
+}
+
+function renderCartridge({ cartridge: media, unit }: Pick<Device, 'unit' | 'cartridge'>) {
+  const previous = mediaState?.cartridge;
+  mediaState = { cartridge: media, unit };
+  const options = media.options;
+  document.querySelector('#cart-state')!.textContent = media.error ? 'Check media'
+    : media.mounted ? 'Device ' + unit + (options?.readOnly ? ' · Read only' : ' · Inserted') : 'Ejected';
+  document.querySelector('#cart-info')!.textContent = media.error ||
+    media.id.slice(0, 8) + ' · Revision ' + media.generation + ' · ' + media.apps.join(', ');
+  if (options) {
+    for (const key of Object.keys(choices) as (keyof MountOptions)[]) choices[key].checked = options[key];
+  }
+  cartMount.hidden = media.mounted;
+  cartEject.hidden = !media.mounted;
+  document.querySelector<HTMLElement>('#cart-open')!.hidden = !options?.apps;
+  document.querySelector<HTMLElement>('#cart-transfer')!.hidden = media.mounted;
+  document.querySelector('#cart-help')!.textContent = media.mounted
+    ? (options?.apps ? 'Open apps directly from the cartridge. ' : 'Open installed apps on this device. ') +
+      'Eject before switching device, restarting or installing a local copy in App Manager.'
+    : 'Unchecked items use this device. The portable agenda includes appointments, alarms and tasks. To edit a portable note, allow writing in Notes before insertion. Insert on A, save, eject and insert on B.';
+  if (previous?.id === media.id && previous.mounted === media.mounted && previous.generation === media.generation) return;
+  cartFiles.hidden = !media.files.length;
+  cartFiles.replaceChildren();
+  for (const [index, attachment] of media.files.entries()) {
+    const row = document.createElement('li');
+    const label = document.createElement('span');
+    label.textContent = attachment.name + ' · ' + attachment.kind + ' · ' + attachment.size.toLocaleString() + ' bytes';
+    row.append(label);
+    if (media.mounted) {
+      const link = document.createElement('button');
+      link.textContent = 'Download';
+      link.setAttribute('aria-label', 'Download ' + attachment.name);
+      link.onclick = () => send('cart-file-' + index);
+      row.append(link);
+    }
+    cartFiles.append(row);
+  }
+}
+
+cartOptions.onchange = () => updateControls();
+cartMount.onclick = () => send('cart-mount', JSON.stringify(mountOptions()));
+cartEject.onclick = () => send('cart-eject');
+cartImport.onclick = () => cartSource.click();
+cartExport.onclick = () => send('cart-export');
+cartSource.onchange = () => {
+  const source = cartSource.files?.[0];
+  cartSource.value = '';
+  if (!source) return;
+  if (!/\.tascart$/i.test(source.name) || !source.size || source.size > 3 * 1024 * 1024) {
+    cartResult.textContent = 'Choose a .tascart file up to 3 MiB.';
+    return;
+  }
+  if (confirm('Replace the ejected cartridge with ' + source.name + '? Export the current cartridge first if you need a copy.'))
+    void send('cart-import', source);
+};
+
 function updateControls() {
   const asleep = page === 'Sleep';
+  const mounted = mediaState?.cartridge.mounted;
   for (const button of buttons) {
     const key = button.dataset.key!;
     button.disabled = busy || (asleep && !['wake', 'home', 'reboot'].includes(key) && !key.startsWith('boot-'));
@@ -376,13 +462,25 @@ function updateControls() {
   for (const button of selectors) {
     const key = button.dataset.key!;
     const running = key === 'boot-' + active?.core ||
+      key === 'device-' + active?.unit.toLowerCase() ||
       (key.startsWith('app-') && active?.package?.id === 'notes-' + key.slice(4)) ||
       (Boolean(active?.package) && key === 'access-' + active?.access);
     button.setAttribute('aria-pressed', String(running));
     button.disabled = busy || (asleep && !key.startsWith('boot-')) || running || !active || button.hasAttribute('data-incompatible') ||
       (key === 'access-write' && !active.package?.requested.includes('write'));
   }
-  openManager.disabled = busy || asleep || !active;
+  if (mounted) for (const button of buttons) {
+    if (/^(boot-|device-|reboot$)/.test(button.dataset.key!) ||
+        (mediaState?.cartridge.options?.note && /^(access-|app-)/.test(button.dataset.key!))) button.disabled = true;
+  }
+  const { apps, note, organizer } = mountOptions();
+  cartOptions.disabled = busy || !active || !!mounted || !!active.cartridge.error;
+  cartMount.disabled = cartOptions.disabled || asleep || !(apps || note || organizer);
+  cartEject.disabled = busy || !mounted;
+  cartImport.disabled = busy || !active || !!mounted;
+  cartExport.disabled = cartImport.disabled || !!active?.cartridge.error;
+  for (const button of cartFiles.querySelectorAll('button')) button.disabled = busy || !mounted;
+  openManager.disabled = busy || asleep || !active || !!mounted;
   notes.disabled = busy || asleep || !active?.package;
   for (const button of manager.querySelectorAll('button')) {
     button.disabled = busy || (!active && button.id !== 'close-manager') || button.hasAttribute('data-incompatible');
@@ -472,7 +570,9 @@ apply.addEventListener('click', () => {
 
 async function send(key: string, payload?: string | File | ArrayBuffer, digest?: string) {
   if (busy) return;
-  const switching = key.startsWith('boot-');
+  const switching = key.startsWith('boot-') || key.startsWith('device-');
+  const media = key.startsWith('cart-');
+  const download = key === 'cart-export' || key.startsWith('cart-file-');
   const managing = manager.open;
   if (key === 'event-write' && !confirm('Allow this app to save its private progress on this device?')) return;
   if (key === 'access-write') {
@@ -488,7 +588,10 @@ async function send(key: string, payload?: string | File | ArrayBuffer, digest?:
   if (key === 'save' && save.disabled) return;
   if (key === 'clear') {
     if (clear.disabled || !confirm('Delete the saved note and discard any edits?')) return;
-  } else if (key !== 'save' && key !== 'inspect' && dirty() && !confirm('Discard unsaved edits?')) return;
+  } else if (!download && key !== 'save' && key !== 'inspect' && dirty() && !confirm('Discard unsaved edits?')) return;
+  if ((switching || (media && !download)) &&
+      ((page === 'Calendar' && active?.calendar.mode) || page === 'Clock' || !contactInput.hidden) &&
+      !confirm('Leave this editor? Unsaved changes will be lost.')) return;
   busy = true;
   let release!: () => void;
   transaction = new Promise<void>(resolve => { release = resolve; });
@@ -497,10 +600,11 @@ async function send(key: string, payload?: string | File | ArrayBuffer, digest?:
   if (managing) {
     managerStatus.textContent = key === 'inspect' ? 'Checking package…' : 'Updating the device…';
   } else {
-    state.textContent = switching ? 'Starting the selected Core…'
+    state.textContent = switching ? 'Starting the selected device…'
       : key.startsWith('access-') ? 'Saving access on the device…'
       : key.startsWith('app-') ? 'Loading the Notes app…' : 'Reading serial output…';
   }
+  if (media) cartResult.textContent = key === 'cart-mount' ? 'Checking cartridge…' : 'Reading cartridge…';
   try {
     await pendingPreview;
     const body = payload instanceof File ? await payload.arrayBuffer() : payload;
@@ -508,8 +612,21 @@ async function send(key: string, payload?: string | File | ArrayBuffer, digest?:
     if (digest) headers['X-Tasc-Digest'] = digest;
     const response = await fetch('/input/' + key, {
       method: 'POST', headers, body: key === 'save' ? note.value : body,
-      signal: AbortSignal.timeout(switching ? 360000 : managing ? 120000 : 20000),
+      signal: AbortSignal.timeout(switching ? 360000 : managing || media ? 120000 : 20000),
     });
+    if (response.status === 422 && response.headers.get('Content-Type')?.startsWith('application/json')) {
+      const error: Pick<Frame, 'revision' | 'cartridge' | 'unit'> & { message: string } = await response.json();
+      revision = error.revision;
+      if (active) active.cartridge = error.cartridge;
+      renderCartridge(error);
+      cartLab.open = true;
+      cartResult.textContent = state.textContent = error.message;
+      return;
+    }
+    if ((media || mediaState?.cartridge.mounted) && [400, 409].includes(response.status)) {
+      cartResult.textContent = state.textContent = (await response.text()).trim() || 'Check the cartridge and try again.';
+      return;
+    }
     if (managing && [400, 409, 422].includes(response.status)) {
       managerStatus.textContent = (await response.text()).trim() || 'The device declined the request. Check the package and try again.';
       return;
@@ -520,9 +637,22 @@ async function send(key: string, payload?: string | File | ArrayBuffer, digest?:
         ? 'Access denied. Keep a copy of edits and press Home.'
         : 'Device changed elsewhere. Keep a copy of edits and press Home.';
       if (managing) managerStatus.textContent = state.textContent;
+      if (media) cartResult.textContent = state.textContent;
       return;
     }
     if (!response.ok) throw new Error('No frame');
+    if (download) {
+      const file = key === 'cart-export' ? undefined : mediaState?.cartridge.files[Number(key.slice('cart-file-'.length))];
+      const anchor = document.createElement('a');
+      anchor.href = URL.createObjectURL(await response.blob());
+      // Keep arbitrary imported names from suggesting an executable download.
+      const dataFile = /\.(?:png|jpe?g|gif|webp|heic|avif|pbf|mbtiles|pmtiles|sqlite3?|db|bin)$/i;
+      anchor.download = file ? file.name + (dataFile.test(file.name) ? '' : '.bin') : 'portable.tascart';
+      anchor.click();
+      window.setTimeout(() => URL.revokeObjectURL(anchor.href), 30000);
+      cartResult.textContent = state.textContent = 'Download requested.';
+      return;
+    }
     if (key === 'inspect' && body instanceof ArrayBuffer) {
       review(await response.json(), body);
       return;
@@ -539,9 +669,12 @@ async function send(key: string, payload?: string | File | ArrayBuffer, digest?:
     // An Organizer package uses service inputs. Its compatibility widget
     // must never expose Calculator shortcuts or countdown controls.
     const service = frame.event && organizerApps.has(frame.event.id);
-    active = { calendar: frame.calendar, launcher: frame.launcher, core: frame.core, device: frame.device,
+    active = { unit: frame.unit, cartridge: frame.cartridge, calendar: frame.calendar, launcher: frame.launcher, core: frame.core, device: frame.device,
       package: frame.package, apps: frame.apps, access: frame.access, event: service ? undefined : frame.event };
     revision = frame.revision;
+    renderCartridge(active);
+    if (switching || media) cartResult.textContent = key === 'cart-import' ? 'Cartridge imported.'
+      : key === 'cart-eject' ? 'Ejected. Choose another device or export the cartridge.' : '';
     renderProfile(frame.device);
     renderApps(active);
     output.textContent = [...boot, ...lines].join('\n');
@@ -564,7 +697,8 @@ async function send(key: string, payload?: string | File | ArrayBuffer, digest?:
       note.setSelectionRange(saved.length, saved.length);
       if (!managing || key === 'launch') note.focus({ preventScroll: true });
     }
-    state.textContent = 'QEMU connected · ' + (active.core === 'rust' ? 'Rust' : 'TinyGo') + ' Core'
+    if (['calendar', 'alarms', 'tasks'].includes(key)) canvas.focus({ preventScroll: true });
+    state.textContent = 'QEMU connected · Device ' + active.unit + ' · ' + (active.core === 'rust' ? 'Rust' : 'TinyGo') + ' Core'
       + ' · ' + screenName + (frame.runtime.saved ? '' : ' · Power settings not saved')
       + (display.saved ? '' : ' · Display settings not saved');
     if (key === 'copy' && frame.clipboard) {
@@ -592,11 +726,12 @@ async function send(key: string, payload?: string | File | ArrayBuffer, digest?:
       return;
     }
     active = undefined;
-    state.textContent = switching ? 'Core change unconfirmed. Press Home to reconnect.'
+    state.textContent = switching ? 'Device change unconfirmed. Press Home to reconnect.'
       : key === 'save' || key === 'clear'
       ? 'Write unconfirmed. Keep a copy and check QEMU.'
       : 'No frame received. Check QEMU and press Home.';
     if (managing) managerStatus.textContent = 'Change unconfirmed. Close App Manager and press Home to check the device.';
+    if (media) cartResult.textContent = 'Cartridge change unconfirmed. Press Home to reconnect.';
   } finally {
     busy = false;
     release();
@@ -833,6 +968,7 @@ canvas.addEventListener('click', async event => {
 });
 document.addEventListener('keydown', event => {
   if (manager.open || event.isComposing || event.repeat) return;
+  if (event.target instanceof Element && event.target.closest('#cartridge-lab, #units')) return;
   if (page === 'Sleep' && !event.ctrlKey && !event.metaKey && !['Tab', 'Shift', 'Alt', 'Control', 'Meta'].includes(event.key)) {
     event.preventDefault();
     void send('wake');

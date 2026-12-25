@@ -1,0 +1,254 @@
+// SPDX-License-Identifier: MPL-2.0
+#include "cartridge.h"
+#include "core.h"
+#include "organizer.h"
+#include "organizer_record.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+// The USB/UART monitor supplies an image, never an address or a local slot.
+// Pin the same reviewed builds as the simulator. A digest sent by the media
+// alone is not a trusted publisher identity.
+enum { CALENDAR_APP, CLOCK_APP, TASKS_APP, NOTE_FILE, ORGANIZER_FILE, FILES };
+static const char *const names[FILES] = {"calendar", "clock", "tasks", "note", "organizer"};
+static const char *const releases[] = {
+    "4e46c296a69464e64d9a360086ac76f0f5b33b348e139048f5c4d874400b2dd6",
+    "84a8d1ac77728a18c79fa6939db048923c522610903708b4bc0730140c0b40e0",
+    "9c5a8cc4c7173e0e6d8639562728484fcc0637f64255a1936fc3987e25d4b211"
+};
+
+typedef struct {
+    unsigned flags, complete;
+    bool mounted;
+    uint8_t *apps[NOTE_FILE];
+    size_t sizes[NOTE_FILE];
+    char note[NOTE_BYTES + 1], local_note[NOTE_BYTES + 1];
+    // Before mount this holds the validated incoming rows. While mounted it
+    // holds the untouched local rows so eject cannot fail for lack of heap.
+    uint8_t records[ORG_BYTES], prefs[ORG_PREFS];
+    unsigned file;
+    size_t length, used;
+    uint8_t *target, hash[PACKAGE_DIGEST];
+} Media;
+static Media *media;
+
+unsigned cart_flags(void) { return media && media->mounted ? media->flags : 0; }
+
+void cart_abort(void)
+{
+    if (!media || media->mounted) return;
+    for (unsigned i = 0; i < NOTE_FILE; ++i) free(media->apps[i]);
+    memset(media, 0, sizeof *media);
+    free(media);
+    media = NULL;
+}
+
+bool cart_trusted(unsigned kind, const uint8_t *pin)
+{
+    uint8_t reviewed[PACKAGE_DIGEST];
+    return kind >= 1 && kind <= NOTE_FILE &&
+           package_hex(releases[kind - 1], reviewed, sizeof reviewed) && !memcmp(reviewed, pin, sizeof reviewed);
+}
+
+bool cart_package(unsigned kind, Package *package, uint8_t *pin)
+{
+    if (!(cart_flags() & CART_APPS) || kind < 1 || kind > NOTE_FILE) return false;
+    unsigned i = kind - 1;
+    return package_hex(releases[i], pin, PACKAGE_DIGEST) &&
+           package_open(package, media->apps[i], media->sizes[i], names[i], pin);
+}
+
+static bool validate(void)
+{
+    unsigned i = media->file;
+    if (i < NOTE_FILE) {
+        Package package;
+        return cart_trusted(i+1, media->hash) &&
+               package_open(&package, media->target, media->length, names[i], media->hash) &&
+               package.abi == ABI_EVENTS;
+    }
+    if (!package_matches(media->target, media->length, media->hash)) return false;
+    if (i == NOTE_FILE) {
+        // Use the selected Core's UTF-8/control-character validation.
+        CoreState state;
+        uint8_t draft[NOTE_BYTES + 1];
+        return tasc_step(BOOT, &state, media->target, media->length, draft) == SHOW && state.storage;
+    }
+    for (unsigned n = 0; n < ORG_BYTES; n += ORG_RECORD) {
+        const uint8_t *row = media->records + n;
+        if (row[4] ? !org_valid_record(row) : memcmp(row, (uint8_t[ORG_RECORD]){0}, ORG_RECORD)) return false;
+    }
+    return true;
+}
+
+static const char *accept(void)
+{
+    if (media->used < media->length) return NULL;
+    if (!validate()) return "Invalid cartridge file";
+    media->complete |= 1u << media->file;
+    media->target = NULL;
+    return NULL;
+}
+
+static const char *file(char *args)
+{
+    char *id = strtok(args, " ");
+    char *size = strtok(NULL, " ");
+    char *hash = strtok(NULL, " ");
+    if (media->target || !id || !size || strlen(size) > 5 || strspn(size, "0123456789") != strlen(size) ||
+        !package_hex(hash, media->hash, PACKAGE_DIGEST) || strtok(NULL, " ")) return "Invalid cartridge transfer";
+    unsigned i = 0;
+    while (i < FILES && strcmp(names[i], id)) ++i;
+    if (i == FILES || (media->complete & (1u << i))) return "Unknown or duplicate cartridge file";
+    size_t n = strtoul(size, NULL, 10);
+    if (i < NOTE_FILE) {
+        if (!(media->flags & CART_APPS) || n < PACKAGE_V1_HEADER + PACKAGE_DIGEST + 8 || n > 16384 ||
+            !cart_trusted(i + 1, media->hash)) return "Untrusted cartridge app";
+        media->target = media->apps[i] = malloc(n);
+        if (!media->target) return "Insufficient cartridge RAM";
+        media->sizes[i] = n;
+    } else if (i == NOTE_FILE) {
+        if (!(media->flags & CART_NOTE) || n > NOTE_BYTES) return "Invalid cartridge note";
+        media->target = (uint8_t *)media->note;
+    } else {
+        if (!(media->flags & CART_ORGANIZER) || n != ORG_BYTES) return "Invalid cartridge records";
+        media->target = media->records;
+    }
+    media->file = i;
+    media->length = n;
+    media->used = 0;
+    return accept();
+}
+
+static const char *append(const char *data)
+{
+    size_t n = strlen(data) / 2;
+    if (!media->target || !n || n > 384 || n > media->length - media->used ||
+        !package_hex(data, media->target + media->used, n)) return "Invalid cartridge chunk";
+    media->used += n;
+    return accept();
+}
+
+static void swap_records(void)
+{
+    uint8_t *rows = org_records();
+    for (unsigned i = 0; i < ORG_BYTES; ++i) {
+        uint8_t byte = rows[i];
+        rows[i] = media->records[i];
+        media->records[i] = byte;
+    }
+}
+
+// Persist only the device settings prefix. Keep the original grants in the
+// NVS snapshot, and never write per-insertion permissions to either medium.
+enum { CART_SETTING_BYTES = 8 };
+bool cart_save_preferences(bool (*save)(const uint8_t *))
+{
+    if (!(cart_flags() & (CART_APPS | CART_ORGANIZER))) return save(org_preferences());
+    if (!memcmp(media->prefs, org_preferences(), CART_SETTING_BYTES)) return true;
+    uint8_t local[ORG_PREFS];
+    memcpy(local, media->prefs, sizeof local);
+    memcpy(local, org_preferences(), CART_SETTING_BYTES);
+    if (!save(local)) return false;
+    memcpy(media->prefs, local, CART_SETTING_BYTES);
+    return true;
+}
+
+static void switch_media(bool mount, const char *current, char *restored)
+{
+    if (media->flags & CART_NOTE) {
+        if (mount) strcpy(media->local_note, current);
+        strcpy(restored, mount ? media->note : media->local_note);
+    } else strcpy(restored, current ? current : "");
+    if (media->flags & CART_ORGANIZER) swap_records();
+    if (media->flags & (CART_APPS | CART_ORGANIZER)) {
+        // Device settings are visible, but grants are per mount. Never
+        // write a cartridge fingerprint or authorization to internal flash.
+        if (mount) {
+            memcpy(media->prefs, org_preferences(), ORG_PREFS);
+            memset(org_preferences() + CART_SETTING_BYTES, 0, ORG_PREFS - CART_SETTING_BYTES);
+        } else memcpy(org_preferences(), media->prefs, ORG_PREFS);
+    }
+    memset(org_mail(), 0, ORG_MAIL);
+    memset(org_text(), 0, 80);
+    org_reset(1);
+    media->mounted = mount;
+    if (!mount) cart_abort();
+}
+
+const char *cart_command(char *command, bool trusted_notes, const char *current, char *restored)
+{
+    if (cart_flags()) {
+        if (strcmp(command, "eject")) return "Cartridge mounted";
+        switch_media(false, current, restored);
+        return NULL;
+    }
+    if (!strcmp(command, "abort")) {
+        cart_abort();
+        return NULL;
+    }
+    if (!strncmp(command, "begin ", 6)) {
+        cart_abort();
+        const char *s = command + 6;
+        if (!*s || strlen(s) > 2 || strspn(s, "0123456789") != strlen(s)) return "Invalid cartridge flags";
+        unsigned flags = strtoul(s, NULL, 10);
+        if (flags > 15 || !(flags & (CART_APPS | CART_NOTE | CART_ORGANIZER))) return "Invalid cartridge flags";
+        media = calloc(1, sizeof *media);
+        if (!media) return "Insufficient cartridge RAM";
+        media->flags = flags;
+        return NULL;
+    }
+    if (!media) return "No cartridge transfer";
+    const char *error = NULL;
+    if (!strncmp(command, "file ", 5)) error = file(command + 5);
+    else if (!strncmp(command, "data ", 5)) error = append(command + 5);
+    else if (!strcmp(command, "mount")) {
+        unsigned required = (media->flags & CART_APPS ? (1u << NOTE_FILE) - 1 : 0) |
+                            (media->flags & CART_ORGANIZER ? 1u << ORGANIZER_FILE : 0);
+        if (media->target || (media->complete & required) != required) error = "Incomplete cartridge";
+        else if ((media->flags & CART_NOTE) && (!current || !trusted_notes)) error = "Bundled Notes required";
+        else switch_media(true, current, restored);
+    } else error = "Unknown cartridge command";
+    if (error) cart_abort();
+    return error;
+}
+
+// Each write is a complete replacement, consumed by the monitor before
+// returning a successful frame. Never emit portable bytes in status reports.
+static void emit(const char *id, const uint8_t *data, size_t size)
+{
+    static const char digits[] = "0123456789abcdef";
+    printf("CART WRITE %s ", id);
+    if (!size) putchar('-');
+    while (size) {
+        char chunk[128];
+        size_t n = size > sizeof chunk / 2 ? sizeof chunk / 2 : size;
+        for (size_t i = 0; i < n; ++i) {
+            chunk[2*i] = digits[data[i] >> 4];
+            chunk[2*i+1] = digits[data[i] & 15];
+        }
+        fwrite(chunk, 2, n, stdout);
+        data += n;
+        size -= n;
+    }
+    putchar('\n');
+}
+
+void cart_read_note(char *text) { strcpy(text, media->note); }
+
+bool cart_save_note(const char *text)
+{
+    if (!(cart_flags() & CART_NOTE) || (cart_flags() & CART_READ_ONLY) || strlen(text) > NOTE_BYTES) return false;
+    strcpy(media->note, text);
+    emit("note", (const uint8_t *)text, strlen(text));
+    return true;
+}
+
+bool cart_save_records(void)
+{
+    if (!(cart_flags() & CART_ORGANIZER) || (cart_flags() & CART_READ_ONLY)) return false;
+    emit("organizer", org_records(), ORG_BYTES);
+    return true;
+}

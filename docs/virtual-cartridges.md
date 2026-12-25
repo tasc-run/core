@@ -1,0 +1,47 @@
+# Move apps and data between two Tasc devices
+
+This experiment runs in [System Core](https://sim.tasc.run/core/#cartridge-lab) and the [local QEMU monitor](http://127.0.0.1:4178/). Use sample data. The cartridge file, browser storage and local device images are unencrypted.
+
+A and B are separate devices. Switching between Rust and TinyGo changes the Core inside the selected device. Each device keeps its own installed apps, note, agenda, settings and permissions. A uses the original device storage. B starts separately.
+
+## Try a round trip
+
+1. On Device A, save “Desk” in Notes before inserting anything. In **Virtual cartridge**, keep the three source options checked and choose **Insert cartridge**.
+2. Open Notes and save “On the train”. Open **Tasks** from the cartridge, approve its release, add “Buy a ticket” and choose **No due**. Calendar and Clock are available on the same cartridge. Opening these guests uses no local installation slot.
+3. Save edits and choose **Eject**. Reopen Notes to see “Desk”. Local Organizer records and notifications are active again. A portable reminder stays with its agenda.
+4. Select **Device B** and switch to the other Core. Insert the same cartridge. Check the note and review the permission request for Tasks. Mark the task done and save a new note.
+5. Eject, return to A, insert again and check B’s changes. Eject to return to A’s local data. No network account or sync service participates.
+
+The [profile demo](https://sim.tasc.run/) with Essential and Focus is a separate experiment. It does not open these files.
+
+## Choose a source
+
+| On insertion | Checked | Unchecked |
+| --- | --- | --- |
+| Use cartridge apps | Run the three reviewed releases from the cartridge | Use the selected device’s local Organizer packages |
+| Portable note | Open the note on the cartridge using bundled Notes | Open the local note |
+| Portable agenda | Use the cartridge’s 32 shared records for appointments, alarms, timers and tasks | Use the local system agenda |
+| Read only | Block writes to the selected portable data and files | Permit writes subject to app access and storage availability |
+
+Select at least one source. These choices do not move or merge existing data. The experiment selects one note (512 UTF-8 bytes) and one agenda at a time. It does not combine several calendars in a single view. An app can operate on local data while its executable travels, or the reverse. Only reviewed Organizer releases can access a portable agenda. Access granted for a cartridge app or agenda expires on ejection. The local language, display settings and clock stay on the device. Notes follows its local access policy.
+
+### Keep the app installed
+
+In the simulator, **Organizer packages** changes local availability. For example, remove the local copy of Tasks, run Tasks from the cartridge and then install Tasks on that device. In QEMU, eject first and choose **App Manager → Organizer** to install a reviewed package. You can also use **Choose .tasc file** for a trusted local app. Inserting a cartridge never upgrades or removes an installed package.
+
+To use locally installed Calendar with portable data, clear **Use cartridge apps**, select **Portable agenda** and insert. With a missing local package, eject and install it, or select the cartridge releases. Existing Notes, Calculator, Contacts and Ledger installations are unaffected. Their private application databases remain device-local.
+
+## Move a file between the simulator and QEMU
+
+- In the simulator, insert the cartridge to add a photo, offline map or standalone SQLite file. The file list supports separate downloads. Use a consistent database export with no pending changes in a separate journal or WAL. There is a 1.5 MiB limit per attachment and a 3 MiB limit on the complete encoded cartridge, including packages, data and base64 overhead. A maximum of 32 files is accepted. Browser quotas can be smaller.
+- Eject, **Export** the `.tascart` file and keep a backup. In the other environment choose **Import**, select that file, then insert. The local monitor also lets you download the attached bytes. The file area is for transport. There is no map renderer, gallery or facility to execute SQL from an attachment.
+- Continue from the most recent export. Earlier revisions and divergent copies at the same revision are refused. Two independent exports cannot be merged. Never edit two copies in parallel. Confirm the latest copy on the destination before discarding the source.
+- In the browser, use HTTPS or localhost with Web Locks and available local storage. One tab at a time can insert the cartridge. Closing the tab ends that mount. Reloading does not reconnect it automatically. Clearing site data removes both browser devices and the browser cartridge unless exported.
+
+## Reproduce locally
+
+From [Workspace](https://github.com/tasc-run/workspace), run `pnpm firmware:test` to prepare compatible builds. Run `pnpm firmware:portable` to exercise the two directions with read-only builds and disposable devices. For manual use run `TASC_FROZEN=1 pnpm firmware:screen`. Start the browser simulator separately with `pnpm dev`.
+
+The monitor stores A in `.qemu/screen.bin`, B in `.qemu/screen-b.bin` and the virtual medium in `.qemu/portable.tascart`. The console device `.qemu/terminal.bin` is separate. Stop the monitor before copying device images. An import that replaces a different image keeps a private backup beside it. Do not commit any of these files.
+
+[The automated trace](../tools/emulator/portable.mjs) starts with two independent flash files and no installed Organizer packages. It checks grants, Unicode, ejection, read-only media, local installation, a browser Wasm edit and SQLite attachment integrity. It compares all firmware digests and the internal flash before and after portable-only sessions. [The format and failure model](https://github.com/tasc-run/specs/blob/main/decisions/0010-virtual-cartridges.md) explain what has been tested. Physical media, electrical removal, power loss on hardware, encryption and automatic conflict resolution remain open.

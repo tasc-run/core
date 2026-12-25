@@ -104,6 +104,50 @@
         <button data-engine="rust" aria-pressed="false">Rust<span>Reference</span></button>
         <button data-engine="tinygo" aria-pressed="false">TinyGo<span>Experimental</span></button>
       </div>
+      <details class="hardware-lab" id="cartridge-lab">
+        <summary>Virtual cartridge <span id="card-state">A · Empty slot</span></summary>
+        <p>Two independent devices, one cartridge. Save on A, eject, switch to B and insert again. Use sample data only. Storage is unencrypted.</p>
+        <fieldset>
+          <legend>Active device</legend>
+          <div>
+            <button data-device="A" aria-pressed="true">Device A</button>
+            <button data-device="B" aria-pressed="false">Device B</button>
+          </div>
+        </fieldset>
+        <fieldset id="card-options">
+          <legend>On insertion</legend>
+          <label><input id="card-apps" type="checkbox" checked> Use cartridge apps</label>
+          <label><input id="card-note" type="checkbox" checked> Portable note</label>
+          <label><input id="card-organizer" type="checkbox" checked> Portable agenda</label>
+          <label><input id="card-readonly" type="checkbox"> Read only</label>
+        </fieldset>
+        <p>Unchecked items use this device. The agenda includes appointments, alarms and tasks. Eject to restore local data.</p>
+        <div class="card-actions">
+          <button id="card-toggle">Insert cartridge</button>
+          <button id="card-import">Import</button>
+          <button id="card-export">Export</button>
+        </div>
+        <input type="file" id="card-image" accept=".tascart" hidden>
+        <p id="card-message" role="status">Insert to create a sample cartridge or import a .tascart file.</p>
+        <section id="card-content" hidden aria-label="Cartridge contents">
+          <h3>Organizer apps</h3>
+          <p id="card-source"></p>
+          <div class="card-actions">
+            <button data-open="calendar">Calendar</button>
+            <button data-open="alarms">Clock</button>
+            <button data-open="tasks">Tasks</button>
+          </div>
+          <h3>Cartridge files</h3>
+          <p>Carry files between devices. Download a copy to open it outside Tasc.</p>
+          <ul id="card-files"></ul>
+          <div class="card-actions">
+            <button data-add="photo">Add photo</button>
+            <button data-add="map">Add map</button>
+            <button data-add="database">Add SQLite</button>
+          </div>
+          <input type="file" id="card-file" hidden>
+        </section>
+      </details>
       <h2 class="app-heading">Event app slot</h2>
       <div class="engines apps" role="group" aria-label="Event app slot">
         <button data-app="timer" aria-pressed="true">Timer</button>
@@ -124,7 +168,7 @@
       <p id="contacts-help" hidden>Use sample data only. Choose New (N), then type or tap the field to open your keyboard. On the device keyboard, tap Alt before each digit. Use up to 16 ASCII characters per field, digits and an optional leading + for phone numbers. OK or Enter advances and saves. F searches, E edits and D asks before deleting. Browse with ← and →. Backspace corrects, Esc cancels.</p>
       <details class="hardware-lab" id="organizer-packages">
         <summary>Organizer packages</summary>
-        <p>These reviewed .tasc releases are installed by default. Removing one keeps your system records and reminders.</p>
+        <p>Manage local copies on the active device. These reviewed .tasc releases are installed by default. Removing a local app keeps your records and any cartridge copy.</p>
         <div><button data-package="calendar">Calendar</button><button data-package="clock">Clock</button><button data-package="tasks">Tasks</button></div>
         <p>Download for local QEMU · <a href="/calendar.tasc" download>Calendar</a> · <a href="/clock.tasc" download>Clock</a> · <a href="/tasks.tasc" download>Tasks</a></p>
       </details>

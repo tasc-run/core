@@ -38,16 +38,23 @@ function applySize(size: number) {
   surface.style.setProperty('--caption-size', layout.caption / 2.4 + 'cqw');
 }
 
-export async function connectDisplay(canvas: HTMLCanvasElement, editor: HTMLTextAreaElement, lab: LabState, storage?: Storage) {
+type DisplayStore = Pick<Storage, 'getItem' | 'setItem'>;
+export async function connectDisplay(canvas: HTMLCanvasElement, editor: HTMLTextAreaElement, lab: LabState, storage?: DisplayStore) {
   // Restore the display before waiting for the renderer download.
-  let { size, saved: sizeSaved } = loadTextSize(storage);
-  let theme: Theme = 'system', themeSaved = !!storage;
-  try {
-    const stored = storage?.getItem(themeKey);
-    theme = themes.find(value => value === stored) ?? 'system';
-  } catch { themeSaved = false; }
-  document.documentElement.dataset.theme = theme;
-  applySize(size);
+  let size: number, sizeSaved: boolean, theme: Theme, themeSaved: boolean;
+  function bind(next?: DisplayStore) {
+    storage = next;
+    ({ size, saved: sizeSaved } = loadTextSize(storage));
+    themeSaved = !!storage;
+    theme = 'system';
+    try {
+      const stored = storage?.getItem(themeKey);
+      theme = themes.find(value => value === stored) ?? 'system';
+    } catch { themeSaved = false; }
+    document.documentElement.dataset.theme = theme;
+    applySize(size);
+  }
+  bind(storage);
 
   const ctx = canvas.getContext('2d')!;
   const { width, height, bits, pitch } = board.display;
@@ -164,6 +171,7 @@ export async function connectDisplay(canvas: HTMLCanvasElement, editor: HTMLText
     paint();
   });
   return {
+    bind,
     adjust(action: DisplayAction) {
       const next = render.adjust(action, size, theme);
       if (next.size !== size) {

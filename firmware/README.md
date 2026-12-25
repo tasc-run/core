@@ -62,6 +62,10 @@ sdk/tasc install examples/calculator/dist/calculator-go.tasc
 
 From Workspace, run `pnpm firmware:widgets` with both compatible images already built. The [test](../tools/emulator/widgets.mjs) uses disposable flash and checks the firmware binary, ELF, pristine flash image and running firmware partition for changes. It compares native frames on Rust and TinyGo, including focus changes, calculations, error recovery, rejected layouts and relaunch. The test also removes Calculator and checks its absence after reboot. Physical input and e-paper behavior remain unverified.
 
+### Virtual cartridges
+
+Use **Virtual cartridge** in the local monitor to run Calendar, Clock and Tasks directly or choose a locally installed release with portable data. Select the note and agenda independently. Eject before changing devices, switching Core, rebooting or modifying local packages. See [the A → B → A walkthrough](../docs/virtual-cartridges.md). Run `pnpm firmware:portable` in Workspace to test both directions without rebuilding.
+
 ### Calendar and Date & time
 
 Open the [local monitor](http://127.0.0.1:4178/), choose **App Manager → Organizer** and install Calendar, Clock and Tasks. You can also download the packages from the running monitor at [calendar.tasc](http://127.0.0.1:4178/examples/calendar.tasc), [clock.tasc](http://127.0.0.1:4178/examples/clock.tasc) and [tasks.tasc](http://127.0.0.1:4178/examples/tasks.tasc). Check each release before installing it.

@@ -46,6 +46,37 @@
         <button data-key="boot-rust" aria-pressed="false" disabled>Rust<span>Reference</span></button>
         <button data-key="boot-tinygo" aria-pressed="false" disabled>TinyGo<span>Experimental</span></button>
       </div>
+      <div class="shortcuts" id="units" role="group" aria-label="Virtual devices">
+        <button data-key="device-a" aria-pressed="false" disabled>Device A</button>
+        <button data-key="device-b" aria-pressed="false" disabled>Device B</button>
+      </div>
+      <details id="cartridge-lab">
+        <summary>Virtual cartridge <span id="cart-state">Checking…</span></summary>
+        <p id="cart-info" class="core-hint"></p>
+        <fieldset id="cart-options" disabled>
+          <legend>Use from cartridge</legend>
+          <label><input id="cart-apps" type="checkbox" checked> Use cartridge apps</label>
+          <label><input id="cart-note" type="checkbox" checked> Portable note</label>
+          <label><input id="cart-organizer" type="checkbox" checked> Portable agenda</label>
+          <label><input id="cart-read-only" type="checkbox"> Read only</label>
+        </fieldset>
+        <p id="cart-help" class="core-hint"></p>
+        <button id="cart-mount" disabled>Insert cartridge</button>
+        <button id="cart-eject" hidden disabled>Eject</button>
+        <div class="organizer-examples" id="cart-open" hidden>
+          <button data-key="calendar">Calendar</button>
+          <button data-key="alarms">Clock</button>
+          <button data-key="tasks">Tasks</button>
+        </div>
+        <div class="shortcuts" id="cart-transfer">
+          <input id="cart-source" type="file" accept=".tascart" hidden>
+          <button id="cart-import" disabled>Import</button>
+          <button id="cart-export" disabled>Export</button>
+        </div>
+        <output id="cart-result" role="status"></output>
+        <ul id="cart-files" aria-label="Cartridge files" hidden></ul>
+        <p class="core-hint">Import a .tascart file from the simulator to bring photos, offline maps or database files. Use sample data only. Files are unencrypted.</p>
+      </details>
       <div class="manager-bar">
         <span id="current-app">Checking apps…</span>
         <button id="open-manager" aria-haspopup="dialog" disabled>App Manager</button>
@@ -115,7 +146,7 @@
           <button data-key="home">Home</button>
         </div>
       </div>
-      <details open><summary>Serial output</summary><pre id="output" aria-live="polite"></pre></details>
+      <details id="serial" open><summary>Serial output</summary><pre id="output" aria-live="polite"></pre></details>
       <details id="gps-lab">
         <summary>Hardware lab · GPS</summary>
         <p class="core-hint">Send a simulated location to the device. GPS auto uses this sample when sensors are enabled. Unknown tests the fallback offset. Your real location is never requested.</p>

@@ -6,6 +6,8 @@ import { attachKeyboard } from '../keyboard.ts';
 import { capabilities, showFeatures, storageReady } from '../profile.ts';
 import { attachController, navigate } from '../input.ts';
 import { organizer, type OrganizerView } from './organizer.ts';
+import { deviceStore, type Store } from './cartridge.ts';
+import { attachCartridge } from './cartridge-panel.ts';
 import { openClock, type ClockView } from './clock.ts';
 import { power, powerSettings } from './power.ts';
 import { attachLab, samples } from '../lab.ts';
@@ -33,7 +35,7 @@ const resetKeyboard = attachKeyboard(editor, line => {
 const status = element('storage');
 let device: Awaited<ReturnType<typeof startCore>> | undefined;
 let loading = false;
-let store: Storage | undefined;
+let store: Store | undefined;
 let guest: Awaited<ReturnType<typeof openTimer>> | undefined;
 let widget: { app: WidgetApp; focus: number; name: WidgetName } | undefined;
 let widgetLanguage: Release = 'rust';
@@ -41,6 +43,8 @@ const appChoices = [...document.querySelectorAll<HTMLButtonElement>('[data-app],
 let lastTick = 0;
 let release: Release = 'rust';
 let prefs = powerSettings();
+const slot = attachCartridge(() => !loading && discard(),
+  () => start(device?.state.identity === 2 ? 'tinygo' : 'rust', null, true), send);
 function powerFlags() {
   const flags = device ? prefs.current(device, device.state.page === 'Sleep', lab) : 0;
   return flags | (lab.sensors ? 0 : power.sensorsOff);
@@ -183,7 +187,7 @@ function packageControls() {
 for (const el of packages) el.onclick = () => {
   if (!calendar || loading || !discard()) return;
   const id = el.dataset.package!;
-  if (calendar.installed(id) && !confirm('Remove ' + id + '? System records and reminders will stay on this device.')) return;
+  if (calendar.installed(id) && !confirm('Remove the local copy of ' + id + '? Existing records and cartridge copies will be kept.')) return;
   if (!calendar.toggle(id)) { status.textContent = 'Package change was not saved. Restart Core and check storage.'; return; }
   packageControls();
   if (device?.state.page === 'Calendar') render(true);
@@ -256,7 +260,7 @@ async function selectApp(name: string, language: Release) {
   render();
   try {
     const selected = name === 'ledger' || name === 'contacts' ? name : 'calculator';
-    const app = await loadWidget(selected, language, enabled);
+    const app = await loadWidget(selected, language, enabled, store ?? null);
     widget = { app, focus: 0, name: selected };
     widgetLanguage = language;
     guest = undefined;
@@ -447,7 +451,8 @@ function discard() {
 function feedback() {
   const size = new TextEncoder().encode(editor.value).length;
   const invalid = /[\x00-\x09\x0b-\x1f\x7f-\x9f]/.test(editor.value) || !editor.value.isWellFormed();
-  editor.readOnly = loading || !device?.state.storage || lab.storage !== 'ready';
+  editor.readOnly = loading || !device?.state.storage || lab.storage !== 'ready' ||
+    !!(slot.card?.options.note && slot.card.options.readOnly);
   button('save').disabled = editor.readOnly || !dirty() || size === 0 || size > 512 || invalid;
   button('clear').disabled = editor.readOnly || (!device?.state.note && !editor.value);
   element('saved').textContent = size + ' / 512 bytes · ' + (editor.readOnly ? 'Read only' :
@@ -498,6 +503,7 @@ function feedback() {
 }
 
 function render(focus = false) {
+  slot.setBusy(loading);
   resetKeyboard();
   const state = device?.state;
   const home = state?.page === 'Home';
@@ -566,7 +572,9 @@ function render(focus = false) {
     editor.setSelectionRange(state.note.length, state.note.length);
   }
   status.textContent = state.page === 'Sleep' ? 'Asleep. Press a key or tap the display to wake.' :
-    state.page === 'Calendar' ? 'Organizer · 32 shared records. Use sample data only. Browser storage is unencrypted.' :
+    state.page === 'Calendar' ? 'Organizer · ' + (slot.card?.options.organizer ?
+      slot.card.options.readOnly ? 'Read-only agenda. Choose Read. Changes cannot be saved.' : 'Portable agenda.' :
+      'Device ' + slot.device + '.') + ' 32 shared records. Use sample data only. Browser storage is unencrypted.' :
     state.page === 'Power' ? 'Auto saver starts at 10% or less when unplugged. Saver suspends sensor access.' :
     state.page === 'Device' ? 'Use Prev and Next to inspect all five groups. Virtual inputs and services are listed in Hardware lab.' :
     state.page === 'Timer' && widget ? widget.app.title + ' · ' + versions[widgetLanguage === 'go' ? 1 : 0].replace(' · ', ' ') +
@@ -575,7 +583,8 @@ function render(focus = false) {
         '. Session only. Reload to reconnect storage.') :
     state.page === 'Timer' ? 'Timer · ' + (release === 'go' ? 'Go v2' : 'Rust v1') +
     '. Auto-save stores private progress. Leaving Timer pauses it.' :
-    state.storage && lab.storage === 'ready' ? name + ' Core running locally. Your note stays in this browser.' :
+    state.storage && lab.storage === 'ready' ? name + ' Core · Device ' + slot.device +
+      (slot.card?.options.note ? ' · Note on cartridge.' : ' · Local note.') :
     'Storage unavailable. Allow browser storage, then restart Core.';
   feedback();
   if (focus && (contactInput.hidden || document.activeElement !== contactInput) &&
@@ -584,29 +593,44 @@ function render(focus = false) {
     (home ? menu[state.selection] : state.page === 'Notes' ? editor : element('page')).focus({ preventScroll: true });
 }
 
-async function start(kind: CoreKind, appName: string | null = device?.state.page === 'Calendar' ? calendar?.active ?? 'organizer' : widget?.name ?? null) {
-  if (loading || !discard()) return;
+async function start(kind: CoreKind, appName: string | null = device?.state.page === 'Calendar' ? calendar?.active ?? 'organizer' : widget?.name ?? null,
+  changedDeviceOrMedia = false) {
+  if (loading || (!changedDeviceOrMedia && !discard())) return;
   suspend();
+  if (changedDeviceOrMedia) {
+    widget = undefined;
+    clipboard = editor.value = calendarInput.value = contactInput.value = '';
+    element('calendar-output').textContent = element('widget-output').textContent = '';
+    element('widget-keys').replaceChildren();
+    calendarInput.removeAttribute('aria-label');
+    element('menu').hidden = element('notes').hidden = element('calendar-app').hidden = true;
+    element('widget-app').hidden = element('timer-app').hidden = true;
+    device = undefined;
+  }
   guest = undefined;
   calendar = undefined;
   clock = undefined;
   loading = true;
   status.textContent = 'Starting WebAssembly…';
   render();
-  let storage: Storage | undefined;
-  try { storage = window.localStorage; } catch { /* The Core reports unavailable storage. */ }
+  let storage: Store | undefined;
+  try { storage = deviceStore(window.localStorage, slot.device); } catch { /* The Core reports unavailable storage. */ }
   try {
-    display ??= await connectDisplay(element('frame') as HTMLCanvasElement, editor, lab, storage);
+    if (!display) display = await connectDisplay(element('frame') as HTMLCanvasElement, editor, lab, storage);
+    else if (changedDeviceOrMedia) display.bind(storage);
     store = storageReady(storage) ? storage : undefined;
-    device = await startCore(kind, store);
+    if (slot.card && !store) throw Error('Storage unavailable. Eject this cartridge and restart Core.');
+    device = await startCore(kind, slot.card && store ? slot.card.notes(store) : store);
     clock = openClock(device, store, () => profile().enabled.includes('gnss')
       ? samples(lab, Math.floor(Date.now() / 60000)).gnss?.fix ?? null : null);
-    calendar = await organizer(device, store, clock, () => lab.storage === 'ready');
+    calendar = await organizer(device, store, clock, () => lab.storage === 'ready', undefined, slot.card);
     prefs = powerSettings(storage);
-  } catch {
+  } catch (error) {
     loading = false;
+    if (slot.card) device = undefined;
     render();
-    status.textContent = 'Could not start this Core. Check WebAssembly support and reload the page.';
+    status.textContent = slot.card && error instanceof Error ? error.message + ' Eject to return to the device.' :
+      'Could not start this Core. Check WebAssembly support and reload the page.';
     return;
   }
   loading = false;

@@ -4,6 +4,19 @@
 
 #include <string.h>
 
+bool package_hex(const char *input, uint8_t *out, size_t count)
+{
+    static const char digits[] = "0123456789abcdef";
+    if (!input || strlen(input) != count * 2) return false;
+    for (size_t i = 0; i < count; ++i) {
+        const char *a = strchr(digits, input[2 * i]);
+        const char *b = strchr(digits, input[2 * i + 1]);
+        if (!a || !b) return false;
+        out[i] = (uint8_t)((a - digits) * 16 + (b - digits));
+    }
+    return true;
+}
+
 static uint32_t little32(const uint8_t *bytes)
 {
     return (uint32_t)bytes[0] | (uint32_t)bytes[1] << 8 |

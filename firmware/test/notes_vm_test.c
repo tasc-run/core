@@ -2,12 +2,31 @@
 #include "core.h"
 #include "capabilities.h"
 #include "app_manager.h"
+#include "cartridge.h"
 #include "event_vm.h"
 #include "trusted.h"
 
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+
+int org_offset(unsigned minute) { (void)minute; return 0; }
+int org_world(unsigned index, unsigned minute) { (void)index; (void)minute; return 0; }
+static uint8_t persisted[ORG_PREFS];
+static unsigned settings_writes;
+static bool fail_settings;
+
+static bool store_settings(const uint8_t *prefs)
+{
+    if (fail_settings) return false;
+    ++settings_writes;
+    memcpy(persisted, prefs, sizeof persisted);
+    return true;
+}
+int org_commit(unsigned preferences)
+{
+    return preferences ? cart_save_preferences(store_settings) : cart_save_records();
+}
 
 static bool fail_read, fail_write;
 static char stored[NOTE_BYTES + 1] = "Caffè";
@@ -76,6 +95,8 @@ static const AppStore store = {read_chunk, get_record, put_record, erase_bank, w
 // Inject the digest verifier's result. The real PSA implementation runs in QEMU.
 bool package_matches(const uint8_t *data, size_t size, const uint8_t *pin)
 {
+    // Cartridge records and notes are raw files with no package trailer.
+    if (!memcmp(pin, (uint8_t[PACKAGE_DIGEST]){0}, PACKAGE_DIGEST)) return !fail_hash;
     assert(!memcmp(data + size, pin, PACKAGE_DIGEST));
     return !fail_hash;
 }
@@ -141,6 +162,7 @@ static void check_package(void)
 
 static bool read_note(char *text)
 {
+    if (cart_flags() & CART_NOTE) { cart_read_note(text); return true; }
     if (fail_read) return false;
     strcpy(text, stored);
     return true;
@@ -148,6 +170,7 @@ static bool read_note(char *text)
 
 static bool write_note(const char *text)
 {
+    if (cart_flags() & CART_NOTE) return cart_save_note(text);
     if (fail_write) return false;
     ++commits;
     strcpy(stored, text);
@@ -197,6 +220,116 @@ static size_t read_timer(const char *file, uint8_t *bytes)
     assert(size >= PACKAGE_V1_HEADER + 8 + PACKAGE_DIGEST && feof(f));
     fclose(f);
     return size;
+}
+
+static void cart_file(const char *name, const uint8_t *bytes, size_t size, bool app)
+{
+    char command[11 + 384 * 2], ignored[NOTE_BYTES + 1];
+    int n = sprintf(command, "cart file %s %zu ", name, size);
+    for (unsigned i = 0; i < PACKAGE_DIGEST; ++i)
+        n += sprintf(command+n, "%02x", app ? bytes[size-PACKAGE_DIGEST+i] : 0);
+    assert(!manager_command(command, stored, ignored));
+    for (size_t pos = 0; pos < size;) {
+        n = sprintf(command, "cart data ");
+        for (unsigned i = 0; i < 384 && pos < size; ++i)
+            n += sprintf(command+n, "%02x", bytes[pos++]);
+        assert(!manager_command(command, stored, ignored));
+    }
+}
+
+static void check_cartridge(const NotesStorage *drivers)
+{
+    static uint8_t bytes[APP_BYTES];
+    char text[NOTE_BYTES + 1], restored[NOTE_BYTES + 1];
+    assert(manager_start(drivers, &store, text) && manager_available());
+    unsigned writes = record_writes;
+    uint8_t rows[ORG_BYTES] = {0};
+    rows[4] = 3; rows[5] = 255;
+    strcpy((char *)rows+8, "Device task");
+    memcpy(org_records(), rows, sizeof rows);
+    org_preferences()[8] = 7;
+    assert(org_reset(1));
+    assert(!manager_command("cart begin 7", text, restored));
+    assert(!manager_command("cart mount", text, restored) && !cart_flags());
+    assert(!manager_command("cart begin 2", text, restored));
+    cart_file("note", (const uint8_t *)"\xc0\x80", 2, false);
+    assert(!manager_command("cart mount", text, restored) && !cart_flags());
+    assert(!manager_command("cart begin 4", text, restored));
+    rows[7] = 1; // An undated task cannot recur.
+    cart_file("organizer", rows, sizeof rows, false);
+    assert(!manager_command("cart mount", text, restored) && !cart_flags());
+    rows[7] = 0;
+    assert(!manager_command("cart begin 2", text, restored));
+    fail_hash = true;
+    cart_file("note", (const uint8_t *)"bad", 3, false);
+    fail_hash = false;
+    assert(!manager_command("cart mount", text, restored) && !cart_flags());
+    assert(!manager_command("cart begin 7", text, restored));
+    static const char *names[] = {"calendar","clock","tasks"};
+    for (unsigned i = 0; i < 3; ++i) {
+        char file[96];
+        sprintf(file, "../examples/%s/dist/%s.tasc", names[i], names[i]);
+        size_t n = read_timer(file, bytes);
+        cart_file(names[i], bytes, n, true);
+    }
+    cart_file("note", (const uint8_t *)"Work", 4, false);
+    cart_file("organizer", (uint8_t[ORG_BYTES]){0}, ORG_BYTES, false);
+    assert(manager_command("cart mount", text, restored) && cart_flags() == 7);
+    assert(!strcmp(restored, "Work") && !org_count() && !org_preferences()[8]);
+    assert(!manager_command("remove notes-rust", restored, text));
+    assert(!notes_app("go", restored) && !notes_set_access(false));
+    assert(notes_save("Cartridge") && notes_load(text) && !strcmp(text, "Cartridge"));
+    org_time(30500000, 1);
+    assert(!org_due());
+    for (unsigned kind = 1; kind <= 3; ++kind) {
+        org_open(kind);
+        assert(org_page() == ORG_CONSENT);
+        org_action(3);
+        assert(org_page() == ORG_APP && !org_count());
+    }
+    assert(!settings_writes);
+    org_open(5);
+    fail_settings = true;
+    org_action(3); // Rejected language change must not change the ejection snapshot.
+    assert(!org_language() && !settings_writes);
+    fail_settings = false;
+    org_action(3);
+    assert(org_language() && settings_writes == 1 && persisted[0] == 1);
+    assert(persisted[8] == 7 && !memcmp(persisted + 9, (uint8_t[ORG_PREFS-9]){0}, ORG_PREFS-9));
+    assert(manager_command("cart eject", text, restored) && !cart_flags());
+    assert(!memcmp(org_preferences(), persisted, sizeof persisted));
+    assert(!strcmp(restored, stored) && !strcmp(stored, "Caffè"));
+    assert(org_count() == 1 && !memcmp(org_records(), rows, sizeof rows) && org_preferences()[8] == 7);
+    assert(org_dispatch(0, org_mail()) < 0);
+    assert(!manager_command("cart begin 14", restored, text));
+    cart_file("organizer", (uint8_t[ORG_BYTES]){0}, ORG_BYTES, false);
+    assert(manager_command("cart mount", restored, text) && !*text && !notes_can_write());
+    assert(!notes_save("forbidden") && !cart_save_records() && !org_count());
+    assert(org_language() && !org_preferences()[8]);
+    assert(!manager_command("cart begin 1", text, restored) && cart_flags() == 14);
+    assert(manager_command("cart eject", text, restored) && notes_can_write());
+    assert(!strcmp(restored, stored) && !commits && record_writes == writes);
+    assert(!event_open() && manager_available());
+
+    // A data-only cartridge is also usable by an explicitly installed release.
+    size_t n = read_timer("../examples/calendar/dist/calendar.tasc", bytes);
+    upload(bytes, n, "calendar", false);
+    assert(manager_command("commit", stored, text));
+    assert(manager_command("cart begin 4", text, restored)); // Recover the VM heap before transfer.
+    assert(!manager_command("cart abort", restored, text));
+    assert(manager_command("launch calendar", stored, text));
+    assert(manager_command("cart begin 4", text, restored));
+    cart_file("organizer", (uint8_t[ORG_BYTES]){0}, ORG_BYTES, false);
+    assert(manager_command("cart mount", stored, text));
+    org_time(30500000, 1);
+    org_open(1);
+    assert(org_page() == ORG_CONSENT && !org_count());
+    org_action(3);
+    assert(org_page() == ORG_APP);
+    assert(manager_command("cart eject", text, restored) && org_count() == 1);
+    assert(manager_command("launch calendar", stored, text));
+    assert(manager_command("remove calendar", stored, text));
+    puts("PASS volatile cartridge packages, grants, validation, read-only media and local restoration");
 }
 
 static void check_events(const NotesStorage *drivers)
@@ -409,6 +542,7 @@ int main(void)
     assert(!manager_command("launch notes-rust", stored, text));
     assert(!notes_app("go", stored));
     device_configure(QEMU_READY, FEATURE_ALL);
+    check_cartridge(&drivers);
     check_events(&drivers);
     check_widgets(&drivers);
     fail_hash = true;

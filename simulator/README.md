@@ -16,6 +16,10 @@ Save some text in Notes with Rust, switch to TinyGo, then open Notes again. Try 
 
 Explore the interface in a browser before a board is available. The TypeScript simulator uses Core's theme and control tokens. The [firmware](../firmware/) boots separately in QEMU. The screen has a portrait 3:4 aspect ratio and scales to the viewport. It does not measure e-paper refresh, battery life or memory use.
 
+## Virtual cartridges in System Core
+
+[Insert a virtual cartridge](https://sim.tasc.run/core/#cartridge-lab) and open Calendar, Clock or Tasks from it. Save a note, eject, switch devices and insert again. Device A uses the original local storage keys. Device B has its own local state. Core selection and device selection are independent. See [the walkthrough](../docs/virtual-cartridges.md) for read-only mode, installing locally, files and exchange with QEMU.
+
 ## Device and power in System Core
 
 Open **Settings → Device**. Step through Display, Input, Services, Sensors and Radios with Prev and Next, the arrow keys or the simulated keyboard. **Ready** means available to an app that declared the feature. **Blocked** means a policy denies access. **Not ready** means the adapter has no active service. **Unsupported** means the target has no such capability.
