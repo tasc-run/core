@@ -7,6 +7,7 @@ out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 tinygo clang -isystem /opt/tinygo/lib/clang/include --target=wasm32 -std=c17 -Wall -Wextra -Werror -pedantic -Oz -ffreestanding -nostdlib -c main/ui.c -o "$out/ui.o"
 tinygo wasm-ld --no-entry --export=ui_input --export=ui_system --export=ui_notes --export=ui_frame --export-memory \
+  --export=ui_calendar --export=ui_reminder --export=ui_pending --export=ui_clock \
   --export=ui_launcher --export=ui_widgets --export=ui_device --export=ui_power --export=ui_sleep --export=ui_timer --export=ui_adjust --export=ui_settings \
     -z stack-size=4096 --initial-memory=65536 --max-memory=65536 --strip-all "$out/ui.o" -o "$out/ui.wasm"
 case "${1:-}" in

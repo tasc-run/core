@@ -51,6 +51,11 @@ static void apply_power(Shell *shell)
     // QEMU has no physical battery gauge. An unknown reading is never zero.
     shell->power = tasc_power(flags, UINT32_MAX);
     device_power(shell->power);
+    bool allowed = (device_enabled() & FEATURE_GNSS) != 0;
+    if (shell->calendar.clock.allowed != allowed) {
+        shell->calendar.clock.allowed = allowed;
+        calendar_refresh(&shell->calendar);
+    }
 }
 
 static void show(Shell *shell)
@@ -77,6 +82,13 @@ static void show(Shell *shell)
             snprintf(item, sizeof item, "%c %s", shell->core.selection == 4 ? '>' : ' ', widget->layout.title);
             p->line(item);
         } else p->line(shell->core.selection == 4 ? "> Timer" : "  Timer");
+        p->line(shell->core.selection == 5 ? "> Calendar" : "  Calendar");
+        break;
+    case CALENDAR:
+        p->line("Calendar");
+        break;
+    case CLOCK_PAGE:
+        p->line("Date & time");
         break;
     case TIMER:
         p->line(widget ? "App" : "Timer");
@@ -87,6 +99,7 @@ static void show(Shell *shell)
         p->line(shell->core.selection == 1 ? "> Theme" : "  Theme");
         p->line(shell->core.selection == 2 ? "> Device" : "  Device");
         p->line(shell->core.selection == 3 ? "> Power" : "  Power");
+        p->line(shell->core.selection == 4 ? "> Date & time" : "  Date & time");
         break;
     case DEVICE:
         p->line("Device");
@@ -135,6 +148,13 @@ void shell_boot(Shell *shell, const Platform *platform)
         shell->power_error = true;
         power = POWER_BLOCK_SENSORS;
     }
+    calendar_load(&shell->calendar, ready ? platform->load_agenda : NULL);
+    TimePrefs time = {.version = 1};
+    SystemClock *clock = &shell->calendar.clock;
+    clock->writable = ready && platform->load_clock && platform->load_clock(&time) &&
+        time.version == 1 && time.manual <= 1 && time.offset >= -720 && time.offset <= 840 &&
+        time.offset % 15 == 0 && time.delta >= -52596000 && time.delta <= 52596000;
+    if (clock->writable) clock->saved = time;
     shell->power_prefs = power;
     apply_power(shell);
     show(shell);
@@ -220,11 +240,19 @@ static void adjust_display(Shell *shell, unsigned action)
     show(shell);
 }
 
+static void refresh_clock(Shell *shell)
+{
+    // Keep an unsaved Notes preview intact when a reminder becomes due.
+    if (shell->core.page == NOTES) ui_pending(shell->text_size, shell->calendar.due);
+    else screen_draw(shell);
+}
+
 // Unsigned subtraction tolerates the millisecond counter wrapping. Preserve
 // fractional seconds when a slow display or a background tab skips a frame.
 void shell_poll(Shell *shell)
 {
     const EventDriver *e = shell->platform->events;
+    if (e && calendar_poll(&shell->calendar, e->millis())) refresh_clock(shell);
     if (!e || shell->core.page != TIMER) return;
     uint32_t seconds = (e->millis() - shell->tick) / 1000;
     if (!seconds) return;
@@ -241,7 +269,47 @@ static bool execute(Shell *shell)
 {
     const Platform *p = shell->platform;
     const EventDriver *e = p->events;
+    Calendar *c = &shell->calendar;
+    if (!strncmp(shell->input, "sync ", 5)) {
+        if (calendar_sync(c, shell->input + 5, e ? e->millis() : 0)) {
+            device_clock_synced();
+            refresh_clock(shell);
+        } else p->line("Invalid UTC");
+        return false;
+    }
+    if (!strncmp(shell->input, "fixutc ", 7)) {
+        uint32_t time = shell->used == 23 ? tasc_minute((const uint8_t *)shell->input + 7) : 0;
+        if (time && c->clock.fix && c->clock.allowed) {
+            c->clock.gps_utc = time;
+            c->clock.gps_tick = e ? e->millis() : 0;
+            device_clock_synced();
+            calendar_refresh(c);
+            refresh_clock(shell);
+        } else p->line("Invalid GPS time");
+        return false;
+    }
+    // Virtual receiver samples. No physical GNSS driver is claimed.
+    if (!strncmp(shell->input, "gps-", 4)) {
+        static const struct { const char *key; int32_t lat, lon; } fixes[] = {
+            {"gps-rome", 41902800, 12496400}, {"gps-london", 51507400, -127800},
+            {"gps-tokyo", 35676200, 139650300}, {"gps-unknown", 0, 0}, {"gps-off", 0, 0}
+        };
+        for (unsigned i = 0; i < sizeof fixes / sizeof fixes[0]; i++) {
+            if (strcmp(shell->input, fixes[i].key)) continue;
+            c->clock.gps_utc = 0;
+            c->clock.lat = fixes[i].lat;
+            c->clock.lon = fixes[i].lon;
+            c->clock.fix = strcmp(shell->input, "gps-off") != 0;
+            device_gnss(c->clock.fix);
+            apply_power(shell);
+            calendar_refresh(c);
+            refresh_clock(shell);
+            break;
+        }
+        return false;
+    }
     if (!strcmp(shell->input, "runtime")) {
+        calendar_report(c, shell->core.page == CLOCK_PAGE, p->line);
         char line[72];
         snprintf(line, sizeof line, "RUNTIME %u %u %lu %08lx %s", (unsigned)shell->core.page,
                  (unsigned)shell->core.selection, (unsigned long)shell->power,
@@ -268,6 +336,18 @@ static bool execute(Shell *shell)
             p->line("Sleep");
             return false;
         }
+    }
+    if (shell->core.page == CALENDAR && !strncmp(shell->input, "cal-", 4)) {
+        calendar_input(c, shell->input, p->load_agenda, p->save_agenda);
+        show(shell);
+        return false;
+    }
+    if (shell->core.page == CLOCK_PAGE && !strncmp(shell->input, "clk-", 4)) {
+        clock_input(c, shell->input, p->save_clock);
+        if (!strcmp(shell->input, "clk-cancel") || (!strcmp(shell->input, "clk-save") && !c->clock.error))
+            tasc_step(COMMAND, &shell->core, (const uint8_t *)"back", 4, shell->draft);
+        show(shell);
+        return false;
     }
     const bool timer = shell->core.page == TIMER;
     if (timer && strcmp(shell->input, "frame")) shell_poll(shell);
@@ -367,6 +447,7 @@ static bool execute(Shell *shell)
         }
         return false;
     }
+    uint8_t last_page = shell->core.page;
     uint32_t action = tasc_step(COMMAND, &shell->core, (const uint8_t *)shell->input,
                                 shell->used, shell->draft);
     if (action == WRITE) {
@@ -400,6 +481,8 @@ static bool execute(Shell *shell)
         break;
     case SHOW:
         apply_power(shell);
+        if (last_page != CALENDAR && shell->core.page == CALENDAR) calendar_open(c);
+        if (last_page != CLOCK_PAGE && shell->core.page == CLOCK_PAGE) clock_open(c);
         if (shell->core.page == TIMER && e) {
             shell->tick = e->millis();
             shell->event_error = false;
@@ -412,6 +495,8 @@ static bool execute(Shell *shell)
         p->line("Power: power | saver-toggle | sensors-toggle | sleep | wake");
         p->line("Timer: timer | up/down | open | reset | event-read | event-write | event-status");
         p->line("Commands: help status home up down open back splash frame reboot notes");
+        p->line("Calendar: calendar | cal-new | cal-type <text> | cal-ok | cal-next | cal-edit | cal-del | cal-ack");
+        p->line("Clock: sync YYYY-MM-DD HH:MM (UTC) | clock | clk-source | clk-date | clk-time | clk-type <digits> | clk-save");
         p->line("Notes: write <text> | note set <UTF-8 hex> | note clear");
         p->line("Settings: settings | up/down | left/right/open | text-prev | text-next | theme-prev | theme-next");
         p->line("Display: prefs | ui <12|14|15|17> (temporary)");

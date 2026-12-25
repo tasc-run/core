@@ -41,25 +41,37 @@ export function inspect(bytes) {
 
 // Open also advances the selected preference when Settings is on screen.
 export const displayWrites = new Set(['older', 'newer', 'recall', 'erase-history', 'copy', 'paste', 'open', 'left', 'right', 'saver-toggle', 'sensors-toggle', 'sleep', 'wake', 'text-prev', 'text-next', 'theme-prev', 'theme-next']);
+for (const key of ['cal-new', 'cal-edit', 'cal-del', 'cal-next', 'cal-prev', 'cal-cancel',
+  'cal-bk', 'cal-inc', 'cal-dec', 'cal-ack', 'cal-ok', 'cal-type', 'clk-up', 'clk-down',
+  'clk-date', 'clk-time', 'clk-source', 'clk-plus', 'clk-minus', 'clk-bk', 'clk-save',
+  'clk-cancel', 'clk-type', 'gps-rome', 'gps-london', 'gps-tokyo', 'gps-off', 'gps-unknown']) displayWrites.add(key);
 for (let key = 33; key <= 126; key++) displayWrites.add('key-' + key);
 export const commands = new Set([
-  'home', 'up', 'down', 'back', 'splash', 'status', 'reboot', 'frame', 'notes', 'settings', 'device', 'power', ...displayWrites, 'timer', 'reset', 'event-write', 'event-read',
+  'home', 'up', 'down', 'back', 'splash', 'status', 'reboot', 'frame', 'notes', 'calendar', 'clock', 'settings', 'device', 'power', ...displayWrites, 'timer', 'reset', 'event-write', 'event-read',
 ]);
 export const limit = 512;
 
 // Hex-encoded app output is still private. Parse it for the live UI only.
 export function serialDiagnostic(line) {
-  return !/^(?:NOTE |CLIP |WIDGET contacts |paste-|[0-9a-f]{60}$|PM OK$)/.test(line);
+  return !/^(?:AGENDA |cal-type |clk-type |NOTE |CLIP |WIDGET contacts |paste-|[0-9a-f]{60}$|PM OK$)/.test(line);
 }
 
-const pages = ['Splash', 'Home', 'Status', 'About', 'Notes', 'Settings', 'Timer', 'Device', 'Power', 'Sleep'];
+const pages = ['Splash', 'Home', 'Status', 'About', 'Notes', 'Settings', 'Timer', 'Device', 'Power', 'Sleep', 'Calendar', 'Clock'];
 export function runtimeReport(lines) {
   const reports = lines.filter(line => line.startsWith('RUNTIME '));
-  const fields = /^RUNTIME ([0-9]) ([0-4]) (\d{1,2}) ([0-9a-f]{8}) (OK|ERROR)$/.exec(reports[0]);
+  const fields = /^RUNTIME ([0-9]|10|11) ([0-5]) (\d{1,2}) ([0-9a-f]{8}) (OK|ERROR)$/.exec(reports[0]);
   if (reports.length !== 1 || !fields || +fields[3] > 63 ||
       (parseInt(fields[4], 16) & ~featureMask(board.supported))) throw Error('Invalid runtime report');
   return { page: pages[fields[1]], selection: +fields[2], power: +fields[3], ready: parseInt(fields[4], 16),
     saved: fields[5] === 'OK' };
+}
+
+export function calendarReport(line) {
+  const match = /^AGENDA (\d{1,2}) (\d{1,2}) ([0-5]) (\d{1,2}) (\d{1,8}) (-?\d{1,3}) ([01]) ([0-4]) ([01]) ([01]) ([01])$/.exec(line);
+  if (!match) throw Error('Invalid calendar status');
+  const [count, slot, mode, due, now, offset, manual, field, editingManual, gps, error] = match.slice(1).map(Number);
+  if (count > 16 || slot > 16 || due > 16 || offset < -720 || offset > 840) throw Error('Invalid calendar range');
+  return { count, slot, mode, due, now, offset, manual: !!manual, field, editingManual: !!editingManual, gps: !!gps, error: !!error };
 }
 
 export function widgetReport(line) {
@@ -267,7 +279,11 @@ class Console {
   async readFrame(command, note) {
     const select = command === 'app-rust' || command === 'app-go';
     const changeAccess = command === 'access-read' || command === 'access-write';
-    if (select) {
+    const typing = command === 'cal-type' || command === 'clk-type';
+    if (typing) {
+      if (typeof note !== 'string' || !/^[ -~]{1,14}$/.test(note)) throw Error('Invalid calendar input');
+      this.send(command + ' ' + note);
+    } else if (select) {
       this.send('app ' + command.slice(4));
     } else if (changeAccess) {
       this.send('access ' + command.slice(7));
@@ -289,7 +305,11 @@ class Console {
       throw new Error('Invalid command');
     } else if (command !== 'frame') {
       this.send(command);
-      if (command === 'reboot') await this.boot();
+      if (command.startsWith('gps-') && this.receiver && this.hostClock) this.send('fixutc ' + this.hostClock());
+      if (command === 'reboot') {
+        await this.boot();
+        if (this.hostClock) this.send('sync ' + this.hostClock());
+      }
     }
     if (!select && command !== 'status') this.send('app');
     this.send('prefs');
@@ -319,6 +339,7 @@ class Console {
     if (select && pkg?.id !== 'notes-' + command.slice(4)) throw new Error('Unconfirmed app selection');
     const state = { core: this.core, app: wasm?.app ?? 'none', wasm, package: pkg,
       apps: inventory(log, pkg), access: pkg?.access ?? 'read', display: displayReport(log), device: deviceReport(log), runtime: runtimeReport(log),
+      calendar: calendarReport(log.find(line => line.startsWith('AGENDA '))),
       boot: this.banner, pixels: rows.join(''), output: [] };
     const launcher = log.find(line => line.startsWith('LAUNCHER '));
     if (launcher) state.launcher = launcher.slice(9);
@@ -349,7 +370,7 @@ class Console {
         state.note = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(Buffer.from(line.slice(5), 'hex'));
       } else if (serialDiagnostic(line)) state.output.push(line);
     }
-    if (command !== 'preview' && command !== 'paste' && note !== undefined && (!log.includes('Saved.') || state.note !== note)) {
+    if (!typing && command !== 'preview' && command !== 'paste' && note !== undefined && (!log.includes('Saved.') || state.note !== note)) {
       throw new Error('Firmware did not confirm the write');
     }
     this.lastEvent = state.event;

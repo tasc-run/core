@@ -36,7 +36,8 @@ test('the board owns capability limits and does not infer a physical revision or
   assert.deepEqual(result.denied, ['timer']);
   assert.equal(board.revision, null);
   assert.deepEqual(board.display.refreshMs, { full: null, partial: null });
-  assert.equal(featureMask(adapters.qemu), featureMask(adapters.core));
+  // The UART clock remains unavailable until the first time sample.
+  assert.equal(featureMask([...adapters.qemu, 'clock']), featureMask(adapters.core));
   assert.equal(board.display.width * board.display.height * board.display.bits / 8, 9600);
   assert.equal(board.display.width * board.display.pitch, 47.04);
 });

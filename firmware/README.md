@@ -62,6 +62,10 @@ sdk/tasc install examples/calculator/dist/calculator-go.tasc
 
 From Workspace, run `pnpm firmware:widgets` with both compatible images already built. The [test](../tools/emulator/widgets.mjs) uses disposable flash and checks the firmware binary, ELF, pristine flash image and running firmware partition for changes. It compares native frames on Rust and TinyGo, including focus changes, calculations, error recovery, rejected layouts and relaunch. The test also removes Calculator and checks its absence after reboot. Physical input and e-paper behavior remain unverified.
 
+### Calendar and Date & time
+
+Open **Calendar** on Home. This system view is available alongside the installed app. Set the virtual clock through **Settings → Date & time**. The monitor supplies a UTC sample and offers synthetic GPS fixes. Use `pnpm firmware:calendar` in Workspace after building both images. [Clock inputs, reminders, limits and tests](../docs/calendar.md).
+
 ### Contacts
 
 In the [local monitor](http://127.0.0.1:4178/) on SQL3 firmware, install **Contacts · Rust v1**, choose **Enable saving** and launch the app. Press **N**, type `Ada`, press Enter, type `+00128` and press Enter again. Update to **Contacts · Go v2** and grant saving again. Restart on the other Core, launch Contacts and search for `128` with **F**. Use synthetic data only. Uninstalling clears that app’s data.
@@ -136,7 +140,7 @@ Send lowercase commands followed by CR, LF or CRLF. Input is not echoed. Backspa
 | Command | Result |
 | --- | --- |
 | `help` | List commands |
-| `up`, `down` | Cycle through Status, About, Notes, Settings and the event app on Home. Move between Settings rows or change a paused Timer preset |
+| `up`, `down` | Cycle through Status, About, Notes, Settings, the event app and Calendar on Home. Move between Settings rows or change a paused Timer preset |
 | `open` | Open the selected Home page, advance a setting, activate a focused button or start and pause Timer |
 | `left`, `right`, `up`, `down` in a grid | Move focus with wraparound |
 | `key-54` | Send a declared button action by decimal ASCII code, here the digit 6 |
@@ -147,6 +151,9 @@ Send lowercase commands followed by CR, LF or CRLF. Input is not echoed. Backspa
 | `event-status` | Read the active event app, its view and access state |
 | `event-read`, `event-write` | Disable or enable auto-save if the current release requests write access |
 | `settings` | Open Settings with Text size selected |
+| `calendar`, `clock` | Open Calendar or Date & time. See [time sources and test inputs](../docs/calendar.md#verify-locally). |
+| `sync YYYY-MM-DD HH:MM`, `fixutc YYYY-MM-DD HH:MM` | Supply host or receiver UTC. The latter requires an enabled virtual fix. |
+| `gps-rome`, `gps-london`, `gps-tokyo`, `gps-unknown`, `gps-off` | Choose a simulated position or withdraw the fix. |
 | `left`, `right` | Adjust Settings, switch Device pages or activate a Power row |
 | `device`, `power` | Open the inspector or energy preferences |
 | `saver-toggle`, `sensors-toggle` | Toggle a preference on the Power page |

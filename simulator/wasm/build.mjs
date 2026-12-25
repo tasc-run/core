@@ -48,6 +48,9 @@ try {
         (tasc_missing(0, 0x80000000) >>> 0) !== 0x80000000) {
       throw Error('Unexpected Core capability masks: ' + file);
     }
+    for (const name of ['tasc_minute', 'tasc_stamp', 'tasc_zone', 'tasc_agenda']) {
+      if (typeof instance.exports[name] !== 'function') throw Error('Missing ' + name + ' in ' + file);
+    }
     const { tasc_power } = instance.exports;
     if (tasc_power(0, 10) !== 48 || tasc_power(8, 10) !== 8 || tasc_power(0, 0xffffffff) !== 0) {
       throw Error('Unexpected Core power policy: ' + file);

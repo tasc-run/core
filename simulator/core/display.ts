@@ -7,6 +7,8 @@ import { board } from '../../firmware/drivers/device.ts';
 import { createPanel } from '../wasm/panel.ts';
 import type { WidgetApp } from './widgets.ts';
 import { unknownBattery } from './power.ts';
+import type { CalendarView } from './calendar.ts';
+import type { ClockView } from './clock.ts';
 
 type Hardware = { supported: number; ready: number; enabled: number; flags: number };
 
@@ -28,7 +30,9 @@ function applySize(size: number) {
   surface.style.setProperty('--power-top', powerRows(layout.size).top / 3.2 + '%');
   surface.style.setProperty('--device-actions', layout.button / 3.2 + '%');
   surface.style.setProperty('--settings-top', settings.top / 3.2 + '%');
-  surface.style.setProperty('--settings-step', settings.step / 2.4 + 'cqw');
+  surface.style.setProperty('--settings-row', settings.height / 2.4 + 'cqw');
+  surface.style.setProperty('--settings-gap', (settings.step - settings.height) / 2.4 + 'cqw');
+  surface.style.setProperty('--settings-step', homeRows(size).step / 2.4 + 'cqw');
   surface.style.setProperty('--body-size', layout.size / 2.4 + 'cqw');
   surface.style.setProperty('--title-size', layout.title / 2.4 + 'cqw');
   surface.style.setProperty('--caption-size', layout.caption / 2.4 + 'cqw');
@@ -68,6 +72,8 @@ export async function connectDisplay(canvas: HTMLCanvasElement, editor: HTMLText
   const render = await createUI(await response.arrayBuffer());
   let timer: TimerView | undefined;
   let widget: { app: WidgetApp; focus: number } | undefined;
+  let calendar: CalendarView | undefined;
+  let clock: ClockView | undefined;
   let pending: number | undefined;
   paint();
   surface.hidden = false;
@@ -84,11 +90,14 @@ export async function connectDisplay(canvas: HTMLCanvasElement, editor: HTMLText
     const display = { theme, saved: sizeSaved && themeSaved };
     if (state.page === 'Settings') {
       const current = 'Text size ' + size + ' px. Theme ' + display.theme + '. ' +
-        (display.saved ? 'Auto-save.' : 'Not saved.') + ' ' + ['Text size', 'Theme', 'Device', 'Power'][state.selection] + ' selected.';
+        (display.saved ? 'Auto-save.' : 'Not saved.') + ' ' + ['Text size', 'Theme', 'Device', 'Power', 'Date & time'][state.selection] + ' selected.';
       if (values.textContent !== current) values.textContent = current;
     }
     const view = state.page === 'Timer' && widget ? widget.app.view() : undefined;
     const pixels = widget && view ? render.widgets(widget.app.descriptor, view.value, view.caption, widget.focus, size)
+      : calendar && state.page === 'Calendar' ? render.calendar(calendar.now, calendar.stamp, calendar.title,
+        calendar.hint, calendar.mode, calendar.lead, size)
+      : clock && state.page === 'Clock' ? render.clock(clock.stamp, clock.zone, clock.hint, clock.mode, clock.automatic, size)
       : widget && state.page === 'Home' ? render.launcher(state.selection, size, widget.app.title)
       : state.page === 'Device' ? render.device(state.selection, size, hardware.supported, hardware.ready, hardware.enabled)
       : state.page === 'Power' ? render.power(state.selection, size, hardware.flags, lab.battery ?? unknownBattery)
@@ -101,6 +110,11 @@ export async function connectDisplay(canvas: HTMLCanvasElement, editor: HTMLText
     // and show the validation message instead of truncating the user's text.
     surface.classList.toggle('raster', !!pixels);
     if (!pixels) return;
+    if (calendar?.reminder) {
+      if (['Home', 'Status', 'About', 'Device'].includes(state.page))
+        render.reminder(calendar.reminder.title, calendar.reminder.stamp, size);
+      else if (['Timer', 'Notes', 'Settings', 'Power', 'Clock'].includes(state.page)) render.pending(size);
+    }
     const ink = color('--ink'), paper = color('--paper');
     const palette = [ink, paper, lab.partial].join('/');
     const panel = lab.partial ? partial : full;
@@ -165,10 +179,12 @@ export async function connectDisplay(canvas: HTMLCanvasElement, editor: HTMLText
         } catch { themeSaved = false; }
       }
     },
-    update(next: CoreState | undefined, view: TimerView | undefined, services: Hardware, active?: typeof widget) {
+    update(next: CoreState | undefined, view: TimerView | undefined, services: Hardware, active?: typeof widget, agenda?: CalendarView, time?: ClockView) {
       hardware = services;
       force ||= state.page === 'Sleep' && next?.page !== 'Sleep';
       widget = active;
+      calendar = agenda;
+      clock = time;
       timer = view;
       state = next ?? { ...state, page: 'Splash', note: '' };
       paint();

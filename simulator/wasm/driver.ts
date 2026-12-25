@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: MPL-2.0
 // Browser implementation of the caller side of firmware/main/core.h.
 export type CoreKind = 'rust' | 'tinygo';
-const pages = ['Splash', 'Home', 'Status', 'About', 'Notes', 'Settings', 'Timer', 'Device', 'Power', 'Sleep'] as const;
+const pages = ['Splash', 'Home', 'Status', 'About', 'Notes', 'Settings', 'Timer', 'Device', 'Power', 'Sleep', 'Calendar', 'Clock'] as const;
 export type DisplayAction = 9 | 10 | 11 | 12;
 export type ControlAction = DisplayAction | 13 | 14;
 export type CoreState = {
   identity: number;
   page: typeof pages[number];
-  selection: 0 | 1 | 2 | 3 | 4;
+  selection: 0 | 1 | 2 | 3 | 4 | 5;
   storage: boolean;
   note: string;
 };
@@ -20,6 +20,10 @@ type CoreExports = {
   tasc_enabled(supported: number, ready: number, allowed: number): number;
   tasc_missing(enabled: number, required: number): number;
   tasc_power(flags: number, battery: number): number;
+  tasc_minute(stamp: number): number;
+  tasc_stamp(minute: number, out: number): number;
+  tasc_zone(latE6: number, lonE6: number, minute: number): number;
+  tasc_agenda(op: number, records: number, slot: number, entry: number, now: number): number;
   tasc_step(event: number, state: number, input: number, length: number, draft: number): number;
 };
 
@@ -58,6 +62,8 @@ export async function startCore(kind: CoreKind, storage?: DeviceStorage, binary?
   const state = wasm.memory.grow(1) * 65536;
   const input = state + 516;
   const draft = input + 1033;
+  const agenda = draft + capacity + 1;
+  const entry = agenda + 16 * 32;
   const bytes = new Uint8Array(wasm.memory.buffer);
 
   function textAt(address: number) {
@@ -70,7 +76,7 @@ export async function startCore(kind: CoreKind, storage?: DeviceStorage, binary?
   function snapshot(): CoreState {
     const page = pages[bytes[state]];
     const selection = bytes[state + 1] as CoreState['selection'];
-    const lastRow = page === 'Settings' ? 3 : page === 'Power' ? 2 : page === 'Sleep' ? 0 : 4;
+    const lastRow = page === 'Settings' || page === 'Device' ? 4 : page === 'Power' ? 2 : page === 'Sleep' ? 0 : 5;
     if (!page || selection > lastRow) throw Error('Invalid Core state.');
     return { identity, page, selection, storage: bytes[state + 2] === 1, note: textAt(state + 3) };
   }
@@ -96,6 +102,30 @@ export async function startCore(kind: CoreKind, storage?: DeviceStorage, binary?
       wasm.tasc_enabled(supported, ready, allowed) >>> 0,
     missing: (enabled: number, required: number) => wasm.tasc_missing(enabled, required) >>> 0,
     power: (flags: number, battery: number) => wasm.tasc_power(flags, battery) >>> 0,
+    minute(stamp: string) {
+      if (stamp.length !== 16 || /[^ -~]/.test(stamp)) return 0;
+      bytes.set(encoder.encode(stamp), entry);
+      return wasm.tasc_minute(entry);
+    },
+    stamp(minute: number) {
+      if (!Number.isInteger(minute) || minute < 0 || minute > 0xffffffff) return '';
+      return wasm.tasc_stamp(minute, entry) === 1 ? decoder.decode(bytes.subarray(entry, entry + 16)) : '';
+    },
+    zone(latE6: number, lonE6: number, minute: number) {
+      if (![latE6, lonE6, minute].every(Number.isInteger) || Math.abs(latE6) > 90000000 ||
+          Math.abs(lonE6) > 180000000 || minute < 0 || minute > 0xffffffff) return 1440;
+      return wasm.tasc_zone(latE6, lonE6, minute);
+    },
+    agenda(op: number, records: Uint8Array, slot = 0, record?: Uint8Array, now = 0) {
+      if (records.length !== 512 || (op === 1 && record?.length !== 32) ||
+          !Number.isInteger(op) || op < 0 || op > 6 || !Number.isInteger(slot) || slot < 0 || slot > 16 ||
+          !Number.isInteger(now) || now < 0 || now > 0xffffffff) throw Error('Invalid agenda request.');
+      bytes.set(records, agenda);
+      if (op === 1) bytes.set(record!, entry);
+      const result = wasm.tasc_agenda(op, agenda, slot, op === 1 ? entry : 0, now);
+      if (op >= 1 && op <= 3 && result > 0 && result <= 16) records.set(bytes.subarray(agenda, entry));
+      return result;
+    },
     command(line: string, adjust?: (action: ControlAction) => void) {
       // Only save() can begin a write transaction.
       if (line.startsWith('write ') || line.startsWith('note ')) throw Error('Use the note editor.');

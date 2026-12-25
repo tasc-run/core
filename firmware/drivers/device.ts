@@ -57,7 +57,7 @@ export const board = {
 
 // These adapters expose virtual input and a framebuffer. No radio or sensor driver is active.
 export const adapters = {
-  core: ['display', 'keyboard', 'touch', 'storage', 'timer', 'epaper', 'monochrome'],
+  core: ['display', 'keyboard', 'touch', 'storage', 'clock', 'timer', 'epaper', 'monochrome'],
   cartridges: ['display', 'keyboard', 'touch', 'storage', 'clock', 'timer', 'epaper', 'monochrome'],
   qemu: ['display', 'keyboard', 'touch', 'storage', 'timer', 'epaper', 'monochrome'],
 } as const satisfies Record<string, readonly Feature[]>;

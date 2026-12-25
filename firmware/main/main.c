@@ -154,6 +154,52 @@ static bool save_note(const char *text)
     return result == ESP_OK;
 }
 
+// Calendar belongs to Core and survives removal of individual applications.
+static bool load_agenda(uint8_t *records)
+{
+    nvs_handle_t handle;
+    esp_err_t result = nvs_open("calendar", NVS_READONLY, &handle);
+    if (result == ESP_ERR_NVS_NOT_FOUND) return true;
+    if (result != ESP_OK) return false;
+    size_t size = AGENDA_BYTES;
+    result = nvs_get_blob(handle, "agenda_v1", records, &size);
+    nvs_close(handle);
+    return result == ESP_ERR_NVS_NOT_FOUND || (result == ESP_OK && size == AGENDA_BYTES);
+}
+
+static bool save_agenda(const uint8_t *records)
+{
+    nvs_handle_t handle;
+    if (nvs_open("calendar", NVS_READWRITE, &handle) != ESP_OK) return false;
+    bool ok = nvs_set_blob(handle, "agenda_v1", records, AGENDA_BYTES) == ESP_OK &&
+              nvs_commit(handle) == ESP_OK;
+    nvs_close(handle);
+    return ok;
+}
+
+static bool load_clock(TimePrefs *prefs)
+{
+    nvs_handle_t handle;
+    esp_err_t result = nvs_open("calendar", NVS_READONLY, &handle);
+    if (result == ESP_ERR_NVS_NOT_FOUND) return true;
+    if (result != ESP_OK) return false;
+    size_t size = sizeof *prefs;
+    result = nvs_get_blob(handle, "clock_v1", prefs, &size);
+    nvs_close(handle);
+    return result == ESP_ERR_NVS_NOT_FOUND || (result == ESP_OK && size == sizeof *prefs);
+}
+
+static bool save_clock(const TimePrefs *prefs)
+{
+    nvs_handle_t handle;
+    if (nvs_open("calendar", NVS_READWRITE, &handle) != ESP_OK) return false;
+    bool ok = nvs_set_blob(handle, "clock_v1", prefs, sizeof *prefs) == ESP_OK &&
+              nvs_commit(handle) == ESP_OK;
+    nvs_close(handle);
+    TimePrefs stored = {0};
+    return ok && load_clock(&stored) && !memcmp(&stored, prefs, sizeof stored);
+}
+
 static void console_line(const char *text)
 {
     puts(text);
@@ -189,6 +235,10 @@ void app_main(void)
         .events = &events,
         .load_power = load_power,
         .save_power = save_power,
+        .load_agenda = load_agenda,
+        .save_agenda = save_agenda,
+        .load_clock = load_clock,
+        .save_clock = save_clock,
     };
     ESP_ERROR_CHECK(uart_driver_install(UART_NUM_0, 2048, 0, 0, NULL, 0));
     static Shell shell;
@@ -196,7 +246,8 @@ void app_main(void)
     for (;;) {
         unsigned char byte;
         unsigned poll_ms = (shell.power & POWER_SAVING) ? 1000 : 200;
-        TickType_t wait = shell.core.page == TIMER ? pdMS_TO_TICKS(poll_ms) : portMAX_DELAY;
+        TickType_t wait = shell.core.page == TIMER ? pdMS_TO_TICKS(poll_ms) :
+            shell.calendar.now ? pdMS_TO_TICKS(1000) : portMAX_DELAY;
         if (uart_read_bytes(UART_NUM_0, &byte, 1, wait) != 1) {
             shell_poll(&shell);
         } else if (shell_receive(&shell, byte)) {

@@ -25,3 +25,17 @@ func tasc_power(flags, battery uint32) uint32 { return corePower(flags, battery)
 func tasc_step(event uint32, state unsafe.Pointer, input *byte, length uint32, draft *byte) uint32 {
 	return coreStep(event, (*coreState)(state), input, length, draft)
 }
+
+//export tasc_minute
+func tasc_minute(stamp *byte) uint32 { return coreMinute(stamp) }
+
+//export tasc_stamp
+func tasc_stamp(utc uint32, out *byte) uint32 { return coreStamp(utc, out) }
+
+//export tasc_zone
+func tasc_zone(lat, lon int32, utc uint32) int32 { return coreZone(lat, lon, utc) }
+
+//export tasc_agenda
+func tasc_agenda(op uint32, records *byte, slot uint32, entry *byte, now uint32) uint32 {
+	return coreAgenda(op, records, slot, entry, now)
+}

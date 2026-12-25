@@ -25,9 +25,13 @@ const (
 	device
 	power
 	sleep
+	calendar
+	clock
 )
 
-const menuSize = timer - status + 1
+var menu = [...]byte{status, about, notes, settings, timer, calendar}
+
+const menuSize = byte(len(menu))
 
 const (
 	boot uint32 = iota
@@ -83,6 +87,275 @@ func corePower(flags, battery uint32) uint32 {
 		policy |= sensorsBlocked
 	}
 	return policy
+}
+
+// Every fourth year in 2000..2099 is leap, including 2000.
+// 1 January 2000 is day 10,957 of the Unix epoch.
+//
+//export tasc_minute
+func coreMinute(stamp *byte) uint32 {
+	if stamp == nil {
+		return 0
+	}
+	s := unsafe.Slice(stamp, 16)
+	for i, c := range s {
+		var valid bool
+		switch i {
+		case 0:
+			valid = c == '2'
+		case 1:
+			valid = c == '0'
+		case 4, 7:
+			valid = c == '-'
+		case 10:
+			valid = c == ' '
+		case 13:
+			valid = c == ':'
+		default:
+			valid = c >= '0' && c <= '9'
+		}
+		if !valid {
+			return 0
+		}
+	}
+	pair := func(i int) uint32 { return uint32(s[i]-'0')*10 + uint32(s[i+1]-'0') }
+	year, month, day, hour, minute := pair(2), pair(5), pair(8), pair(11), pair(14)
+	if month < 1 || month > 12 || day == 0 || hour > 23 || minute > 59 {
+		return 0
+	}
+	months := monthsIn(year)
+	if day > months[month-1] {
+		return 0
+	}
+	days := startDay(year) + day - 1
+	for _, length := range months[:month-1] {
+		days += length
+	}
+	return days*1440 + hour*60 + minute
+}
+
+func startDay(year uint32) uint32 { return 10957 + year*365 + (year+3)/4 }
+func monthsIn(year uint32) [12]uint32 {
+	months := [...]uint32{31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31}
+	if year%4 == 0 {
+		months[1] = 29
+	}
+	return months
+}
+func utcYear(utc uint32) (uint32, bool) {
+	day := utc / 1440
+	if day < startDay(0) || day >= startDay(100) {
+		return 0, false
+	}
+	// Within this century ignoring leap days overestimates by at most one.
+	year := (day - startDay(0)) / 365
+	if day < startDay(year) {
+		year--
+	}
+	return year, true
+}
+
+// out has room for 16 bytes without a terminator.
+//
+//export tasc_stamp
+func coreStamp(utc uint32, out *byte) uint32 {
+	year, ok := utcYear(utc)
+	if !ok || out == nil {
+		return 0
+	}
+	day := utc/1440 - startDay(year)
+	month := uint32(1)
+	for _, length := range monthsIn(year) {
+		if day < length {
+			break
+		}
+		day -= length
+		month++
+	}
+	stamp := unsafe.Slice(out, 16)
+	copy(stamp, "2000-00-00 00:00")
+	pair := func(i int, value uint32) {
+		stamp[i] = '0' + byte(value/10)
+		stamp[i+1] = '0' + byte(value%10)
+	}
+	pair(2, year)
+	pair(5, month)
+	pair(8, day+1)
+	pair(11, utc/60%24)
+	pair(14, utc%60)
+	return 1
+}
+
+// Only the six small test areas are mapped. Never guess a nearby time zone.
+//
+//export tasc_zone
+func coreZone(lat, lon int32, utc uint32) int32 {
+	year, ok := utcYear(utc)
+	if !ok {
+		return 1440
+	}
+	near := func(y, x int32) bool { return lat >= y-250000 && lat <= y+250000 && lon >= x-250000 && lon <= x+250000 }
+	var base int32
+	switch {
+	case near(35676200, 139650300):
+		return 540
+	case near(51507400, -127800):
+		base = 0
+	case near(41902800, 12496400), near(45464200, 9190000), near(48856600, 2352200), near(52520000, 13405000):
+		base = 60
+	default:
+		return 1440
+	}
+	// Apply the European rule at 01:00 UTC on the last Sundays of
+	// March and October. Day zero (1970-01-01) was a Thursday.
+	transition := func(ordinal uint32) uint32 {
+		day := startDay(year) + ordinal
+		if year%4 == 0 {
+			day++
+		}
+		return (day-(day+4)%7)*1440 + 60
+	}
+	if utc >= transition(89) && utc < transition(303) {
+		return base + 60
+	}
+	return base
+}
+
+const badAgenda = 20
+
+func appointmentTime(record []byte) (uint32, uint32) {
+	at := coreMinute(&record[0])
+	if at == 0 {
+		return 0, 17
+	}
+	padding, named := false, false
+	for _, b := range record[16:30] {
+		if b == 0 {
+			padding = true
+		} else if padding || b < 32 || b > 126 {
+			return 0, 18
+		} else if b != ' ' {
+			named = true
+		}
+	}
+	if !named {
+		return 0, 18
+	}
+	switch record[30] {
+	case 0, 10, 60, 255:
+		return at, 0
+	default:
+		return 0, badAgenda
+	}
+}
+
+// records points to 16 writable rows. Only an upsert reads entry, a
+// separate 32-byte appointment owned by the caller.
+//
+//export tasc_agenda
+func coreAgenda(op uint32, records *byte, slot uint32, entry *byte, now uint32) uint32 {
+	if records == nil || slot > 16 || op > 6 {
+		return badAgenda
+	}
+	rows := (*[16][32]byte)(unsafe.Pointer(records))
+	var times [16]uint32
+	var available, alarm uint32
+	earliest := ^uint32(0)
+	// Validate the entire store before applying even a single-byte change.
+	for i := range rows {
+		row := &rows[i]
+		if row[0] == 0 {
+			for _, b := range row {
+				if b != 0 {
+					return badAgenda
+				}
+			}
+			if available == 0 {
+				available = uint32(i) + 1
+			}
+			continue
+		}
+		at, code := appointmentTime(row[:])
+		if code != 0 || row[31] > 1 {
+			return badAgenda
+		}
+		times[i] = at
+		if op == 6 && row[31] == 0 && row[30] != 255 {
+			due := at - uint32(row[30])
+			if due <= now && due < earliest {
+				earliest = due
+				alarm = uint32(i) + 1
+			}
+		}
+	}
+	if op == 0 {
+		return 0
+	}
+	if op == 6 {
+		return alarm
+	}
+	if slot != 0 && times[slot-1] == 0 {
+		return badAgenda
+	}
+	switch op {
+	case 1:
+		if entry == nil {
+			return badAgenda
+		}
+		candidate := unsafe.Slice(entry, 32)
+		at, code := appointmentTime(candidate)
+		if code != 0 {
+			return code
+		}
+		target := slot
+		if target == 0 {
+			target = available
+		}
+		if target == 0 {
+			return 19
+		}
+		row := &rows[target-1]
+		if times[target-1] != at || row[30] != candidate[30] {
+			row[31] = 0
+		}
+		copy(row[:31], candidate[:31])
+		return target
+	case 2, 3:
+		if slot == 0 {
+			return badAgenda
+		}
+		row := &rows[slot-1]
+		if op == 2 {
+			clear(row[:])
+		} else {
+			row[31] = 1
+		}
+		return slot
+	case 4, 5:
+		// The low four bits break ties by slot. Unsigned subtraction
+		// orders candidates in a ring, with slot zero outside the dates.
+		var origin uint32
+		if slot != 0 {
+			origin = times[slot-1]*16 + slot - 1
+		}
+		selected, best := slot, ^uint32(0)
+		for i, at := range times {
+			if at == 0 {
+				continue
+			}
+			key := at*16 + uint32(i)
+			distance := key - origin
+			if op == 5 {
+				distance = origin - key
+			}
+			if distance != 0 && distance <= best {
+				selected = uint32(i) + 1
+				best = distance
+			}
+		}
+		return selected
+	}
+	return badAgenda
 }
 
 // The platform owns non-overlapping state, input and 513-byte draft buffers.
@@ -191,6 +464,10 @@ func dispatch(state *coreState, line []byte, draft *byte) uint32 {
 		state.page = notes
 	case is(line, "timer"):
 		state.page = timer
+	case is(line, "calendar"):
+		state.page = calendar
+	case is(line, "clock"):
+		state.page, state.selection = clock, 0
 	case is(line, "settings"):
 		state.page, state.selection = settings, 0
 	case is(line, "device"):
@@ -201,13 +478,17 @@ func dispatch(state *coreState, line []byte, draft *byte) uint32 {
 		state.page, state.selection = sleep, 0
 	case is(line, "status"):
 		state.page = status
+	case is(line, "back") && state.page == clock:
+		state.page, state.selection = settings, 4
 	case is(line, "back") && (state.page == device || state.page == power):
 		state.page, state.selection = settings, 2+state.page-device
 	case is(line, "back"), is(line, "home"):
-		if state.page == settings || state.page == device || state.page == power {
+		if state.page == settings || state.page == device || state.page == power || state.page == clock {
 			state.selection = settings - status
 		} else if state.page == timer {
 			state.selection = timer - status
+		} else if state.page == calendar {
+			state.selection = menuSize - 1
 		}
 		state.page = home
 	case is(line, "splash"):
@@ -225,7 +506,7 @@ func dispatch(state *coreState, line []byte, draft *byte) uint32 {
 		if state.selection >= menuSize {
 			return failure
 		}
-		state.page = status + state.selection
+		state.page = menu[state.selection]
 		if state.page == settings {
 			state.selection = 0
 		}
@@ -246,10 +527,10 @@ func dispatch(state *coreState, line []byte, draft *byte) uint32 {
 func settingsCommand(state *coreState, line []byte) uint32 {
 	switch {
 	case is(line, "up"):
-		state.selection = (state.selection + 3) % 4
+		state.selection = (state.selection + 4) % 5
 		return show
 	case is(line, "down"):
-		state.selection = (state.selection + 1) % 4
+		state.selection = (state.selection + 1) % 5
 		return show
 	case is(line, "text-prev"):
 		state.selection = 0
@@ -281,6 +562,8 @@ func settingsCommand(state *coreState, line []byte) uint32 {
 			state.page, state.selection = device, 0
 		case 3:
 			state.page, state.selection = power, 0
+		case 4:
+			state.page, state.selection = clock, 0
 		default:
 			return unknown
 		}

@@ -135,6 +135,12 @@ async function serve() {
         if (!body) return reply(400);
         payload = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(body));
       } catch { return reply(400); }
+    } else if (command === 'cal-type' || command === 'clk-type') {
+      try {
+        const bytes = await readBody(request, 14);
+        if (!bytes || bytes.some(c => c < 32 || c > 126)) return reply(400);
+        payload = bytes.toString('ascii');
+      } catch { return reply(400); }
     } else if (command === 'paste' && request.headers['content-length'] !== '0') {
       try {
         const bytes = await readBody(request, 31);
@@ -152,13 +158,21 @@ async function serve() {
     // made by another tab or after a new monitor session. A lost reply can
     // still follow a successful switch or write, so retire the revision first.
     if (busy) return reply(409);
-    if ((write || manager || preview) && headers['x-tasc-revision'] !== revision) return reply(412);
+    const refresh = command === 'frame' && headers['x-tasc-revision'];
+    if ((write || manager || preview || refresh) && headers['x-tasc-revision'] !== revision) return reply(412);
     busy = true;
     const previous = revision;
     try {
       if (command === 'inspect') return reply(200, 'application/json', JSON.stringify(inspect(payload)));
       if (write) revision = randomUUID();
       if (target) await switchCore(target);
+      // Only the monitor supplies wall time. Tests control the UART clock explicitly.
+      device.hostClock = () => new Date().toISOString().slice(0, 16).replace('T', ' ');
+      const utc = device.hostClock();
+      device.send('sync ' + utc);
+      if (command.startsWith('gps-')) device.receiver = command !== 'gps-off';
+      if (command === 'reboot') device.receiver = false;
+      if (device.receiver && !command.startsWith('gps-')) device.send('fixutc ' + utc);
       const state = manager ? await device.manage(command, payload, headers['x-tasc-digest'])
         : await device.snapshot(target ? 'frame' : command, payload);
       reply(200, 'application/json', JSON.stringify({ ...state, revision }));

@@ -1,7 +1,18 @@
 // SPDX-License-Identifier: MPL-2.0
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { contactChunks, deviceReport, displayReport, previewCommand, runtimeReport, serialDiagnostic, widgetReport } from './console.mjs';
+import { calendarReport, contactChunks, deviceReport, displayReport, previewCommand, runtimeReport, serialDiagnostic, widgetReport } from './console.mjs';
+
+test('calendar UART reports contain metadata only and constrain input to device ranges', () => {
+  const valid = 'AGENDA 16 15 4 2 30000000 -720 0 3 1 1 0';
+  assert.deepEqual(calendarReport(valid), { count: 16, slot: 15, mode: 4, due: 2, now: 30000000,
+    offset: -720, manual: false, field: 3, editingManual: true, gps: true, error: false });
+  for (const bad of [valid + ' private', valid.replace('16 ', '17 '), valid.replace('-720', '855')])
+    assert.throws(() => calendarReport(bad));
+  for (const line of [valid, 'cal-type Meeting', 'clk-type 20280229']) assert.equal(serialDiagnostic(line), false);
+  assert.equal(runtimeReport(['RUNTIME 10 5 0 0000303f OK']).page, 'Calendar');
+  assert.equal(runtimeReport(['RUNTIME 11 0 0 0000303f OK']).page, 'Clock');
+});
 
 test('the monitor decodes private Contacts frames without logging fields, clip data or pixels', () => {
   const frame = 'WIDGET contacts 0 3 write 3c463e4e454458424b 436f6e7461637473 2b313233 23303120416461';

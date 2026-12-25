@@ -36,6 +36,10 @@ Use **Y** to copy the visible number and **V** to paste a decimal. The guest exc
 
 In QEMU, choose **Enable saving** after each install or update. Switching previews leaves local QEMU flash untouched. For installation, updates and removal use the [firmware monitor](../firmware/#calculator). The [web catalog](https://ui.tasc.run/) shows the same app alongside the shared controls.
 
+## Calendar
+
+[Open Calendar](https://sim.tasc.run/core/?app=calendar) on either Core. Set the clock in **Settings → Date & time**. Test a simulated GPS fix in Hardware lab or enter a manual local time and UTC offset. Create an appointment with **N**, confirm each field and select a reminder. Return to Home, open the banner and press **F** to acknowledge. [See the controls and limitations](../docs/calendar.md).
+
 ## Contacts
 
 [Open Contacts](https://sim.tasc.run/core/?app=contacts) on either Core. Use synthetic data only. Rust v1 and Go v2 share up to 64 records in `tasc.app.contacts.data.v1` on this browser origin. Browser storage is unencrypted and independent of QEMU. Switching guests or reloading discards unfinished edits.

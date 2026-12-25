@@ -70,6 +70,9 @@ fn identity_layout_and_navigation() {
         ("open", SHOW, STATUS, 0),
         ("up", UNKNOWN, STATUS, 0),
         ("back", SHOW, HOME, 0),
+        ("up", SHOW, HOME, 5),
+        ("open", SHOW, CALENDAR, 5),
+        ("back", SHOW, HOME, 5),
         ("up", SHOW, HOME, 4),
         ("open", SHOW, TIMER, 4),
         ("back", SHOW, HOME, 4),
@@ -87,6 +90,9 @@ fn identity_layout_and_navigation() {
         ("right", THEME_NEXT, SETTINGS, 1),
         ("open", THEME_NEXT, SETTINGS, 1),
         ("up", SHOW, SETTINGS, 0),
+        ("up", SHOW, SETTINGS, 4),
+        ("open", SHOW, CLOCK, 0),
+        ("back", SHOW, SETTINGS, 4),
         ("up", SHOW, SETTINGS, 3),
         ("up", SHOW, SETTINGS, 2),
         ("right", SHOW, DEVICE, 0),
@@ -101,6 +107,11 @@ fn identity_layout_and_navigation() {
         ("down", SHOW, POWER, 1),
         ("left", SENSORS_TOGGLE, POWER, 1),
         ("back", SHOW, SETTINGS, 3),
+        ("down", SHOW, SETTINGS, 4),
+        ("clock", SHOW, CLOCK, 0),
+        ("home", SHOW, HOME, 3),
+        ("settings", SHOW, SETTINGS, 0),
+        ("up", SHOW, SETTINGS, 4),
         ("down", SHOW, SETTINGS, 0),
         ("theme-prev", THEME_PREV, SETTINGS, 1),
         ("text-next", TEXT_NEXT, SETTINGS, 0),
@@ -112,6 +123,9 @@ fn identity_layout_and_navigation() {
         ("down", SHOW, SETTINGS, 1),
         ("home", SHOW, HOME, 3),
         ("down", SHOW, HOME, 4),
+        ("down", SHOW, HOME, 5),
+        ("calendar", SHOW, CALENDAR, 5),
+        ("home", SHOW, HOME, 5),
         ("down", SHOW, HOME, 0),
         ("down", SHOW, HOME, 1),
         ("open", SHOW, ABOUT, 1),
@@ -258,4 +272,173 @@ fn reject_missing_buffers_and_unknown_events() {
     }
     assert_eq!(device.state.note, [0; MAX + 1]);
     assert_eq!(device.state.storage, 1);
+}
+
+#[test]
+fn utc_minutes() {
+    for (stamp, expected) in [
+        ("2000-01-01 00:00", 15778080),
+        ("2000-02-29 23:59", 15864479),
+        ("2028-02-29 12:19", 30590659),
+        ("2099-12-31 23:59", 68374079),
+        ("1999-12-31 23:59", 0),
+        ("2100-01-01 00:00", 0),
+        ("2027-02-29 00:00", 0),
+        ("2028-04-31 00:00", 0),
+        ("2028-00-01 00:00", 0),
+        ("2028-12-00 00:00", 0),
+        ("2028-02-29T12:19", 0),
+        ("2028-02-29 24:00", 0),
+        ("2028-02-29 12:60", 0),
+        ("2028-02-29 12:0x", 0),
+    ] {
+        assert_eq!(unsafe { tasc_minute(stamp.as_ptr()) }, expected, "{stamp}");
+    }
+    assert_eq!(unsafe { tasc_minute(ptr::null()) }, 0);
+}
+
+#[derive(Default)]
+struct Agenda([Appointment; 16]);
+
+impl Agenda {
+    fn call(&mut self, op: u32, slot: u32, now: u32) -> u32 {
+        unsafe { tasc_agenda(op, self.0.as_mut_ptr().cast(), slot, ptr::null(), now) }
+    }
+    fn put(&mut self, slot: u32, entry: &Appointment) -> u32 {
+        unsafe { tasc_agenda(1, self.0.as_mut_ptr().cast(), slot, entry.as_ptr(), 0) }
+    }
+}
+
+fn appointment(stamp: &[u8; 16], reminder: u8) -> Appointment {
+    let mut row = [0; 32];
+    row[..16].copy_from_slice(stamp);
+    row[16] = b'A';
+    row[30] = reminder;
+    row
+}
+
+#[test]
+fn chronological_order_and_alarm_acknowledgement() {
+    let mut book = Agenda::default();
+    let mut row = appointment(b"2028-02-29 12:19", 10);
+    let at = 30590659;
+    row[31] = 1;
+    assert_eq!(book.call(4, 0, 0), 0);
+    assert_eq!(book.put(0, &row), 1);
+    assert_eq!(book.call(4, 1, 0), 1);
+    assert_eq!(book.put(0, &appointment(b"2028-02-29 12:09", 0)), 2);
+    assert_eq!(book.put(0, &appointment(b"2028-02-29 12:19", 60)), 3);
+    assert_eq!(book.put(0, &appointment(b"2028-02-29 11:00", 255)), 4);
+    for (op, start, want) in [
+        (4, 0, 4),
+        (5, 0, 3),
+        (4, 4, 2),
+        (4, 2, 1),
+        (4, 1, 3),
+        (4, 3, 4),
+        (5, 4, 3),
+        (5, 3, 1),
+    ] {
+        assert_eq!(book.call(op, start, 0), want);
+    }
+    assert_eq!(book.call(6, 0, 0), 0);
+    assert_eq!(book.call(6, 0, at - 61), 0);
+    assert_eq!(book.call(6, 0, at - 60), 3);
+    assert_eq!(book.call(6, 0, at), 3);
+    assert_eq!(book.call(3, 3, 0), 3);
+    assert_eq!(book.call(6, 0, at - 10), 1);
+    assert_eq!(book.call(3, 1, 0), 1);
+    row[16] = b'B';
+    row[31] = 0;
+    assert_eq!(book.put(1, &row), 1);
+    assert_eq!(book.call(6, 0, at), 2);
+    assert_eq!(book.call(3, 2, 0), 2);
+    assert_eq!(book.call(6, 0, at), 0);
+    row[30] = 0;
+    assert_eq!(book.put(1, &row), 1);
+    assert_eq!(book.call(6, 0, at), 1);
+    assert_eq!(book.call(3, 1, 0), 1);
+    row[15] = b'8';
+    assert_eq!(book.put(1, &row), 1);
+    assert_eq!(book.call(6, 0, at), 1);
+}
+
+#[test]
+fn atomic_agenda_validation_and_reuse() {
+    let mut book = Agenda::default();
+    let row = appointment(b"2000-01-01 00:00", 0);
+    assert_eq!(book.put(1, &row), 20);
+    assert_eq!(book.call(2, 0, 0), 20);
+    for i in 1..=16 {
+        assert_eq!(book.put(0, &row), i);
+    }
+    let before = book.0;
+    assert_eq!(book.put(0, &row), 19);
+    for (index, value, code) in [
+        (0, 0, 17),
+        (16, b' ', 18),
+        (16, 127, 18),
+        (18, b'x', 18),
+        (30, 1, 20),
+    ] {
+        let mut bad = row;
+        bad[index] = value;
+        assert_eq!(book.put(1, &bad), code);
+    }
+    assert_eq!(book.call(3, 17, 0), 20);
+    assert_eq!(book.call(7, 1, 0), 20);
+    assert_eq!(book.call(1, 1, 0), 20);
+    assert_eq!(book.0, before);
+    assert_eq!(book.call(2, 7, 0), 7);
+    assert_eq!(book.0[6], [0; 32]);
+    assert_eq!(book.put(0, &row), 7);
+    assert_eq!(book.call(0, 0, 0), 0);
+    book.0[15][31] = 2;
+    let corrupt = book.0;
+    for op in 0..=6 {
+        assert_eq!(book.call(op, 1, u32::MAX), 20);
+    }
+    assert_eq!(book.0, corrupt);
+}
+
+#[test]
+fn format_utc_and_reject_out_of_range_without_writing() {
+    let mut stamp = [0; 16];
+    for utc in (15778080..68374080).step_by(1440) {
+        assert_eq!(unsafe { tasc_stamp(utc, stamp.as_mut_ptr()) }, 1);
+        assert_eq!(minute(&stamp), utc);
+    }
+    assert_eq!(unsafe { tasc_stamp(68374079, stamp.as_mut_ptr()) }, 1);
+    assert_eq!(&stamp, b"2099-12-31 23:59");
+    for invalid in [0, 15778079, 68374080, u32::MAX] {
+        assert_eq!(unsafe { tasc_stamp(invalid, stamp.as_mut_ptr()) }, 0);
+        assert_eq!(&stamp, b"2099-12-31 23:59");
+        assert_eq!(tasc_zone(35676200, 139650300, invalid), 1440);
+    }
+    assert_eq!(unsafe { tasc_stamp(15778080, ptr::null_mut()) }, 0);
+}
+
+#[test]
+fn offline_zone_coverage_and_summer_time() {
+    // At 01:00 UTC on 26 March and 29 October, 2028 (leap year).
+    let spring = 30627420;
+    let autumn = 30939900;
+    for (lat, lon, base) in [
+        (41902800, 12496400, 60),
+        (45464200, 9190000, 60),
+        (48856600, 2352200, 60),
+        (52520000, 13405000, 60),
+        (51507400, -127800, 0),
+    ] {
+        assert_eq!(tasc_zone(lat, lon, spring - 1), base);
+        assert_eq!(tasc_zone(lat, lon, spring), base + 60);
+        assert_eq!(tasc_zone(lat, lon, autumn - 1), base + 60);
+        assert_eq!(tasc_zone(lat, lon, autumn), base);
+    }
+    assert_eq!(tasc_zone(35676200, 139650300, spring), 540);
+    assert_eq!(tasc_zone(35676200, 139650300, autumn), 540);
+    assert_eq!(tasc_zone(41902800 + 250000, 12496400 - 250000, spring), 120);
+    assert_eq!(tasc_zone(41902800 + 250001, 12496400, spring), 1440);
+    assert_eq!(tasc_zone(0, 0, spring), 1440);
+    assert_eq!(tasc_zone(i32::MIN, i32::MAX, spring), 1440);
 }

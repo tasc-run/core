@@ -77,7 +77,8 @@ static bool save_display(const DisplayPrefs *prefs)
 
 static const Platform platform = {
     "esp32s3", "0.1.0-dev", free_heap, init_storage, record, load_note, save_note,
-    NULL, NULL, NULL, NULL, NULL, load_display, save_display, NULL, load_power, save_power
+    NULL, NULL, NULL, NULL, NULL, load_display, save_display, NULL, load_power, save_power,
+    NULL, NULL, NULL, NULL
 };
 
 static void reset_output(void)
@@ -194,8 +195,8 @@ static void previews(void)
 
 static void notes(void)
 {
-    send("home\nup\nup\nup\nopen\n");
-    assert(shell.core.page == NOTES && strstr(output, "> Notes\n  Settings\n  Timer\nNotes\nNOTE \n"));
+    send("home\nup\nup\nup\nup\nopen\n");
+    assert(shell.core.page == NOTES && strstr(output, "> Notes\n  Settings\n  Timer\n  Calendar\nNotes\nNOTE \n"));
     frame();
     char empty[sizeof output];
     strcpy(empty, output);
@@ -348,10 +349,12 @@ static void settings(void)
     send("prefs\n");
     assert(!strcmp(output, "DISPLAY 15 system OK\n") && display_writes == 0);
     send("up\n");
+    assert(strstr(output, "> Calendar\n"));
+    send("up\n");
     assert(strstr(output, "> Timer\n"));
     send("up\nopen\n");
-    assert(!strcmp(output, "Home\n  Status\n  About\n  Notes\n> Settings\n  Timer\n"
-                           "Settings\n> Text size\n  Theme\n  Device\n  Power\n"));
+    assert(!strcmp(output, "Home\n  Status\n  About\n  Notes\n> Settings\n  Timer\n  Calendar\n"
+                           "Settings\n> Text size\n  Theme\n  Device\n  Power\n  Date & time\n"));
     send("left\ndown\n");
     assert(strstr(output, "Settings\n  Text size\n> Theme\n"));
     send("left\n");
@@ -413,6 +416,49 @@ static void settings(void)
     assert(!shell.display_error && display.text_size == 15 && writes == before);
 }
 
+static uint8_t test_records[AGENDA_BYTES];
+static bool agenda_mismatch;
+static bool read_agenda(uint8_t *records)
+{
+    memcpy(records, test_records, AGENDA_BYTES);
+    if (agenda_mismatch) records[30] = 77;
+    return true;
+}
+
+static bool write_agenda(const uint8_t *records)
+{
+    memcpy(test_records, records, AGENDA_BYTES);
+    return true;
+}
+
+static void calendar_test(void)
+{
+    Calendar c = {0};
+    calendar_load(&c, read_agenda);
+    assert(c.writable && !c.now);
+    assert(!calendar_sync(&c, "2027-02-29 12:00", 0));
+    assert(calendar_sync(&c, "2028-02-29 23:59", UINT32_MAX - 1000));
+    uint32_t first = c.now;
+    calendar_open(&c);
+    const char *keys[] = {"cal-new", "cal-type Demo", "cal-ok", "cal-type 20280301",
+                         "cal-ok", "cal-type 0000", "cal-ok", "cal-ok"};
+    for (unsigned i = 0; i < sizeof keys / sizeof keys[0]; i++)
+        calendar_input(&c, keys[i], read_agenda, write_agenda);
+    assert(!c.mode && c.slot == 1 && !c.due);
+    assert(!calendar_poll(&c, 58998));
+    assert(calendar_poll(&c, 58999) && c.now == first + 1 && c.due == 1);
+    agenda_mismatch = true;
+    calendar_input(&c, "cal-ack", read_agenda, write_agenda);
+    assert(!c.writable && c.due == 1 && c.error && !c.records[31]);
+    Calendar reboot = {0};
+    calendar_load(&reboot, read_agenda);
+    assert(!reboot.writable && !reboot.records[0]);
+    agenda_mismatch = false;
+    calendar_load(&reboot, read_agenda);
+    assert(reboot.writable && reboot.records[31] == 1);
+    puts("PASS Calendar UTC rollover, tick wrap, readback failure and corrupt storage");
+}
+
 int main(void)
 {
     assert(tasc_identity() == EXPECTED_ID);
@@ -421,7 +467,7 @@ int main(void)
     shell_boot(&shell, &platform);
     assert(strcmp(output, "tasc.\nTasc firmware 0.1.0-dev\nTarget: esp32s3\n"
                           "Heap free: 98765 bytes\nStorage: ready\nHome\n"
-                          "> Status\n  About\n  Notes\n  Settings\n  Timer\nSystem ready.\n") == 0);
+                          "> Status\n  About\n  Notes\n  Settings\n  Timer\n  Calendar\nSystem ready.\n") == 0);
 
     frame();
     char home[sizeof output];
@@ -443,7 +489,7 @@ int main(void)
     frame();
     assert(!strcmp(home, output));
     send("down\r\n");
-    assert(strcmp(output, "Home\n  Status\n> About\n  Notes\n  Settings\n  Timer\n") == 0);
+    assert(strcmp(output, "Home\n  Status\n> About\n  Notes\n  Settings\n  Timer\n  Calendar\n") == 0);
     frame();
     assert(strcmp(home, output) != 0);
     send("open\r");
@@ -484,6 +530,7 @@ int main(void)
     assert(shell_receive(&shell, '\r'));
     assert(strcmp(output, "Rebooting.\n") == 0);
 
+    calendar_test();
     notes();
     device_power_test();
     settings();

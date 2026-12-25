@@ -3,6 +3,7 @@
 
 #include <stdbool.h>
 #include "core.h"
+#include "calendar.h"
 #include "widget_page.h"
 
 typedef struct {
@@ -41,11 +42,16 @@ typedef struct {
     const EventDriver *events;
     bool (*load_power)(uint8_t *prefs);
     bool (*save_power)(uint8_t prefs);
+    bool (*load_agenda)(uint8_t *records);
+    bool (*save_agenda)(const uint8_t *records);
+    bool (*load_clock)(TimePrefs *prefs);
+    ClockSave save_clock;
 } Platform;
 
 typedef struct {
     const Platform *platform;
     CoreState core;
+    Calendar calendar;
     uint8_t text_size;
     uint8_t preferred_size;
     uint8_t theme;

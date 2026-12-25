@@ -27,7 +27,13 @@
               <button id="home" disabled aria-label="Home" title="Home · Alt + Enter"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11 12 3 21 11V21H15V14H9V21H3Z"/></svg></button>
             </div>
             <h1 id="page" aria-live="polite" tabindex="-1">Home</h1>
-            <div id="menu"><button>Status</button><button>About</button><button>Notes</button><button>Settings</button><button>Timer</button></div>
+            <div id="menu"><button>Status</button><button>About</button><button>Notes</button><button>Settings</button><button>Timer</button><button>Calendar</button></div>
+            <section id="calendar-app" hidden data-navigation aria-labelledby="page">
+              <output id="calendar-output" aria-live="polite"></output>
+              <input id="calendar-input" hidden aria-label="Appointment" aria-describedby="calendar-output"
+                type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+              <div id="calendar-keys"></div>
+            </section>
             <section hidden id="display-settings" aria-label="Settings">
               <button data-setting="text-prev">Previous text size</button>
               <button data-setting="text-next">Next text size</button>
@@ -35,7 +41,20 @@
               <button data-setting="theme-next">Next theme</button>
               <button data-setting="device">Device</button>
               <button data-setting="power">Power</button>
+              <button data-setting="clock">Date &amp; time</button>
               <output id="display-values" aria-live="polite"></output>
+            </section>
+            <section id="clock-app" hidden data-navigation aria-labelledby="page">
+              <output id="clock-output" aria-live="polite"></output>
+              <button data-clock="clk-source">Switch time source</button>
+              <button data-clock="clk-minus">Decrease UTC offset</button>
+              <button data-clock="clk-plus">Increase UTC offset</button>
+              <button data-clock="clk-date">Set date</button>
+              <button data-clock="clk-time">Set time</button>
+              <input id="clock-input" hidden type="text" inputmode="numeric" autocomplete="off" aria-label="Local time" aria-describedby="clock-output">
+              <button data-clock="clk-cancel">Cancel</button>
+              <button data-clock="clk-bk">Backspace</button>
+              <button data-clock="clk-save">Save</button>
             </section>
             <section hidden id="inspector" data-navigation aria-label="Device inspector">
               <output id="device-values" aria-live="polite"></output>
@@ -69,6 +88,7 @@
               <p id="saved" role="status"></p>
               <div class="actions"><button id="save">Save</button><button id="clear">Clear</button></div>
             </section>
+            <button id="reminder" hidden aria-live="polite"></button>
           </div>
         </div>
         <div id="keyboard" role="group" aria-label="T-Deck Pro keyboard"></div>
@@ -81,8 +101,8 @@
         <button data-engine="rust" aria-pressed="false">Rust<span>Reference</span></button>
         <button data-engine="tinygo" aria-pressed="false">TinyGo<span>Experimental</span></button>
       </div>
-      <h2 class="app-heading">Active app</h2>
-      <div class="engines apps" role="group" aria-label="Active app">
+      <h2 class="app-heading">Event app slot</h2>
+      <div class="engines apps" role="group" aria-label="Event app slot">
         <button data-app="timer" aria-pressed="true">Timer</button>
         <button data-app="calculator" aria-pressed="false">Calculator</button>
         <button data-app="ledger" aria-pressed="false">Ledger</button>
@@ -99,6 +119,8 @@
       </section>
       <p id="ledger-help" hidden>Choose page 1–8. Set fills it with 32 sample entries. +1 edits the first entry. Use 1st and 32 to query the first and last balances.</p>
       <p id="contacts-help" hidden>Use sample data only. Choose New (N), then type or tap the field to open your keyboard. On the device keyboard, tap Alt before each digit. Use up to 16 ASCII characters per field, digits and an optional leading + for phone numbers. OK or Enter advances and saves. F searches, E edits and D asks before deleting. Browse with ← and →. Backspace corrects, Esc cancels.</p>
+      <p id="calendar-help" hidden>Use sample appointments only. Choose New (N), enter a title of up to 14 ASCII characters, then enter the date (YYYYMMDD) and local time (HHMM). Tap a field for your phone keyboard or use Alt before each digit on the device. Press Enter to advance. Choose a reminder with the arrows and Save. E edits, D asks before deleting and Esc cancels. Tap a reminder on Home, then choose Ack (F) to dismiss it. Reminders stay inside this simulator.</p>
+      <p id="clock-help" hidden>GPS auto uses the computer’s UTC clock and a simulated position from Hardware lab. Without a known fix, set a fallback UTC offset in 15-minute steps. Select Manual to enter a date (YYYYMMDD) and time (HHMM). Save to change the device clock. Your computer’s settings stay unchanged.</p>
       <p id="storage" role="status">Loading the Core…</p>
       <button id="restart">Restart Core</button>
       <details class="display-scale">
@@ -128,7 +150,7 @@
       </details>
       <details class="hardware-lab" id="hardware-lab"><summary>Hardware lab</summary></details>
       <h3>Try it</h3>
-      <p class="key-help">Open <strong>Settings</strong> on Home. Choose <strong>Device</strong> to inspect the panel, inputs and services. Under <strong>Power</strong>, try battery saver or put the device to sleep. Tap or press a key to wake it.</p>
+      <p class="key-help">Open <strong>Calendar</strong> from Home to schedule an appointment. In <strong>Settings</strong>, choose <strong>Date &amp; time</strong> to adjust the clock or <strong>Device</strong> to inspect the panel, inputs and services. Under <strong>Power</strong>, try battery saver or put the device to sleep. Tap or press a key to wake it.</p>
       <dl>
         <div><dt>Back</dt><dd><kbd>Alt</kbd> + <kbd>⌫</kbd></dd></div>
         <div><dt>Home</dt><dd><kbd>Alt</kbd> + <kbd>Enter</kbd></dd></div>

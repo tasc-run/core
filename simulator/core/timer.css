@@ -12,7 +12,7 @@
 #timer-toggle { left:5%; width:54.1667% }
 #timer-reset { right:5%; width:32.5% }
 .engines.apps { gap:5px }
-#ledger-help, #contacts-help { font-size:14px; line-height:1.45 }
+#ledger-help, #contacts-help, #calendar-help, #clock-help { font-size:14px; line-height:1.45 }
 .app-heading { font-size:18px; margin:1em 0 .45em }
 #widget-releases { margin-top:8px }
 #widget-releases button, .engines [data-app] { font-size:16px; padding:10px 6px; text-align:center }
@@ -21,11 +21,32 @@
   display:grid; grid-auto-rows:minmax(0,1fr);
 }
 #running.raster #widget-keys button { position:static; overflow:hidden }
-#running.raster #contact-input {
+#running.raster #contact-input, #running.raster #calendar-input, #running.raster #clock-input {
   position:absolute; left:5%; width:90%; top:var(--toolbar); height:calc(var(--widget-top) - var(--toolbar));
   padding:0; border:0; background:transparent; color:transparent; caret-color:transparent; font-size:16px;
 }
-#contact-input:focus-visible { outline:2px solid var(--accent); outline-offset:-2px }
+#contact-input:focus-visible, #calendar-input:focus-visible { outline:2px solid var(--accent); outline-offset:-2px }
+#running.raster #calendar-input { height:calc(75% - var(--toolbar)) }
+#running.raster #calendar-keys {
+  position:absolute; inset:75% 0 1.25%;
+  display:grid; grid-template-columns:repeat(3,1fr); grid-template-rows:repeat(2,1fr);
+}
+#running.raster #calendar-keys button { position:static; overflow:hidden }
+#running.raster #reminder { left:0; bottom:0; width:100%; height:15%; overflow:hidden }
+#running.raster #display-settings { grid-auto-rows:var(--settings-row); row-gap:var(--settings-gap) }
+#running.raster #clock-app [data-clock], #running.raster #clock-input {
+  left:0; width:100%; height:12.5%; overflow:hidden;
+}
+#clock-app [data-clock="clk-source"] { top:18.75% }
+#running.raster #clock-app [data-clock="clk-minus"], #running.raster #clock-app [data-clock="clk-plus"] { top:31.25%; width:50% }
+#running.raster #clock-app [data-clock="clk-plus"] { left:50% }
+#clock-app [data-clock="clk-date"], #running.raster #clock-input[data-field="2"] { top:43.75% }
+#clock-app [data-clock="clk-time"], #running.raster #clock-input[data-field="3"] { top:56.25% }
+#running.raster #clock-app :is([data-clock="clk-bk"], [data-clock="clk-save"], [data-clock="clk-cancel"]) {
+  top:80.625%; height:16.5625%; width:33.333333%;
+}
+#running.raster #clock-app [data-clock="clk-bk"] { left:33.333333% }
+#running.raster #clock-app [data-clock="clk-save"] { left:66.666667% }
 #widget-actions div { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:5px; margin-top:6px }
 #widget-actions button { padding:7px 2px; font-size:14px }
 #widget-actions p { font-size:14px }

@@ -25,7 +25,9 @@ const TIMER: u8 = 6;
 const DEVICE: u8 = 7;
 const POWER: u8 = 8;
 const SLEEP: u8 = 9;
-const MENU: [u8; 5] = [STATUS, ABOUT, NOTES, SETTINGS, TIMER];
+const CALENDAR: u8 = 10;
+const CLOCK: u8 = 11;
+const MENU: [u8; 6] = [STATUS, ABOUT, NOTES, SETTINGS, TIMER, CALENDAR];
 
 const BOOT: u32 = 0;
 const COMMAND: u32 = 1;
@@ -105,16 +107,22 @@ fn command(state: &mut CoreState, line: &[u8]) -> u32 {
             HOME
         }
         _ if state.page == SLEEP => return SHOW,
-        b"back" if matches!(state.page, DEVICE | POWER) => {
-            state.selection = if state.page == DEVICE { 2 } else { 3 };
+        b"back" if matches!(state.page, DEVICE | POWER | CLOCK) => {
+            state.selection = match state.page {
+                DEVICE => 2,
+                POWER => 3,
+                _ => 4,
+            };
             state.page = SETTINGS;
             return SHOW;
         }
         b"home" | b"back" => {
-            if matches!(state.page, SETTINGS | DEVICE | POWER) {
+            if matches!(state.page, SETTINGS | DEVICE | POWER | CLOCK) {
                 state.selection = SETTINGS - STATUS;
             } else if state.page == TIMER {
                 state.selection = TIMER - STATUS;
+            } else if state.page == CALENDAR {
+                state.selection = MENU.len() as u8 - 1;
             }
             HOME
         }
@@ -123,6 +131,8 @@ fn command(state: &mut CoreState, line: &[u8]) -> u32 {
         b"notes" => NOTES,
         b"settings" => SETTINGS,
         b"timer" => TIMER,
+        b"calendar" => CALENDAR,
+        b"clock" => CLOCK,
         b"device" => DEVICE,
         b"power" => POWER,
         b"sleep" if matches!(state.page, HOME | POWER) => SLEEP,
@@ -139,6 +149,7 @@ fn command(state: &mut CoreState, line: &[u8]) -> u32 {
         }
         b"open" | b"right" if state.page == SETTINGS && state.selection == 2 => DEVICE,
         b"open" | b"right" if state.page == SETTINGS && state.selection == 3 => POWER,
+        b"open" | b"right" if state.page == SETTINGS && state.selection == 4 => CLOCK,
         _ if state.page == SETTINGS => return settings_command(state, line),
         b"left" | b"up" if state.page == DEVICE => {
             state.selection = (state.selection + 4) % 5;
@@ -152,7 +163,7 @@ fn command(state: &mut CoreState, line: &[u8]) -> u32 {
         _ if state.page == POWER => return power_command(state, line),
         _ => return UNKNOWN,
     };
-    if matches!(state.page, SETTINGS | DEVICE | POWER | SLEEP) {
+    if matches!(state.page, SETTINGS | DEVICE | POWER | SLEEP | CLOCK) {
         state.selection = 0;
     }
     SHOW
@@ -160,8 +171,8 @@ fn command(state: &mut CoreState, line: &[u8]) -> u32 {
 
 fn settings_command(state: &mut CoreState, line: &[u8]) -> u32 {
     let (row, action) = match line {
-        b"up" => ((state.selection + 3) % 4, SHOW),
-        b"down" => ((state.selection + 1) % 4, SHOW),
+        b"up" => ((state.selection + 4) % 5, SHOW),
+        b"down" => ((state.selection + 1) % 5, SHOW),
         b"text-prev" => (0, TEXT_PREV),
         b"text-next" => (0, TEXT_NEXT),
         b"theme-prev" => (1, THEME_PREV),
@@ -303,6 +314,290 @@ pub unsafe extern "C" fn tasc_step(
             ERROR
         }
         _ => ERROR,
+    }
+}
+
+// Every fourth year in 2000..2099 is leap, including 2000.
+// 1 January 2000 is day 10,957 of the Unix epoch.
+fn minute(stamp: &[u8]) -> u32 {
+    for (i, &c) in stamp.iter().enumerate() {
+        let valid = match i {
+            0 => c == b'2',
+            1 => c == b'0',
+            4 | 7 => c == b'-',
+            10 => c == b' ',
+            13 => c == b':',
+            _ => c.is_ascii_digit(),
+        };
+        if !valid {
+            return 0;
+        }
+    }
+    let pair = |i: usize| u32::from(stamp[i] - b'0') * 10 + u32::from(stamp[i + 1] - b'0');
+    let (year, month, day, hour, minute) = (pair(2), pair(5), pair(8), pair(11), pair(14));
+    if !(1..=12).contains(&month) || day == 0 || hour > 23 || minute > 59 {
+        return 0;
+    }
+    let months = months_in(year);
+    let index = month as usize - 1;
+    if day > months[index] {
+        return 0;
+    }
+    let days = start_day(year) + months[..index].iter().sum::<u32>() + day - 1;
+    days * 1440 + hour * 60 + minute
+}
+
+/// # Safety
+/// A non-null stamp points to 16 readable bytes in YYYY-MM-DD HH:MM form.
+#[no_mangle]
+pub unsafe extern "C" fn tasc_minute(stamp: *const u8) -> u32 {
+    if stamp.is_null() {
+        return 0;
+    }
+    minute(unsafe { slice::from_raw_parts(stamp, 16) })
+}
+
+fn start_day(year: u32) -> u32 {
+    10957 + year * 365 + (year + 3) / 4
+}
+
+fn months_in(year: u32) -> [u32; 12] {
+    [
+        31,
+        if year % 4 == 0 { 29 } else { 28 },
+        31,
+        30,
+        31,
+        30,
+        31,
+        31,
+        30,
+        31,
+        30,
+        31,
+    ]
+}
+
+fn utc_year(utc: u32) -> Option<u32> {
+    let day = utc / 1440;
+    if !(start_day(0)..start_day(100)).contains(&day) {
+        return None;
+    }
+    // Within this century ignoring leap days overestimates by at most one.
+    let year = (day - start_day(0)) / 365;
+    Some(if day < start_day(year) {
+        year - 1
+    } else {
+        year
+    })
+}
+
+/// # Safety
+/// A non-null out buffer must have room for 16 bytes, without a terminator.
+#[no_mangle]
+pub unsafe extern "C" fn tasc_stamp(utc: u32, out: *mut u8) -> u32 {
+    let Some(year) = utc_year(utc) else {
+        return 0;
+    };
+    if out.is_null() {
+        return 0;
+    }
+    let mut day = utc / 1440 - start_day(year);
+    let mut month = 1;
+    for length in months_in(year) {
+        if day < length {
+            break;
+        }
+        day -= length;
+        month += 1;
+    }
+    let stamp = unsafe { &mut *out.cast::<[u8; 16]>() };
+    *stamp = *b"2000-00-00 00:00";
+    for (i, pair) in [
+        (2, year),
+        (5, month),
+        (8, day + 1),
+        (11, utc / 60 % 24),
+        (14, utc % 60),
+    ] {
+        stamp[i] = b'0' + (pair / 10) as u8;
+        stamp[i + 1] = b'0' + (pair % 10) as u8;
+    }
+    1
+}
+
+// Only the six small test areas are mapped. Never guess a nearby time zone.
+#[no_mangle]
+pub extern "C" fn tasc_zone(lat: i32, lon: i32, utc: u32) -> i32 {
+    let Some(year) = utc_year(utc) else {
+        return 1440;
+    };
+    let near = |y: i32, x: i32| lat.abs_diff(y) <= 250000 && lon.abs_diff(x) <= 250000;
+    if near(35676200, 139650300) {
+        return 540;
+    }
+    let base = if near(51507400, -127800) {
+        0
+    } else if near(41902800, 12496400)
+        || near(45464200, 9190000)
+        || near(48856600, 2352200)
+        || near(52520000, 13405000)
+    {
+        60
+    } else {
+        return 1440;
+    };
+    // Apply the European rule at 01:00 UTC on the last Sundays of
+    // March and October. Day zero (1970-01-01) was a Thursday.
+    let transition = |ordinal: u32| {
+        let day = start_day(year) + ordinal + u32::from(year % 4 == 0);
+        (day - (day + 4) % 7) * 1440 + 60
+    };
+    if (transition(89)..transition(303)).contains(&utc) {
+        base + 60
+    } else {
+        base
+    }
+}
+
+type Appointment = [u8; 32];
+const BAD_AGENDA: u32 = 20;
+
+fn appointment_time(record: &Appointment) -> Result<u32, u32> {
+    let time = minute(&record[..16]);
+    if time == 0 {
+        return Err(17);
+    }
+    let mut padding = false;
+    let mut named = false;
+    for &byte in &record[16..30] {
+        if byte == 0 {
+            padding = true;
+        } else if padding || !(32..=126).contains(&byte) {
+            return Err(18);
+        } else if byte != b' ' {
+            named = true;
+        }
+    }
+    if !named {
+        return Err(18);
+    }
+    if !matches!(record[30], 0 | 10 | 60 | 255) {
+        return Err(BAD_AGENDA);
+    }
+    Ok(time)
+}
+
+/// # Safety
+/// Records is a caller-owned 512-byte writable store. For upsert, entry is
+/// a disjoint 32-byte appointment. Other operations ignore the entry pointer.
+#[no_mangle]
+pub unsafe extern "C" fn tasc_agenda(
+    op: u32,
+    records: *mut u8,
+    slot: u32,
+    entry: *const u8,
+    now: u32,
+) -> u32 {
+    if records.is_null() || slot > 16 || op > 6 {
+        return BAD_AGENDA;
+    }
+    let rows = unsafe { &mut *records.cast::<[Appointment; 16]>() };
+    let mut times = [0; 16];
+    let mut available = 0;
+    let mut alarm = 0;
+    let mut earliest = u32::MAX;
+    // Validate the entire store before applying even a single-byte change.
+    for (i, row) in rows.iter().enumerate() {
+        if row.iter().all(|&b| b == 0) {
+            if available == 0 {
+                available = i as u32 + 1;
+            }
+            continue;
+        }
+        let Ok(at) = appointment_time(row) else {
+            return BAD_AGENDA;
+        };
+        if row[31] > 1 {
+            return BAD_AGENDA;
+        }
+        times[i] = at;
+        if op == 6 && row[31] == 0 && row[30] != 255 {
+            let due = at - u32::from(row[30]);
+            if due <= now && due < earliest {
+                earliest = due;
+                alarm = i as u32 + 1;
+            }
+        }
+    }
+    if op == 0 {
+        return 0;
+    }
+    if op == 6 {
+        return alarm;
+    }
+    if slot != 0 && times[slot as usize - 1] == 0 {
+        return BAD_AGENDA;
+    }
+    match op {
+        1 => {
+            if entry.is_null() {
+                return BAD_AGENDA;
+            }
+            let candidate = unsafe { &*entry.cast::<Appointment>() };
+            let at = match appointment_time(candidate) {
+                Ok(at) => at,
+                Err(code) => return code,
+            };
+            let target = if slot != 0 { slot } else { available };
+            if target == 0 {
+                return 19;
+            }
+            let index = target as usize - 1;
+            let row = &mut rows[index];
+            if times[index] != at || row[30] != candidate[30] {
+                row[31] = 0;
+            }
+            row[..31].copy_from_slice(&candidate[..31]);
+            target
+        }
+        2 | 3 if slot != 0 => {
+            let row = &mut rows[slot as usize - 1];
+            if op == 2 {
+                row.fill(0);
+            } else {
+                row[31] = 1;
+            }
+            slot
+        }
+        4 | 5 => {
+            // The low four bits break ties by slot. Unsigned subtraction
+            // orders candidates in a ring, with slot zero outside the dates.
+            let origin = if slot == 0 {
+                0
+            } else {
+                times[slot as usize - 1] * 16 + slot - 1
+            };
+            let mut selected = slot;
+            let mut best = u32::MAX;
+            for (i, at) in times.into_iter().enumerate() {
+                if at == 0 {
+                    continue;
+                }
+                let key = at * 16 + i as u32;
+                let distance = if op == 4 {
+                    key.wrapping_sub(origin)
+                } else {
+                    origin.wrapping_sub(key)
+                };
+                if distance != 0 && distance <= best {
+                    selected = i as u32 + 1;
+                    best = distance;
+                }
+            }
+            selected
+        }
+        _ => BAD_AGENDA,
     }
 }
 

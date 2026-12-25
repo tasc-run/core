@@ -46,27 +46,32 @@ func TestABIAndNavigation(t *testing.T) {
 		page, selection byte
 	}{
 		{"open", show, status, 0}, {"down", unknown, status, 0},
-		{"back", show, home, 0}, {"up", show, home, 4}, {"open", show, timer, 4},
+		{"back", show, home, 0}, {"up", show, home, 5}, {"open", show, calendar, 5},
+		{"back", show, home, 5}, {"up", show, home, 4}, {"open", show, timer, 4},
 		{"back", show, home, 4}, {"up", show, home, 3}, {"up", show, home, 2},
 		{"open", show, notes, 2}, {"home", show, home, 2}, {"down", show, home, 3},
 		{"open", show, settings, 0}, {"left", textPrev, settings, 0},
 		{"right", textNext, settings, 0}, {"open", textNext, settings, 0},
 		{"down", show, settings, 1}, {"left", themePrev, settings, 1},
 		{"right", themeNext, settings, 1}, {"open", themeNext, settings, 1},
-		{"up", show, settings, 0}, {"up", show, settings, 3},
+		{"up", show, settings, 0}, {"up", show, settings, 4}, {"open", show, clock, 0},
+		{"back", show, settings, 4}, {"up", show, settings, 3},
 		{"up", show, settings, 2}, {"right", show, device, 0},
 		{"left", show, device, 4}, {"open", show, device, 0},
 		{"back", show, settings, 2}, {"down", show, settings, 3},
 		{"open", show, power, 0}, {"open", saverToggle, power, 0},
 		{"sensors-toggle", sensorsToggle, power, 1}, {"saver-toggle", saverToggle, power, 0},
 		{"down", show, power, 1}, {"left", sensorsToggle, power, 1},
-		{"back", show, settings, 3}, {"down", show, settings, 0},
+		{"back", show, settings, 3}, {"down", show, settings, 4}, {"clock", show, clock, 0},
+		{"home", show, home, 3}, {"settings", show, settings, 0},
+		{"up", show, settings, 4}, {"down", show, settings, 0},
 		{"theme-prev", themePrev, settings, 1},
 		{"text-next", textNext, settings, 0}, {"theme-next", themeNext, settings, 1},
 		{"text-prev", textPrev, settings, 0}, {"back", show, home, 3},
 		{"text-next", unknown, home, 3}, {"settings", show, settings, 0},
 		{"down", show, settings, 1}, {"home", show, home, 3},
-		{"down", show, home, 4}, {"down", show, home, 0}, {"down", show, home, 1},
+		{"down", show, home, 4}, {"down", show, home, 5}, {"calendar", show, calendar, 5},
+		{"home", show, home, 5}, {"down", show, home, 0}, {"down", show, home, 1},
 		{"open", show, about, 1}, {"help", help, about, 1}, {"frame", frame, about, 1},
 		{"splash", show, splash, 1}, {"open", unknown, splash, 1}, {"status", show, status, 1},
 		{"notes", show, notes, 1}, {"reboot", reboot, notes, 1}, {"reboot!", unknown, notes, 1},
@@ -192,5 +197,170 @@ func TestNoHeapAllocation(t *testing.T) {
 	})
 	if n != 0 {
 		t.Fatalf("allocations per boot, write and readback: %v", n)
+	}
+}
+
+func TestUTCMinutes(t *testing.T) {
+	for stamp, want := range map[string]uint32{
+		"2000-01-01 00:00": 15778080,
+		"2000-02-29 23:59": 15864479,
+		"2028-02-29 12:19": 30590659,
+		"2099-12-31 23:59": 68374079,
+		"1999-12-31 23:59": 0,
+		"2100-01-01 00:00": 0,
+		"2027-02-29 00:00": 0,
+		"2028-04-31 00:00": 0,
+		"2028-00-01 00:00": 0,
+		"2028-12-00 00:00": 0,
+		"2028-02-29T12:19": 0,
+		"2028-02-29 24:00": 0,
+		"2028-02-29 12:60": 0,
+		"2028-02-29 12:0x": 0,
+	} {
+		if got := coreMinute(unsafe.StringData(stamp)); got != want {
+			t.Errorf("%s: got %d, want %d", stamp, got, want)
+		}
+	}
+	if coreMinute(nil) != 0 {
+		t.Fatal("missing timestamp accepted")
+	}
+}
+
+type agendaBook [16][32]byte
+
+func (a *agendaBook) check(t *testing.T, op, slot, now, want uint32) {
+	t.Helper()
+	if got := coreAgenda(op, &a[0][0], slot, nil, now); got != want {
+		t.Fatalf("op %d slot %d at %d: got %d, want %d", op, slot, now, got, want)
+	}
+}
+
+func (a *agendaBook) put(t *testing.T, slot uint32, row [32]byte, want uint32) {
+	t.Helper()
+	if got := coreAgenda(1, &a[0][0], slot, &row[0], 0); got != want {
+		t.Fatalf("put slot %d: got %d, want %d", slot, got, want)
+	}
+}
+
+func appointment(stamp string, reminder byte) (row [32]byte) {
+	copy(row[:16], stamp)
+	row[16] = 'A'
+	row[30] = reminder
+	return row
+}
+
+func TestChronologicalOrderAndAlarmAcknowledgement(t *testing.T) {
+	var book agendaBook
+	row := appointment("2028-02-29 12:19", 10)
+	const at = 30590659
+	row[31] = 1
+	book.check(t, 4, 0, 0, 0)
+	book.put(t, 0, row, 1)
+	book.check(t, 4, 1, 0, 1)
+	book.put(t, 0, appointment("2028-02-29 12:09", 0), 2)
+	book.put(t, 0, appointment("2028-02-29 12:19", 60), 3)
+	book.put(t, 0, appointment("2028-02-29 11:00", 255), 4)
+	for _, step := range [][3]uint32{{4, 0, 4}, {5, 0, 3}, {4, 4, 2}, {4, 2, 1}, {4, 1, 3}, {4, 3, 4}, {5, 4, 3}, {5, 3, 1}} {
+		book.check(t, step[0], step[1], 0, step[2])
+	}
+	book.check(t, 6, 0, 0, 0)
+	book.check(t, 6, 0, at-61, 0)
+	book.check(t, 6, 0, at-60, 3)
+	book.check(t, 6, 0, at, 3)
+	book.check(t, 3, 3, 0, 3)
+	book.check(t, 6, 0, at-10, 1)
+	book.check(t, 3, 1, 0, 1)
+	row[16] = 'B'
+	row[31] = 0
+	book.put(t, 1, row, 1)
+	book.check(t, 6, 0, at, 2)
+	book.check(t, 3, 2, 0, 2)
+	book.check(t, 6, 0, at, 0)
+	row[30] = 0
+	book.put(t, 1, row, 1)
+	book.check(t, 6, 0, at, 1)
+	book.check(t, 3, 1, 0, 1)
+	row[15] = '8'
+	book.put(t, 1, row, 1)
+	book.check(t, 6, 0, at, 1)
+}
+
+func TestAtomicAgendaValidationAndReuse(t *testing.T) {
+	var book agendaBook
+	row := appointment("2000-01-01 00:00", 0)
+	book.put(t, 1, row, 20)
+	book.check(t, 2, 0, 0, 20)
+	for i := uint32(1); i <= 16; i++ {
+		book.put(t, 0, row, i)
+	}
+	before := book
+	book.put(t, 0, row, 19)
+	for _, bad := range [][3]byte{{0, 0, 17}, {16, ' ', 18}, {16, 127, 18}, {18, 'x', 18}, {30, 1, 20}} {
+		candidate := row
+		candidate[bad[0]] = bad[1]
+		book.put(t, 1, candidate, uint32(bad[2]))
+	}
+	book.check(t, 3, 17, 0, 20)
+	book.check(t, 7, 1, 0, 20)
+	book.check(t, 1, 1, 0, 20)
+	if book != before {
+		t.Fatal("failed operation changed agenda")
+	}
+	book.check(t, 2, 7, 0, 7)
+	if book[6] != ([32]byte{}) {
+		t.Fatal("deleted row retained data")
+	}
+	book.put(t, 0, row, 7)
+	book.check(t, 0, 0, 0, 0)
+	book[15][31] = 2
+	corrupt := book
+	for op := uint32(0); op <= 6; op++ {
+		book.check(t, op, 1, ^uint32(0), 20)
+	}
+	if book != corrupt {
+		t.Fatal("corrupt store was modified")
+	}
+}
+
+func TestFormatUTCAndRejectOutOfRangeWithoutWriting(t *testing.T) {
+	var stamp [16]byte
+	for utc := uint32(15778080); utc < 68374080; utc += 1440 {
+		if coreStamp(utc, &stamp[0]) != 1 || coreMinute(&stamp[0]) != utc {
+			t.Fatalf("UTC round trip failed for %d", utc)
+		}
+	}
+	if coreStamp(68374079, &stamp[0]) != 1 || string(stamp[:]) != "2099-12-31 23:59" {
+		t.Fatal("last minute unavailable")
+	}
+	for _, invalid := range []uint32{0, 15778079, 68374080, ^uint32(0)} {
+		if coreStamp(invalid, &stamp[0]) != 0 || string(stamp[:]) != "2099-12-31 23:59" || coreZone(35676200, 139650300, invalid) != 1440 {
+			t.Fatalf("invalid UTC minute %d was accepted or modified output", invalid)
+		}
+	}
+	if coreStamp(15778080, nil) != 0 {
+		t.Fatal("missing buffer accepted")
+	}
+}
+
+func TestOfflineZoneCoverageAndSummerTime(t *testing.T) {
+	// At 01:00 UTC on 26 March and 29 October, 2028 (leap year).
+	const spring, autumn = 30627420, 30939900
+	for _, place := range [][3]int32{
+		{41902800, 12496400, 60}, {45464200, 9190000, 60},
+		{48856600, 2352200, 60}, {52520000, 13405000, 60}, {51507400, -127800, 0},
+	} {
+		lat, lon, base := place[0], place[1], place[2]
+		if coreZone(lat, lon, spring-1) != base || coreZone(lat, lon, spring) != base+60 ||
+			coreZone(lat, lon, autumn-1) != base+60 || coreZone(lat, lon, autumn) != base {
+			t.Errorf("wrong transition at %v", place)
+		}
+	}
+	if coreZone(35676200, 139650300, spring) != 540 || coreZone(35676200, 139650300, autumn) != 540 {
+		t.Error("Tokyo must remain fixed")
+	}
+	if coreZone(41902800+250000, 12496400-250000, spring) != 120 ||
+		coreZone(41902800+250001, 12496400, spring) != 1440 ||
+		coreZone(0, 0, spring) != 1440 || coreZone(-1<<31, 1<<31-1, spring) != 1440 {
+		t.Error("incorrect zone coverage")
 	}
 }

@@ -1,4 +1,4 @@
-idf_component_register(SRCS "main.c" "shell.c" "screen.c" "ui.c" "panel.c" "notes_vm.c" "package.c"
+idf_component_register(SRCS "main.c" "calendar.c" "shell.c" "screen.c" "ui.c" "panel.c" "notes_vm.c" "package.c"
                             "app_manager.c" "app_store.c" "capabilities.c" "app_db.c" "app_pager.c" "sqlite_build.c"
                        INCLUDE_DIRS "."
                        PRIV_REQUIRES esp_driver_uart esp_timer nvs_flash esp_app_format esp_system mbedtls esp_partition)

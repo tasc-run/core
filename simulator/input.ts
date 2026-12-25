@@ -26,7 +26,7 @@ export function navigate(page: string, input: InputEvent): Navigation | undefine
   if (!action) return;
   if (page === 'Sleep') return 'wake';
   if (action === 'back' || action === 'home') return action;
-  if (!['Home', 'Settings', 'Power', 'Device', 'Timer'].includes(page)) return;
+  if (!['Home', 'Settings', 'Power', 'Device', 'Timer', 'Calendar', 'Clock'].includes(page)) return;
   if (page === 'Home' && (action === 'left' || action === 'right')) {
     if (input.source === 'trackball') return action === 'left' ? 'up' : 'down';
     return;
@@ -47,8 +47,27 @@ export function settingsHit(page: string, size: number, x: number, y: number) {
   if (y < top || (y - top) % step >= height) return;
   const row = Math.floor((y - top) / step);
   if (page === 'Power') return ['saver-toggle', 'sensors-toggle', 'sleep'][row];
-  if (row > 1) return ['device', 'power'][row - 2];
+  if (row > 1) return ['device', 'power', 'clock'][row - 2];
   return (row === 0 ? 'text' : 'theme') + (x < 120 ? '-prev' : '-next');
+}
+
+export function clockHit(x: number, y: number): string | undefined {
+  if (x < 0 || x >= 240 || y < 60 || y >= 311) return;
+  if (y < 100) return 'clk-source';
+  if (y < 140) return x < 120 ? 'clk-minus' : 'clk-plus';
+  if (y < 180) return 'clk-date';
+  if (y < 220) return 'clk-time';
+  if (y >= 258) return ['clk-cancel', 'clk-bk', 'clk-save'][Math.floor(x / 80)];
+}
+
+// The browser and QEMU monitor share the native Calendar's two rows.
+export function calendarHit(x: number, y: number, mode: number): string | undefined {
+  if (x < 0 || x >= 240 || y < 240 || y >= 316) return;
+  const col = Math.floor(x / 80);
+  if (mode === 0) return (y < 278 ? ['cal-prev', 'cal-new', 'cal-next'] : ['cal-edit', 'cal-del', 'cal-ack'])[col];
+  if (y >= 278) return ['cal-prev', 'cal-ok', 'cal-cancel'][col];
+  if (mode === 4) return col === 0 ? 'cal-dec' : col === 2 ? 'cal-inc' : undefined;
+  if (mode >= 1 && mode <= 3 && col === 0) return 'cal-bk';
 }
 
 // The lab emulates optional accessories, independent of the built-in keyboard.

@@ -4,9 +4,11 @@ import { connectDisplay } from './display.ts';
 import { startCore, type CoreKind } from '../wasm/driver.ts';
 import { attachKeyboard } from '../keyboard.ts';
 import { capabilities, showFeatures, storageReady } from '../profile.ts';
-import { attachController, navigate } from '../input.ts';
+import { attachController, calendarHit, navigate } from '../input.ts';
+import { openCalendar, type CalendarView } from './calendar.ts';
+import { openClock, type ClockView } from './clock.ts';
 import { power, powerSettings } from './power.ts';
-import { attachLab } from '../lab.ts';
+import { attachLab, samples } from '../lab.ts';
 import { features, type Feature } from '../../firmware/drivers/device.ts';
 import { loadWidget, moveFocus, type HistoryAction, type WidgetApp, type WidgetName } from './widgets.ts';
 import { fetchTimer, openTimer, type Release, type actions } from './events.ts';
@@ -17,6 +19,12 @@ const choices = [...document.querySelectorAll<HTMLButtonElement>('[data-engine]'
 const menu = [...document.querySelectorAll<HTMLButtonElement>('#menu button')];
 const editor = element('note') as HTMLTextAreaElement;
 const contactInput = element('contact-input') as HTMLInputElement;
+const calendarInput = element('calendar-input') as HTMLInputElement;
+const clockInput = element('clock-input') as HTMLInputElement;
+const clockKeys = [...document.querySelectorAll<HTMLButtonElement>('[data-clock]')];
+const reminder = button('reminder');
+let calendar: ReturnType<typeof openCalendar> | undefined;
+let clock: ReturnType<typeof openClock> | undefined;
 let display: Awaited<ReturnType<typeof connectDisplay>> | undefined;
 const resetKeyboard = attachKeyboard(editor, line => {
   const action = device && navigate(device.state.page, { source: 'button', action: line });
@@ -64,6 +72,115 @@ function activeRequirements() {
   return widget ? profile().check({ requires: ['display', 'storage'], optional: ['keyboard', 'touch'] }) : profile().app('Timer');
 }
 function enabled() { return profile().masks.enabled; }
+
+function currentTime() {
+  return clock && profile().enabled.includes('clock') ? clock.now() : '';
+}
+let lastMinute = '';
+function tickClock() {
+  if (!device || loading || device.state.page === 'Sleep') return;
+  if (currentTime() !== lastMinute) feedback();
+}
+window.setInterval(tickClock, 1000);
+document.addEventListener('visibilitychange', tickClock);
+window.addEventListener('pageshow', tickClock);
+
+function showClock(view: ClockView) {
+  const { mode, stamp, zone, hint, automatic } = view;
+  const title = ['Source', 'Time zone', 'Date', 'Time', 'Save'][mode];
+  const message = [title, automatic ? 'GPS auto' : 'Manual', zone, stamp, hint].join(' ');
+  if (element('clock-output').textContent !== message) element('clock-output').textContent = message;
+  clockInput.hidden = automatic || (mode !== 2 && mode !== 3);
+  clockInput.dataset.field = String(mode);
+  clockInput.setAttribute('aria-label', 'Clock · ' + title);
+  clockInput.enterKeyHint = mode === 2 ? 'next' : 'done';
+  for (const key of clockKeys) {
+    const command = key.dataset.clock;
+    key.hidden = command === 'clk-bk' && clockInput.hidden;
+    key.disabled = automatic && (command === 'clk-date' || command === 'clk-time');
+    if (command === 'clk-source') key.setAttribute('aria-pressed', String(automatic));
+  }
+}
+function clockAction(command: string, text = ''): void {
+  if (device?.state.page !== 'Clock' || !clock || loading) return;
+  const { mode } = clock.view();
+  if (command === 'clk-cancel') return send('back');
+  if (command === 'left' || command === 'right')
+    command = !mode ? 'clk-source' : command === 'left' ? 'clk-minus' : 'clk-plus';
+  if (command === 'open') command = !mode ? 'clk-source' : mode === 4 ? 'clk-save' : 'down';
+  if (clock.action(command, profile().enabled.includes('storage'), text)) return send('back');
+  render(true);
+}
+for (const key of clockKeys) key.onclick = () => {
+  clockAction(key.dataset.clock!);
+  if (!clockInput.hidden && (key.dataset.clock === 'clk-date' || key.dataset.clock === 'clk-time'))
+    clockInput.focus({ preventScroll: true });
+};
+clockInput.oninput = event => {
+  if (event instanceof InputEvent && event.isComposing) return;
+  const text = clockInput.value;
+  clockInput.value = '';
+  if (text && !clockInput.hidden) clockAction('clk-type', text);
+};
+clockInput.onbeforeinput = event => {
+  if (event.inputType === 'deleteContentBackward') {
+    event.preventDefault();
+    clockAction('clk-bk');
+  }
+};
+
+function calendarAction(command: string, text = '') {
+  if (!calendar || loading || device?.state.page !== 'Calendar') return;
+  calendar.action(command, currentTime(), profile().enabled.includes('storage'), text);
+  render(true);
+}
+const calendarButtons = Array.from({ length: 6 }, (_, index) => {
+  const key = document.createElement('button');
+  key.style.gridArea = (1 + Math.floor(index / 3)) + ' / ' + (index % 3 + 1);
+  key.onclick = () => calendarAction(key.dataset.calendar!);
+  element('calendar-keys').append(key);
+  return key;
+});
+const calendarLabels: Record<string, string> = {
+  'cal-new': 'New', 'cal-edit': 'Edit', 'cal-del': 'Delete', 'cal-ack': 'Acknowledge',
+  'cal-prev': 'Previous', 'cal-next': 'Next', 'cal-inc': 'Next reminder', 'cal-dec': 'Previous reminder',
+  'cal-cancel': 'Cancel', 'cal-bk': 'Backspace', 'cal-ok': 'Next',
+};
+function showCalendar(view: CalendarView) {
+  const { mode, title, stamp, hint, lead, canAck, slot } = view;
+  const alarm = canAck ? 'Due' : lead & 256 ? 'Acknowledged' : lead === 255 ? 'Off'
+    : lead ? lead + ' minutes before' : 'At time';
+  const step = ['Appointment', 'Title', 'Date', 'Time', 'Reminder', 'Delete?'][mode];
+  const description = stamp ? [step, title, stamp, alarm, hint].filter(Boolean).join(' ') : 'No appointments ' + hint;
+  if (element('calendar-output').textContent !== description) element('calendar-output').textContent = description;
+  for (const [i, key] of calendarButtons.entries()) {
+    const command = calendarHit((i % 3) * 80 + 40, i < 3 ? 250 : 290, mode);
+    key.hidden = !command || (!mode && !slot && command !== 'cal-new') || (command === 'cal-ack' && !canAck);
+    if (key.hidden) { delete key.dataset.calendar; continue; }
+    key.dataset.calendar = command;
+    key.textContent = command === 'cal-ok' && mode >= 4 ? mode === 4 ? 'Save' : 'Confirm deletion'
+      : command === 'cal-prev' && mode ? 'Back' : calendarLabels[command!];
+  }
+  calendarInput.hidden = mode < 1 || mode > 3;
+  if (!calendarInput.hidden) {
+    calendarInput.setAttribute('aria-label', 'Calendar · ' + step);
+    calendarInput.inputMode = mode === 1 ? 'text' : 'numeric';
+    calendarInput.enterKeyHint = 'next';
+  }
+}
+calendarInput.oninput = event => {
+  if (event instanceof InputEvent && event.isComposing) return;
+  const text = calendarInput.value;
+  calendarInput.value = '';
+  if (text && !calendarInput.hidden) calendarAction('cal-type', text);
+};
+calendarInput.onbeforeinput = event => {
+  if (event.inputType === 'deleteContentBackward') {
+    event.preventDefault();
+    calendarAction('cal-bk');
+  }
+};
+reminder.onclick = () => send('calendar');
 
 const sections: [string, Feature[]][] = [
   ['Display', ['display', 'epaper', 'monochrome', 'grayscale', 'color', 'partial-refresh']],
@@ -157,6 +274,29 @@ function pressWidget(index: number) {
 }
 
 function widgetKey(key: string) {
+  if (clock && device?.state.page === 'Clock' && !loading) {
+    if (key === 'Enter' || key === '\n') clockAction('open');
+    else if (key === 'Backspace' && !clockInput.hidden) clockAction('clk-bk');
+    else if (key.length === 1 && !clockInput.hidden) clockAction('clk-type', key);
+    else return false;
+    return true;
+  }
+  if (calendar && device?.state.page === 'Calendar' && !loading) {
+    const mode = calendar.mode;
+    if (mode >= 1 && mode <= 3 && key.length === 1 && key !== '\n') {
+      calendarAction('cal-type', key);
+      return true;
+    }
+    const command = key === 'Escape' && mode ? 'cal-cancel'
+      : key === 'Backspace' && mode ? 'cal-bk'
+      : key === 'Enter' || key === '\n' ? mode ? 'cal-ok' : 'cal-new'
+      : key === 'ArrowLeft' || key === 'ArrowUp' ? mode === 4 ? 'cal-dec' : 'cal-prev'
+      : key === 'ArrowRight' || key === 'ArrowDown' ? mode === 4 ? 'cal-inc' : 'cal-next'
+      : !mode ? new Map([['n', 'cal-new'], ['e', 'cal-edit'], ['d', 'cal-del'], ['f', 'cal-ack']]).get(key.toLowerCase()) : undefined;
+    if (!command) return false;
+    calendarAction(command);
+    return true;
+  }
   if (!widget || device?.state.page !== 'Timer' || loading) return false;
   if (widget.name === 'contacts') {
     const editing = !contactInput.hidden;
@@ -276,7 +416,8 @@ async function launchTimer() {
 }
 
 function dirty() {
-  return device?.state.page === 'Notes' && editor.value !== device.state.note;
+  return device?.state.page === 'Notes' && editor.value !== device.state.note ||
+    device?.state.page === 'Calendar' && !!calendar?.mode && calendar.mode < 5;
 }
 
 function discard() {
@@ -322,7 +463,17 @@ function feedback() {
     button('timer-previous').disabled = button('timer-next').disabled = timer.running;
     button('timer-access').setAttribute('aria-pressed', String(timer.writable));
   }
-  display?.update(loading ? undefined : state && { ...state, storage: state.storage && lab.storage === 'ready' }, timer, { ...services.masks, flags }, widget);
+  lastMinute = currentTime();
+  const agenda = !loading && state && calendar ? calendar.view(lastMinute) : undefined;
+  const time = !loading && state?.page === 'Clock' ? clock?.view() : undefined;
+  if (time) showClock(time);
+  else clockInput.hidden = true;
+  if (state?.page === 'Calendar' && agenda) showCalendar(agenda);
+  else calendarInput.hidden = true;
+  reminder.hidden = !agenda?.reminder || !['Home', 'Status', 'About', 'Device'].includes(state!.page);
+  const announcement = agenda?.reminder ? 'Reminder · ' + agenda.reminder.title + ' ' + agenda.reminder.stamp : '';
+  if (reminder.textContent !== announcement) reminder.textContent = announcement;
+  display?.update(loading ? undefined : state && { ...state, storage: state.storage && lab.storage === 'ready' }, timer, { ...services.masks, flags }, widget, agenda, time);
 }
 
 function render(focus = false) {
@@ -371,6 +522,8 @@ function render(focus = false) {
   element('page').textContent = state.page === 'Timer' && widget ? widget.app.title : state.page;
   element('menu').hidden = !home;
   element('notes').hidden = state.page !== 'Notes';
+  element('calendar-app').hidden = element('calendar-help').hidden = state.page !== 'Calendar';
+  element('clock-app').hidden = element('clock-help').hidden = state.page !== 'Clock';
   element('timer-app').hidden = state.page !== 'Timer' || !!widget;
   element('widget-app').hidden = state.page !== 'Timer' || !widget;
   element('display-settings').hidden = state.page !== 'Settings';
@@ -391,6 +544,7 @@ function render(focus = false) {
     editor.setSelectionRange(state.note.length, state.note.length);
   }
   status.textContent = state.page === 'Sleep' ? 'Asleep. Press a key or tap the display to wake.' :
+    state.page === 'Calendar' ? 'Calendar · Up to 16 appointments in this browser. Storage is unencrypted.' :
     state.page === 'Power' ? 'Auto saver starts at 10% or less when unplugged. Saver suspends sensor access.' :
     state.page === 'Device' ? 'Use Prev and Next to inspect all five groups. Virtual inputs and services are listed in Hardware lab.' :
     state.page === 'Timer' && widget ? widget.app.title + ' · ' + versions[widgetLanguage === 'go' ? 1 : 0].replace(' · ', ' ') +
@@ -402,11 +556,13 @@ function render(focus = false) {
     state.storage && lab.storage === 'ready' ? name + ' Core running locally. Your note stays in this browser.' :
     'Storage unavailable. Allow browser storage, then restart Core.';
   feedback();
-  if (focus && (contactInput.hidden || document.activeElement !== contactInput))
+  if (focus && (contactInput.hidden || document.activeElement !== contactInput) &&
+      (calendarInput.hidden || document.activeElement !== calendarInput) &&
+      (clockInput.hidden || document.activeElement !== clockInput))
     (home ? menu[state.selection] : state.page === 'Notes' ? editor : element('page')).focus({ preventScroll: true });
 }
 
-async function start(kind: CoreKind, appName: string | null = widget?.name ?? null) {
+async function start(kind: CoreKind, appName: string | null = device?.state.page === 'Calendar' ? 'calendar' : widget?.name ?? null) {
   if (loading || !discard()) return;
   suspend();
   guest = undefined;
@@ -419,6 +575,9 @@ async function start(kind: CoreKind, appName: string | null = widget?.name ?? nu
     display ??= await connectDisplay(element('frame') as HTMLCanvasElement, editor, lab, storage);
     store = storageReady(storage) ? storage : undefined;
     device = await startCore(kind, store);
+    clock = openClock(device, store, () => profile().enabled.includes('gnss')
+      ? samples(lab, Math.floor(Date.now() / 60000)).gnss?.fix ?? null : null);
+    calendar = openCalendar(device, store, clock);
     prefs = powerSettings(storage);
   } catch {
     loading = false;
@@ -427,12 +586,22 @@ async function start(kind: CoreKind, appName: string | null = widget?.name ?? nu
     return;
   }
   loading = false;
+  if (appName === 'calendar') return send('calendar');
   if (appName === 'calculator' || appName === 'ledger' || appName === 'contacts') return selectApp(appName, widgetLanguage);
   render();
 }
 
 function send(line: string) {
-  if (!device || loading || !discard()) return;
+  if (!device || loading) return;
+  if (device.state.page === 'Clock' && ['up', 'down', 'left', 'right', 'open'].includes(line))
+    return clockAction(line);
+  if (device.state.page === 'Calendar') {
+    if (line === 'back' && calendar?.mode) return calendarAction('cal-cancel');
+    if (line === 'open') return calendarAction(calendar?.mode ? 'cal-ok' : 'cal-new');
+    if (line === 'up' || line === 'left') return calendarAction(calendar?.mode === 4 ? 'cal-dec' : 'cal-prev');
+    if (line === 'down' || line === 'right') return calendarAction(calendar?.mode === 4 ? 'cal-inc' : 'cal-next');
+  }
+  if (!discard()) return;
   if (device.state.page === 'Timer' && widget) {
     if (line === 'open') return pressWidget(widget.focus);
     if (['up', 'down', 'left', 'right'].includes(line)) {
@@ -452,6 +621,8 @@ function send(line: string) {
     if (action === 13 || action === 14) prefs.toggle(action, lab.storage === 'ready');
     else display?.adjust(action);
   });
+  if (device.state.page === 'Calendar') calendar?.enter(currentTime());
+  if (device.state.page === 'Clock') clock?.enter();
   if (device.state.page === 'Timer') {
     if (!widget) return void launchTimer();
     if (!activeRequirements().compatible) {

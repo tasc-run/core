@@ -16,6 +16,13 @@
         <canvas tabindex="0" width="240" height="320" aria-label="Monochrome screen received from firmware"></canvas>
         <input id="contact-input" hidden type="text" aria-label="Type into Contacts" aria-describedby="contacts-help"
           autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+        <div id="calendar-keys" hidden></div>
+        <div id="clock-keys" hidden></div>
+        <input id="calendar-input" hidden type="text" aria-label="Appointment" aria-describedby="agenda-status"
+          autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+        <input id="clock-input" hidden type="text" inputmode="numeric" aria-label="Local time"
+          aria-describedby="agenda-status" autocomplete="off">
+        <button id="reminder" hidden>Open due appointment</button>
       </div>
       <figcaption>
         <div class="screen-spec">240 × 320 <span>1 bit per pixel · Tasc Terminal</span></div>
@@ -50,6 +57,7 @@
         <button data-key="access-write" aria-pressed="false" disabled>Read &amp; write</button>
       </div>
       <p class="core-hint" id="app-hint">Each app has its own access to the shared note.</p>
+      <output id="agenda-status" aria-live="polite" hidden></output>
       <output id="guest-ui" aria-live="polite" aria-atomic="true" hidden>
         <span id="guest-caption"></span>
         <strong id="guest-value"></strong>
@@ -80,7 +88,7 @@
       </div>
       <div id="navigation">
         <h1>Device console</h1>
-        <p>Tap a row or use Up, Down and Enter. In Settings, use Left and Right to change text size or theme. Open Device to inspect capabilities or Power to manage sensors, saver and simulated sleep. Press N on Home for Notes and Escape to go back.</p>
+        <p id="navigation-help">Tap a row or use Up, Down and Enter. Press N on Home for Notes and Escape to go back. In Settings, choose Date &amp; time to set the clock, Device to inspect capabilities or Power to manage sensors and sleep.</p>
         <div class="keys">
           <button data-key="up">Up</button><button data-key="down">Down</button>
           <button data-key="wake" hidden>Wake</button><button data-key="open">Open</button><button data-key="home">Home</button>
@@ -89,6 +97,7 @@
           <button data-key="notes">Open Notes</button>
           <button data-key="settings">Settings</button>
           <button data-key="timer">Timer</button>
+          <button data-key="calendar">Calendar</button>
         </div>
       </div>
       <div id="editor" hidden>
@@ -103,6 +112,18 @@
         </div>
       </div>
       <details open><summary>Serial output</summary><pre id="output" aria-live="polite"></pre></details>
+      <details id="gps-lab">
+        <summary>Hardware lab · GPS</summary>
+        <p class="core-hint">Send a simulated location to the device. GPS auto uses this sample when sensors are enabled. Unknown tests the fallback offset. Your real location is never requested.</p>
+        <div class="shortcuts">
+          <button data-key="gps-rome">Rome</button>
+          <button data-key="gps-london">London</button>
+          <button data-key="gps-tokyo">Tokyo</button>
+          <button data-key="gps-unknown">Unknown</button>
+          <button data-key="gps-off">No fix</button>
+        </div>
+        <output id="gps-status" aria-live="polite"></output>
+      </details>
       <footer><button data-key="splash">Show logo</button><button data-key="reboot">Restart firmware</button></footer>
     </section>
   </main>

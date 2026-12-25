@@ -92,6 +92,9 @@ for (const kind of ['rust', 'tinygo'] as const) {
       assert.equal(state.note, 'Keep this');
     }
     expect('settings', 'Settings', 0);
+    expect('up', 'Settings', 4);
+    expect('open', 'Clock', 0);
+    expect('back', 'Settings', 4);
     expect('up', 'Settings', 3);
     expect('up', 'Settings', 2);
     expect('open', 'Device', 0);
@@ -111,6 +114,7 @@ for (const kind of ['rust', 'tinygo'] as const) {
     expect('up', 'Power', 2);
     expect('down', 'Power', 0);
     expect('back', 'Settings', 3);
+    expect('down', 'Settings', 4);
     expect('down', 'Settings', 0);
     expect('device', 'Device', 0);
     expect('home', 'Home', 3);
@@ -136,7 +140,7 @@ for (const kind of ['rust', 'tinygo'] as const) {
     assert.deepEqual(profile.enabled, adapters.core);
     assert.ok(profile.unavailable.includes('gnss'));
     assert.equal(profile.app('Notes').has('keyboard'), true);
-    assert.equal(profile.app('Clock').compatible, false);
+    assert.equal(profile.app('Clock').compatible, true);
     const guest = profile.check({ requires: ['display'], optional: ['gnss'] });
     assert.equal(guest.compatible, true);
     assert.equal(guest.has('gnss'), false);
@@ -168,6 +172,9 @@ for (const kind of ['rust', 'tinygo'] as const) {
     assert.equal(core.command('open').page, 'About');
     core.command('home');
     assert.equal(core.command('up').selection, 0);
+    assert.equal(core.command('up').selection, 5);
+    assert.equal(core.command('open').page, 'Calendar');
+    assert.equal(core.command('back').selection, 5);
     assert.equal(core.command('up').selection, 4);
     assert.equal(core.command('open').page, 'Timer');
     assert.equal(core.command('back').selection, 4);

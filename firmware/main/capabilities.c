@@ -19,6 +19,19 @@ void device_configure(uint32_t ready, uint32_t allowed)
     resolve();
 }
 
+void device_gnss(bool active)
+{
+    if (active) initialized |= FEATURE_GNSS;
+    else initialized &= ~FEATURE_GNSS;
+    resolve();
+}
+
+void device_clock_synced(void)
+{
+    initialized |= FEATURE_CLOCK;
+    resolve();
+}
+
 void device_disable(uint32_t mask)
 {
     initialized &= ~mask;

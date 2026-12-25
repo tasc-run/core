@@ -1,14 +1,19 @@
 // SPDX-License-Identifier: MPL-2.0
 import { caretAt, launcherRows, layoutFor } from '../../simulator/caret.ts';
 
-import { navigate, settingsHit } from '../../simulator/input.ts';
+import { calendarHit, clockHit, navigate, settingsHit } from '../../simulator/input.ts';
 
 type Core = 'rust' | 'tinygo';
 type App = { id: string; revision: number; requested: string[]; events?: boolean };
 type Features = { requires: string[]; optional: string[] };
 type Inspection = App & Features & { digest: string; bytes: number };
 type GuestUI = { title: string; caption: string; value: string; focus: number; columns: number; actions: string };
+type Agenda = {
+  count: number; slot: number; mode: number; due: number; now: number; offset: number;
+  manual: boolean; field: number; editingManual: boolean; gps: boolean; error: boolean;
+};
 type Device = {
+  calendar: Agenda;
   launcher?: string;
   core: Core;
   device: { model: string; id: string; supported: string[]; enabled: string[] };
@@ -45,7 +50,13 @@ const installed = document.querySelector<HTMLUListElement>('#installed')!;
 const shortcuts = document.querySelector<HTMLElement>('#shortcuts')!;
 const access = document.querySelector<HTMLElement>('#access')!;
 const notes = document.querySelector<HTMLButtonElement>('[data-key=notes]')!;
-const homeItems = ['Status', 'About', 'Notes', 'Settings', 'Timer'];
+const homeItems = ['Status', 'About', 'Notes', 'Settings', 'Timer', 'Calendar'];
+const calendarInput = document.querySelector<HTMLInputElement>('#calendar-input')!;
+const clockInput = document.querySelector<HTMLInputElement>('#clock-input')!;
+const agendaStatus = document.querySelector<HTMLOutputElement>('#agenda-status')!;
+const reminder = document.querySelector<HTMLButtonElement>('#reminder')!;
+const calendarKeys = document.querySelector<HTMLElement>('#calendar-keys')!;
+const clockKeys = document.querySelector<HTMLElement>('#clock-keys')!;
 const dataAccess = document.querySelector<HTMLButtonElement>('#data-access')!;
 const contactInput = document.querySelector<HTMLInputElement>('#contact-input')!;
 const timerAccess = document.querySelector<HTMLButtonElement>('#timer-access')!;
@@ -57,6 +68,8 @@ const invalidText = /[\x00-\x09\x0b-\x1f\x7f-\x9f\ud800-\udfff]/u;
 let active: Device | undefined;
 let candidate: { action: 'install' | 'update'; info: Inspection; bytes: ArrayBuffer } | undefined;
 let busy = false;
+let transaction = Promise.resolve();
+let refreshMinute = Math.floor(Date.now() / 60000);
 let saved = '';
 let revision = '';
 let home = false;
@@ -268,6 +281,98 @@ function renderApps({ package: pkg, apps, device, event, launcher }: Device) {
   }
 }
 
+// Transparent targets follow the native framebuffer in logical pixels.
+function target(group: HTMLElement, x: number, y: number, width: number, height: number) {
+  const button = document.createElement('button');
+  button.style.left = x / canvas.width * 100 + '%';
+  button.style.top = y / canvas.height * 100 + '%';
+  button.style.width = width / canvas.width * 100 + '%';
+  button.style.height = height / canvas.height * 100 + '%';
+  group.append(button);
+  return button;
+}
+
+const calendarLabels: Record<string, string> = {
+  'cal-new': 'New', 'cal-edit': 'Edit', 'cal-del': 'Delete', 'cal-ack': 'Acknowledge',
+  'cal-prev': 'Previous', 'cal-next': 'Next', 'cal-inc': 'Next reminder', 'cal-dec': 'Previous reminder',
+  'cal-cancel': 'Cancel', 'cal-bk': 'Backspace', 'cal-ok': 'Next',
+};
+const calendarButtons = Array.from({ length: 6 }, (_, index) => {
+  const button = target(calendarKeys, index % 3 * 80, index < 3 ? 240 : 278, 80, 38);
+  button.onclick = () => agendaAction(button.dataset.calendar!);
+  return button;
+});
+const clockButtons = [
+  [0, 60, 240, 40, 'Change time source'], [0, 100, 120, 40, 'Decrease UTC offset'],
+  [120, 100, 120, 40, 'Increase UTC offset'], [0, 140, 240, 40, 'Set date'], [0, 180, 240, 40, 'Set time'],
+  [0, 258, 80, 53, 'Cancel'], [80, 258, 80, 53, 'Backspace'], [160, 258, 80, 53, 'Save'],
+] as const;
+const clockControls = clockButtons.map(([x, y, width, height, label]) => {
+  const button = target(clockKeys, x, y, width, height);
+  const action = clockHit(x + width / 2, y + height / 2)!;
+  button.textContent = label;
+  button.dataset.clock = action;
+  button.onclick = () => agendaAction(action);
+  return button;
+});
+reminder.onclick = () => send('calendar');
+
+function renderAgenda(a: Agenda) {
+  const calendar = page === 'Calendar', clock = page === 'Clock';
+  const due = !!a.due && a.due === a.slot;
+  reminder.hidden = !a.due || !['Home', 'Status', 'About', 'Device'].includes(page);
+  calendarKeys.hidden = !calendar;
+  clockKeys.hidden = !clock;
+  calendarInput.hidden = !calendar || a.mode < 1 || a.mode > 3;
+  clockInput.hidden = !clock || !a.editingManual || (a.field !== 2 && a.field !== 3);
+  const local = a.now ? new Date((a.now + a.offset) * 60000).toISOString().slice(0, 16).replace('T', ' ') : 'Clock not set';
+  document.querySelector('#gps-status')!.textContent = [a.gps ? 'Simulated fix' : 'No active fix',
+    a.manual ? 'Manual' : 'GPS auto', local].join(' · ');
+  agendaStatus.hidden = !calendar && !clock && reminder.hidden;
+  document.querySelector<HTMLElement>('#navigation-help')!.hidden = calendar || clock;
+  if (!calendar && !clock) {
+    agendaStatus.textContent = reminder.hidden ? '' : 'Appointment due. Tap the banner to open Calendar.';
+    return;
+  }
+  shortcuts.hidden = access.hidden = true;
+  document.querySelector('#current-app')!.textContent = calendar ? 'Calendar' : 'Date & time';
+  const hint = document.querySelector('#app-hint')!;
+  const status = a.error ? ' · Check the device message' : '';
+  if (calendar) {
+    const field = ['Appointments', 'Title', 'Date', 'Time', 'Reminder', 'Confirm deletion'][a.mode];
+    hint.textContent = 'Use sample data only. Press N for New, E to edit or D to delete. Enter a title (14 ASCII characters), date (YYYYMMDD) and local time (HHMM). Enter advances, arrows change the reminder and Esc cancels. Tap a field to type. F acknowledges a due reminder.';
+    agendaStatus.textContent = [field, a.count + ' / 16 saved', local].join(' · ') + (due ? ' · Due' : '') + status;
+    for (const [i, button] of calendarButtons.entries()) {
+      const action = calendarHit((i % 3) * 80 + 40, i < 3 ? 250 : 290, a.mode);
+      button.hidden = !action || (!a.mode && !a.slot && action !== 'cal-new') || (action === 'cal-ack' && !due);
+      if (!action || button.hidden) { delete button.dataset.calendar; continue; }
+      button.dataset.calendar = action;
+      button.textContent = action === 'cal-ok' && a.mode >= 4 ? a.mode === 4 ? 'Save' : 'Confirm deletion'
+        : action === 'cal-prev' && a.mode ? 'Back' : calendarLabels[action];
+    }
+    const top = layoutFor(display.size).header / canvas.height * 100;
+    calendarInput.style.top = top + '%';
+    calendarInput.style.height = 75 - top + '%';
+    calendarInput.inputMode = a.mode === 1 ? 'text' : 'numeric';
+    calendarInput.enterKeyHint = 'next';
+    calendarInput.setAttribute('aria-label', 'Calendar · ' + field);
+  } else {
+    const field = ['Source', 'Time zone', 'Date', 'Time', 'Save'][a.field];
+    hint.textContent = 'GPS auto uses the host clock and a simulated fix from Hardware lab. Without a known fix the offset is a fallback. Adjust it in 15-minute steps. In Manual, enter YYYYMMDD and HHMM. Save changes only the device clock.';
+    agendaStatus.textContent = [field, a.editingManual ? 'Manual' : 'GPS auto', 'Saved clock ' + local].join(' · ') + status;
+    clockInput.style.top = (a.field === 2 ? 140 : 180) / canvas.height * 100 + '%';
+    clockInput.style.height = '12.5%';
+    clockInput.setAttribute('aria-label', 'Clock · ' + field);
+    clockInput.enterKeyHint = 'next';
+    for (const button of clockControls) {
+      const command = button.dataset.clock;
+      button.hidden = command === 'clk-bk' && clockInput.hidden;
+      button.disabled = !a.editingManual && (command === 'clk-date' || command === 'clk-time');
+      if (command === 'clk-source') button.setAttribute('aria-pressed', String(!a.editingManual));
+    }
+  }
+}
+
 function updateControls() {
   const asleep = page === 'Sleep';
   for (const button of buttons) {
@@ -390,6 +495,8 @@ async function send(key: string, payload?: string | File | ArrayBuffer, digest?:
     if (clear.disabled || !confirm('Delete the saved note and discard any edits?')) return;
   } else if (key !== 'save' && key !== 'inspect' && dirty() && !confirm('Discard unsaved edits?')) return;
   busy = true;
+  let release!: () => void;
+  transaction = new Promise<void>(resolve => { release = resolve; });
   cancelPreview();
   updateControls();
   if (managing) {
@@ -426,10 +533,16 @@ async function send(key: string, payload?: string | File | ArrayBuffer, digest?:
       return;
     }
     const frame: Frame = await response.json();
+    if (key === 'frame' && frame.revision !== revision) {
+      active = undefined;
+      state.textContent = 'Device changed elsewhere. Press Home to reconnect.';
+      return;
+    }
     const { pixels, boot, output: lines, note: text } = frame;
     display = frame.display;
     draw(pixels);
-    active = { launcher: frame.launcher, core: frame.core, device: frame.device, package: frame.package, apps: frame.apps, access: frame.access, event: frame.event };
+    active = { calendar: frame.calendar, launcher: frame.launcher, core: frame.core, device: frame.device,
+      package: frame.package, apps: frame.apps, access: frame.access, event: frame.event };
     revision = frame.revision;
     renderProfile(frame.device);
     renderApps(active);
@@ -437,6 +550,7 @@ async function send(key: string, payload?: string | File | ArrayBuffer, digest?:
     output.scrollTop = output.scrollHeight;
     const editing = Boolean(active.package) && typeof text === 'string';
     page = frame.runtime.page;
+    renderAgenda(frame.calendar);
     home = page === 'Home';
     selection = frame.runtime.selection;
     splash = page === 'Splash';
@@ -484,16 +598,93 @@ async function send(key: string, payload?: string | File | ArrayBuffer, digest?:
     if (managing) managerStatus.textContent = 'Change unconfirmed. Close App Manager and press Home to check the device.';
   } finally {
     busy = false;
+    release();
     updateControls();
   }
 }
 
 dataAccess.onclick = () => guestInput(active?.event?.access === 'write' ? 'event-read' : 'event-write');
 timerAccess.onclick = () => send(active?.event?.access === 'write' ? 'event-read' : 'event-write');
-window.setInterval(() => {
-  if (active?.event?.running && !manager.open && !busy && !document.hidden) void send('frame');
-}, 1000);
-for (const button of buttons) button.addEventListener('click', () => send(button.dataset.key!));
+function refreshClock() {
+  if (!active || busy || manager.open || document.hidden || page === 'Sleep') return;
+  const minute = Math.floor(Date.now() / 60000);
+  if (active.event?.running || minute !== refreshMinute) {
+    refreshMinute = minute;
+    if (!editor.hidden) schedulePreview();
+    else void send('frame');
+  }
+}
+window.setInterval(refreshClock, 1000);
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) { refreshMinute = -1; refreshClock(); }
+});
+for (const button of buttons) button.addEventListener('click', () => {
+  const key = button.dataset.key!;
+  if (['Calendar', 'Clock'].includes(page) && ['up', 'down', 'open'].includes(key)) {
+    agendaKey(key === 'open' ? 'Enter' : key === 'up' ? 'ArrowUp' : 'ArrowDown');
+  } else void send(key);
+});
+
+// Resolve each key against the last reply, including rapid typing across
+// multiple fields. A switch, stale revision or lost connection ends the batch.
+let agendaQueue = Promise.resolve();
+function queueAgenda(command: (a: Agenda) => Promise<void> | undefined) {
+  const screen = page, core = active?.core;
+  agendaQueue = agendaQueue.then(async () => {
+    await transaction;
+    if (!active || active.core !== core || page !== screen || manager.open) return;
+    await command(active.calendar);
+  });
+}
+function agendaAction(command: string) {
+  queueAgenda(async () => {
+    await send(command);
+    if ((command === 'clk-time' || command === 'clk-date') && !clockInput.hidden)
+      clockInput.focus({ preventScroll: true });
+  });
+}
+function agendaKey(key: string, textOnly = false) {
+  queueAgenda(a => {
+    const clock = page === 'Clock';
+    const field = clock ? a.field : a.mode;
+    const typing = clock ? a.editingManual && (field === 2 || field === 3) : field >= 1 && field <= 3;
+    if (textOnly || (typing && key.length === 1)) {
+      if (!typing) return;
+      if (!/^[ -~]{1,14}$/.test(key) || (field !== 1 && !/^\d+$/.test(key))) {
+        state.textContent = field === 1 ? 'Enter up to 14 printable ASCII characters.' : 'Enter digits only.';
+        return;
+      }
+      return send(clock ? 'clk-type' : 'cal-type', key);
+    }
+    if (key === 'Backspace' && typing) return send(clock ? 'clk-bk' : 'cal-bk');
+    if (key === 'Escape') return send(clock ? 'clk-cancel' : field ? 'cal-cancel' : 'back');
+    if (clock) {
+      if (key === 'Enter') return send(!field ? 'clk-source' : field === 4 ? 'clk-save' : 'clk-down');
+      if (key === 'ArrowUp' || key === 'ArrowDown') return send(key === 'ArrowUp' ? 'clk-up' : 'clk-down');
+      if (key === 'ArrowLeft' || key === 'ArrowRight')
+        return send(!field ? 'clk-source' : key === 'ArrowLeft' ? 'clk-minus' : 'clk-plus');
+    } else {
+      if (key === 'Enter') return send(field ? 'cal-ok' : 'cal-new');
+      if (key === 'ArrowLeft' || key === 'ArrowUp') return send(field === 4 ? 'cal-dec' : 'cal-prev');
+      if (key === 'ArrowRight' || key === 'ArrowDown') return send(field === 4 ? 'cal-inc' : 'cal-next');
+      const shortcut = new Map([['n', 'cal-new'], ['e', 'cal-edit'], ['d', 'cal-del'], ['f', 'cal-ack']]).get(key.toLowerCase());
+      if (!field && shortcut) return send(shortcut);
+    }
+  });
+}
+for (const input of [calendarInput, clockInput]) {
+  input.onbeforeinput = event => {
+    if (event.inputType === 'deleteContentBackward') {
+      event.preventDefault();
+      agendaKey('Backspace');
+    }
+  };
+  input.oninput = event => {
+    if (event instanceof InputEvent && event.isComposing) return;
+    if (input.value && !input.hidden) agendaKey(input.value, true);
+    input.value = '';
+  };
+}
 // The UART allows one request at a time. Preserve rapid keystrokes while
 // discarding queued input after a session change or an app exit.
 let guestQueue = Promise.resolve();
@@ -501,6 +692,7 @@ function queueGuest(request: (ui: GuestUI) => Promise<void> | undefined) {
   const guest = active?.event;
   const core = active?.core;
   guestQueue = guestQueue.then(async () => {
+    await transaction;
     if (!manager.open && active?.event?.ui && active.core === core && active.event.id === guest?.id)
       await request(active.event.ui);
   });
@@ -570,6 +762,11 @@ document.querySelector<HTMLButtonElement>('#paste-value')!.onclick = async () =>
   if (input !== null && active === session && active?.event?.ui) pasteNumber(input);
 };
 document.addEventListener('paste', event => {
+  if (!manager.open && (page === 'Calendar' || page === 'Clock') && event.clipboardData) {
+    event.preventDefault();
+    agendaKey(event.clipboardData.getData('text/plain'), true);
+    return;
+  }
   if (manager.open || !active?.event?.ui || active.event.id === 'ledger' || !event.clipboardData) return;
   event.preventDefault();
   const text = event.clipboardData.getData('text/plain');
@@ -582,6 +779,7 @@ canvas.addEventListener('click', async event => {
   const bounds = canvas.getBoundingClientRect();
   const x = Math.floor((event.clientX - bounds.left) * canvas.width / bounds.width);
   const y = Math.floor((event.clientY - bounds.top) * canvas.height / bounds.height);
+  if (y >= 272 && !reminder.hidden) return reminder.click();
   if (['Settings', 'Power', 'Device', 'Sleep'].includes(page)) {
     const action = settingsHit(page, display.size, x, y);
     if (action) await send(action);
@@ -604,6 +802,9 @@ canvas.addEventListener('click', async event => {
   if (y < Math.max(44, layout.header)) {
     if (x < 48) send('back');
     else if (x >= 192) send('home');
+  } else if (page === 'Calendar' || page === 'Clock') {
+    const action = page === 'Calendar' ? calendarHit(x, y, active.calendar.mode) : clockHit(x, y);
+    if (action) agendaAction(action);
   } else if (active.event?.ui) {
     const { actions, columns } = active.event.ui;
     const top = layout.header + 52;
@@ -664,6 +865,15 @@ document.addEventListener('keydown', event => {
     return;
   }
   if (event.key === 'Enter' && event.target instanceof Element && event.target.matches('button,summary')) return;
+  if (active && (page === 'Calendar' || page === 'Clock')) {
+    if (event.key.length === 1 || event.key === 'Backspace' || navigate(page, { source: 'keyboard', key: event.key })) {
+      if (event.key === ' ' && event.target instanceof Element && event.target.matches('button,summary')) return;
+      event.preventDefault();
+      if (event.target instanceof Element && event.target.matches('button,summary')) canvas.focus({ preventScroll: true });
+      agendaKey(event.key);
+    }
+    return;
+  }
   const ui = active?.event?.ui;
   if (ui) {
     if (active?.event?.id === 'contacts') {

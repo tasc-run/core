@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
-import { caretAt, launcherRows, layoutFor, layouts, powerRows, settingsRows } from '../caret.ts';
+import { caretAt, homeRows, launcherRows, layoutFor, layouts, powerRows, settingsRows } from '../caret.ts';
 import { optical } from '../../firmware/fonts/optical.ts';
 import { drawings } from '../../firmware/fonts/terminal.ts';
 import { trueType } from '../../firmware/fonts/truetype.ts';
@@ -64,7 +64,7 @@ test('Home focus, hit regions and system bars follow the same scale on every pag
   const state = { identity: 1, selection: 0, storage: true, note: '' } as const;
   for (const { size, header } of layouts) {
     const { top, height, step } = launcherRows(size);
-    for (const selection of [0, 1, 2, 3, 4] as const) {
+    for (const selection of [0, 1, 2, 3, 4, 5] as const) {
       const home = render.system({ ...state, page: 'Home', selection }, size);
       for (let y = 0; y < 320; y++) {
         const start = top + selection * step;
@@ -77,9 +77,9 @@ test('Home focus, hit regions and system bars follow the same scale on every pag
     assert.ok(!Buffer.from(about).equals(status));
     const settings = render.system({ ...state, page: 'Settings' }, size).slice();
     const rows = settingsRows(size);
-    for (const selection of [0, 1, 2, 3] as const) {
+    for (const selection of [0, 1, 2, 3, 4] as const) {
       const screen = render.system({ ...state, page: 'Settings', selection }, size);
-      for (const row of [0, 1, 2, 3]) for (let y = 0; y < rows.height; y++) {
+      for (const row of [0, 1, 2, 3, 4]) for (let y = 0; y < rows.height; y++) {
         assert.equal(ink(screen, 17, rows.top + row * rows.step + y),
           row === selection || y === 0 || y === rows.height - 1);
       }
@@ -201,7 +201,7 @@ test('Device separates four capability states on the correct page for every feat
 test('Power focus, battery progress and preferences follow the device geometry', () => {
   for (const { size, header } of layouts) {
     const rows = powerRows(size);
-    const battery = settingsRows(size);
+    const battery = homeRows(size);
     assert.equal(rows.top, battery.top + battery.step);
     assert.ok(rows.top + 2 * rows.step + rows.height <= 320 - header);
     for (let selection = 0; selection < 3; selection++) {

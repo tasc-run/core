@@ -34,6 +34,7 @@ async function persistence(boot) {
     await device.snapshot('up');
     await device.snapshot('up');
     await device.snapshot('up');
+    await device.snapshot('up');
     empty = await device.snapshot('open');
     assert.equal(empty.note, '');
     saved = await device.snapshot('save', sample);

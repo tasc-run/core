@@ -17,12 +17,21 @@ void screen_edit(const Shell *shell, const char *text, unsigned start, unsigned 
     else if (!shell->platform->can_write || shell->platform->can_write()) flags |= UI_WRITABLE;
     if (strcmp(text, shell->core.note)) flags |= UI_DIRTY;
     ui_notes(text, start, end, flags, shell->text_size);
+    if (shell->calendar.due) ui_pending(shell->text_size, 1);
 }
 
-void screen_draw(const Shell *shell)
+static void draw_page(const Shell *shell)
 {
     const CoreState *state = &shell->core;
     dark = shell->theme == UI_DARK;
+    if (state->page == CALENDAR) {
+        calendar_draw(&shell->calendar, shell->text_size);
+        return;
+    }
+    if (state->page == CLOCK_PAGE) {
+        clock_screen(&shell->calendar, shell->text_size);
+        return;
+    }
     if (state->page == DEVICE) {
         ui_device(state->selection, shell->text_size, BOARD_SUPPORTED, device_ready(), device_enabled());
         return;
@@ -68,6 +77,16 @@ void screen_draw(const Shell *shell)
         snprintf(heap, sizeof heap, "%lu B", (unsigned long)p->free_heap());
     ui_system(state->page, state->selection, shell->text_size, tasc_identity(),
               state->storage, state->page == STATUS ? heap : p->version, p->target);
+}
+
+void screen_draw(const Shell *shell)
+{
+    draw_page(shell);
+    unsigned page = shell->core.page;
+    if (page == HOME || page == STATUS || page == ABOUT || page == DEVICE)
+        calendar_banner(&shell->calendar, shell->text_size);
+    else if (shell->calendar.due && (page == TIMER || page == SETTINGS || page == POWER || page == CLOCK_PAGE))
+        ui_pending(shell->text_size, 1);
 }
 
 void screen_dump(void (*line)(const char *text))

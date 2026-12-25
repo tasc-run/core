@@ -163,7 +163,7 @@ static void navigation(const Layout *layout)
 static void toolbar(const Layout *layout, const char *name, bool controls)
 {
     if (controls) navigation(layout);
-    Face title = layout->title;
+    Face title = controls && measure(name, layout->title) > 144 ? layout->body : layout->title;
     label((WIDTH - measure(name, title)) / 2, (layout->header - cap_height(title)) / 2, name, title, true);
     rectangle(12, layout->header - 1, TEXT_WIDTH, 1, true);
 }
@@ -223,13 +223,18 @@ static const char *next_line(const char *p, Face face)
     return NULL;
 }
 
+static const Layout *layout_for(unsigned size)
+{
+    for (unsigned i = 0; i < sizeof layouts / sizeof layouts[0]; i++)
+        if (layouts[i].size == size) return &layouts[i];
+    return &layouts[2];
+}
+
 const Layout *ui_begin(unsigned size)
 {
     for (int i = 0; i < HEIGHT; ++i)
         for (int j = 0; j < STRIDE; ++j) pixels[i][j] = 0;
-    for (unsigned i = 0; i < sizeof layouts / sizeof layouts[0]; i++)
-        if (layouts[i].size == size) return &layouts[i];
-    return &layouts[2];
+    return layout_for(size);
 }
 
 static void system_footer(const Layout *layout, const char *left, const char *right)
@@ -338,20 +343,128 @@ void ui_widgets(const WidgetLayout *keys, const char *value, const char *caption
 
 static void launcher(const Layout *layout, unsigned selection, const char *app)
 {
-    const char *names[] = {"Status", "About", "Notes", "Settings", app ? app : "Timer"};
-    static const char *positions[] = {"1 / 5", "2 / 5", "3 / 5", "4 / 5", "5 / 5"};
-    if (selection >= 5) selection = 0;
-    int height = (HEIGHT - 2 * layout->header) / 5;
+    const char *names[] = {"Status", "About", "Notes", "Settings", app ? app : "Timer", "Calendar"};
+    static const char *positions[] = {"1 / 6", "2 / 6", "3 / 6", "4 / 6", "5 / 6", "6 / 6"};
+    enum { count = sizeof names / sizeof names[0] };
+    if (selection >= count) selection = 0;
+    int height = (HEIGHT - 2 * layout->header) / count;
     if (height > layout->menu_height) height = layout->menu_height;
     toolbar(layout, "Home", false);
-    UiRect area = {12, (HEIGHT - 5 * height) / 2, TEXT_WIDTH, 5 * height};
-    ui_list(layout, area, names, 5, selection);
+    UiRect area = {12, (HEIGHT - count * height) / 2, TEXT_WIDTH, count * height};
+    ui_list(layout, area, names, count, selection);
     system_footer(layout, "System", positions[selection]);
 }
 
 void ui_launcher(unsigned selection, unsigned size, const char *app)
 {
     launcher(ui_begin(size), selection, app);
+}
+
+static void calendar_button(const Layout *layout, int index, const char *name, bool primary)
+{
+    UiRect cell = ui_grid((UiRect){0, 240, WIDTH, 76}, 3, 2, 0, index);
+    cell.y += 2;
+    cell.h -= 4;
+    ui_button(layout, padded(cell, 2), name, primary, true);
+}
+
+static void calendar_field(UiRect box, const char *text, Face face, bool active)
+{
+    if (active) rectangle(box.x, box.y, box.w, box.h, true);
+    ui_text(box, text, face, UI_CENTER, !active);
+}
+
+static const char *calendar_time(const char *stamp)
+{
+    while (*stamp && *stamp != ' ') ++stamp;
+    return *stamp ? stamp + 1 : stamp;
+}
+
+static void calendar_date(const char *stamp, char date[11])
+{
+    unsigned i = 0;
+    while (i < 10 && stamp[i] && stamp[i] != ' ') {
+        date[i] = stamp[i];
+        ++i;
+    }
+    date[i] = 0;
+}
+
+void ui_calendar(const char *now, const char *stamp, const char *title, const char *hint,
+                 unsigned mode, unsigned lead, unsigned size)
+{
+    static const char *steps[] = {"Appointment", "Title", "Date  YYYY-MM-DD", "Time  HH:MM",
+                                  "Reminder", "Delete event?"};
+    if (mode >= sizeof steps / sizeof steps[0]) mode = 0;
+    const Layout *layout = ui_begin(size);
+    toolbar(layout, "Calendar", true);
+    UiRect clock = {12, layout->header, TEXT_WIDTH, 30};
+    ui_text(clock, "Now", layout->caption, UI_LEFT, true);
+    ui_text(clock, *now ? now : "Clock not set", layout->caption, UI_RIGHT, true);
+    rectangle(12, clock.y + clock.h, TEXT_WIDTH, 1, true);
+
+    bool empty = !mode && !*stamp;
+    bool due = (lead & 512) != 0;
+    UiRect content = {12, clock.y + clock.h + 3, TEXT_WIDTH, 236 - clock.y - clock.h};
+    if (empty) {
+        ui_dialog(layout, (UiRect){12, 104, TEXT_WIDTH, 78}, "No events", "Choose New to start");
+    } else {
+        char date[11];
+        calendar_date(stamp, date);
+        const char *time = calendar_time(stamp);
+        unsigned minutes = lead & 255;
+        const char *alarm = due ? "Due" : (lead & 256) ? "Acknowledged" :
+            minutes == 255 ? "Reminder off" : minutes == 60 ? "1 hour before" :
+            minutes == 10 ? "10 min before" : "At start";
+        ui_text(ui_stack(content, 5, 0, 0), steps[mode], layout->caption, UI_CENTER, true);
+        calendar_field(ui_stack(content, 5, 0, 1), *title ? title : "_",
+                       mode == 1 ? layout->body : layout->title, mode == 1);
+        UiRect when = ui_stack(content, 5, 0, 2);
+        calendar_field((UiRect){12, when.y, 134, when.h}, *date ? date : "YYYY-MM-DD", layout->body, mode == 2);
+        calendar_field((UiRect){152, when.y, 76, when.h}, *time ? time : "HH:MM", layout->body, mode == 3);
+        calendar_field(ui_stack(content, 5, 0, 3), alarm, layout->body, mode == 4 || due);
+    }
+    ui_text(ui_stack(content, 5, 0, 4), hint, layout->caption, UI_CENTER, true);
+    if (!mode) {
+        calendar_button(layout, 1, "New", true);
+        if (empty) return;
+        calendar_button(layout, 0, "<", false);
+        calendar_button(layout, 2, ">", false);
+        calendar_button(layout, 3, "Edit", false);
+        calendar_button(layout, 4, "Del", false);
+        if (due) calendar_button(layout, 5, "Ack", true);
+    } else {
+        if (mode <= 3) calendar_button(layout, 0, "Bk", false);
+        if (mode == 4) {
+            calendar_button(layout, 0, "<", false);
+            calendar_button(layout, 2, ">", false);
+        }
+        calendar_button(layout, 3, "Back", false);
+        calendar_button(layout, 4, mode == 5 ? "Del" : mode == 4 ? "Save" : "Next", true);
+        calendar_button(layout, 5, "Cancel", false);
+    }
+}
+
+// An unobtrusive bell between the title and Home keeps editing controls usable.
+void ui_pending(unsigned size, unsigned due)
+{
+    int y = layout_for(size)->header / 2 - 6;
+    rectangle(196, y, 10, 12, false);
+    if (!due) return;
+    rectangle(200, y, 2, 1, true);
+    rectangle(198, y + 1, 6, 2, true);
+    rectangle(197, y + 3, 8, 5, true);
+    rectangle(196, y + 8, 10, 1, true);
+    rectangle(200, y + 10, 2, 2, true);
+}
+
+void ui_reminder(const char *title, const char *stamp, unsigned size)
+{
+    const Layout *layout = layout_for(size);
+    rectangle(0, HEIGHT - 48, WIDTH, 48, true);
+    ui_text((UiRect){12, HEIGHT - 48, TEXT_WIDTH, 24}, title, layout->body, UI_LEFT, false);
+    ui_text((UiRect){12, HEIGHT - 24, 60, 24}, calendar_time(stamp), layout->caption, UI_LEFT, false);
+    ui_text((UiRect){142, HEIGHT - 24, 86, 24}, "Open >", layout->caption, UI_RIGHT, false);
 }
 
 unsigned ui_adjust(unsigned action, unsigned value)
@@ -374,14 +487,50 @@ void ui_settings(unsigned selection, unsigned size, unsigned theme, bool error)
                         layout->size == 17 ? "17 px" : "15 px";
     const char *palette = theme == UI_DARK ? "Dark" : theme == UI_LIGHT ? "Light" : "System";
     toolbar(layout, "Settings", true);
-    ui_select(layout, menu_row(layout, 0), "Size", scale, selection == 0);
-    ui_select(layout, menu_row(layout, 1), "Theme", palette, selection == 1);
-    for (unsigned i = 2; i < 4; ++i) {
-        UiRect row = menu_row(layout, i);
+    UiRect list = {12, 56, TEXT_WIDTH, 206};
+    ui_select(layout, ui_stack(list, 5, 4, 0), "Size", scale, selection == 0);
+    ui_select(layout, ui_stack(list, 5, 4, 1), "Theme", palette, selection == 1);
+    static const char *names[] = {"Device", "Power", "Date & time"};
+    for (unsigned i = 2; i < 5; ++i) {
+        UiRect row = ui_stack(list, 5, 4, i);
         row_frame(row, selection == i);
-        link_row(layout, row, i == 2 ? "Device" : "Power", selection == i);
+        link_row(layout, row, names[i - 2], selection == i);
     }
-    system_footer(layout, "Display", error ? "Not saved" : "Auto-save");
+    if (selection == 4 && !error) system_footer(layout, "Clock", "Save to apply");
+    else system_footer(layout, "Display", error ? "Not saved" : "Auto-save");
+}
+
+void ui_clock(const char *stamp, const char *zone, const char *hint, unsigned mode,
+              unsigned automatic, unsigned size)
+{
+    const Layout *layout = ui_begin(size);
+    toolbar(layout, "Date & time", true);
+    UiRect fields = {12, 62, TEXT_WIDTH, 156};
+    ui_toggle(layout, ui_stack(fields, 4, 4, 0), "Source", automatic, "GPS auto", "Manual", mode == 0);
+    UiRect offset = ui_stack(fields, 4, 4, 1);
+    row_frame(offset, mode == 1);
+    ui_icon(layout, offset.x + UI_CHEVRON_INSET, 120, UI_PREV, mode != 1);
+    ui_icon(layout, offset.x + offset.w - UI_CHEVRON_INSET, 120, UI_NEXT, mode != 1);
+    ui_text(offset, zone, layout->body, UI_CENTER, mode != 1);
+
+    char date[11];
+    calendar_date(stamp, date);
+    const char *time = calendar_time(stamp);
+    for (unsigned i = 2; i <= 3; ++i) {
+        UiRect row = ui_stack(fields, 4, 4, i);
+        bool focus = !automatic && mode == i;
+        if (!automatic) row_frame(row, focus);
+        UiRect box = padded(row, UI_ROW_INSET);
+        const char *value = i == 2 ? (*date ? date : "YYYY-MM-DD") : (*time ? time : "HH:MM");
+        ui_text(box, i == 2 ? "Date" : "Time", layout->caption, UI_LEFT, !focus);
+        ui_text(box, value, layout->body, UI_RIGHT, !focus);
+    }
+    ui_text((UiRect){12, 220, TEXT_WIDTH, 38}, hint, layout->caption, UI_CENTER, true);
+    UiRect actions = {0, 258, WIDTH, 53};
+    ui_button(layout, padded(ui_grid(actions, 3, 1, 0, 0), 2), "Cancel", false, true);
+    if (!automatic && (mode == 2 || mode == 3))
+        ui_button(layout, padded(ui_grid(actions, 3, 1, 0, 1), 2), "Bk", false, true);
+    ui_button(layout, padded(ui_grid(actions, 3, 1, 0, 2), 2), "Save", mode == 4, true);
 }
 
 typedef struct {

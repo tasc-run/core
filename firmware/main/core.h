@@ -4,7 +4,7 @@
 
 // Shared, allocation-free ABI. A single firmware image links exactly one core.
 enum { NOTE_BYTES = 512, CORE_RUST = 1, CORE_TINYGO = 2 };
-typedef enum { SPLASH, HOME, STATUS, ABOUT, NOTES, SETTINGS, TIMER, DEVICE, POWER, SLEEP } Page;
+typedef enum { SPLASH, HOME, STATUS, ABOUT, NOTES, SETTINGS, TIMER, DEVICE, POWER, SLEEP, CALENDAR, CLOCK_PAGE } Page;
 typedef enum { BOOT, COMMAND, WRITE_RESULT } Event;
 typedef enum { SHOW = 1, HELP, FRAME, REBOOT, UNKNOWN, WRITE, SAVED, ERROR_NOTE,
                TEXT_PREV, TEXT_NEXT, THEME_PREV, THEME_NEXT, SAVER_TOGGLE, SENSORS_TOGGLE } Action;
@@ -22,6 +22,18 @@ typedef struct {
 _Static_assert(sizeof(CoreState) == 516, "Core ABI size mismatch");
 
 uint32_t tasc_identity(void);
+
+// The system agenda uses 16 fixed-width records. UTC minutes of Unix time,
+// zero when the 16-byte YYYY-MM-DD HH:MM input is invalid (2000 through 2099).
+uint32_t tasc_minute(const uint8_t *stamp);
+uint32_t tasc_stamp(uint32_t minute, uint8_t *out);
+// Signed microdegrees, minutes east of UTC. 1440 means outside known areas.
+int32_t tasc_zone(int32_t lat_e6, int32_t lon_e6, uint32_t utc_minute);
+enum { AGENDA_CHECK, AGENDA_PUT, AGENDA_REMOVE, AGENDA_ACK, AGENDA_NEXT, AGENDA_PREV, AGENDA_DUE };
+enum { AGENDA_SLOTS = 16, ENTRY_BYTES = 32, AGENDA_BYTES = AGENDA_SLOTS * ENTRY_BYTES };
+// Each record is stamp[16], zero-padded printable ASCII title[14], lead, ack.
+// Only PUT borrows entry. Returns a 1-based slot, 0 for no result or >16 on error.
+uint32_t tasc_agenda(uint32_t op, uint8_t *records, uint32_t slot, const uint8_t *entry, uint32_t now);
 // The driver supplies the board profile and successful probes. Core intersects
 // these with policy before comparing an app's required features.
 uint32_t tasc_enabled(uint32_t supported, uint32_t ready, uint32_t allowed);

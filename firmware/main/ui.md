@@ -39,8 +39,9 @@ void draw_choice(unsigned size, bool accepted)
 
 ## Focus, touch and device state
 
-Core owns selection and transitions. Use [the shared touch geometry](../../simulator/caret.ts) to map pointer events. Settings has four rows, Size, Theme, Device and Power. The first two step either way. Power reserves one row for battery status. Its three controls map to the remaining rows. Focus uses inverse ink, so it remains visible without color. Back and Home stay in the header.
+Core owns selection and transitions. Use [the shared touch geometry](../../simulator/caret.ts) to map pointer events. Settings has five rows for text size, theme, device capabilities, power and date and time. The first two step either way. Power reserves one row for battery status. Its three controls map to the remaining rows. Focus uses inverse ink, so it remains visible without color. Back and Home stay in the header.
 
+- `ui_calendar` renders the appointment, edit steps and deletion prompt. `ui_clock` draws the local clock, time source and offset. A pending notification uses `ui_reminder` for the Home banner or `ui_pending` for a small bell while editing. See [Calendar](../../docs/calendar.md).
 - `ui_device` displays Display, Input, Services, Sensors and Radios. Each feature is **Unsupported** if absent from the profile, **Not ready** if its adapter is unavailable, **Blocked** if policy disables it, and **Ready** otherwise. Prev and Next start at the layout’s action baseline and split at x = 120. An enabled input is still virtual on the simulator and QEMU.
 - `ui_power` accepts a percentage or an unknown value outside 0–100. Unknown battery state has no progress bar. The controls show manual preferences. The footer shows effective sensor policy and automatic saving. The [Core flags](core.h) carry policy and charging status. Bit 6 signals an unconfirmed preference write.
 - `ui_sleep` draws a static wake prompt. The frame alone provides no proof of electrical sleep on a real device.

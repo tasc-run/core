@@ -12,7 +12,7 @@ export interface LabState {
   cartridge: 'essential' | 'focus' | 'ejected';
   battery: number | null;
   charging: boolean;
-  gnss: 'off' | 'lost' | 'fix';
+  gnss: 'off' | 'lost' | 'fix' | 'rome' | 'london' | 'tokyo';
   online: boolean;
   sensors: boolean;
 }
@@ -27,11 +27,17 @@ export function defaults(cartridge: Cartridge = 'Essential'): LabState {
 
 // A connected receiver can lose its fix. A disabled sensor returns no sample.
 // Coordinates are a synthetic fixture. Never query the host's location or network.
-export function samples(state: LabState) {
+export function samples(state: LabState, utcMinute?: number) {
+  const fixes = {
+    fix: { latitude: 0, longitude: 0 },
+    rome: { latitude: 41.9028, longitude: 12.4964 },
+    london: { latitude: 51.5074, longitude: -0.1278 },
+    tokyo: { latitude: 35.6762, longitude: 139.6503 },
+  };
   return {
     battery: state.battery === null ? null : { percent: state.battery, charging: state.charging },
     gnss: !state.sensors || state.gnss === 'off' ? null :
-      { fix: state.gnss === 'fix' ? { latitude: 0, longitude: 0 } : null },
+      { fix: state.gnss === 'lost' ? null : { ...fixes[state.gnss], ...(utcMinute === undefined ? {} : { utcMinute }) } },
     network: state.online ? 'online' : 'offline',
   };
 }
@@ -66,7 +72,7 @@ export function attachLab(changed: (previous: LabState) => void, cartridge?: Car
     const { battery, gnss, network } = samples(suspended ? { ...state, sensors: false } : state);
     const charge = battery ? battery.percent + '%' + (battery.charging ? ' charging' : ' battery') : 'No battery data';
     const signal = suspended ? 'Sensors blocked by Core' : !state.sensors ? 'Sensors blocked' : !gnss ? 'GNSS off' :
-      gnss.fix ? 'GNSS fix at 0°, 0°' : 'GNSS signal lost';
+      gnss.fix ? 'GNSS fix at ' + gnss.fix.latitude + '°, ' + gnss.fix.longitude + '°' : 'GNSS signal lost';
     result.textContent = [charge, signal, sleeping ? 'network suspended' : network, 'storage ' + state.storage,
       sleeping ? 'timer suspended' : state.timer ? 'timer ready' : 'timer disabled',
       ...(cartridge ? [mounted(state) ?? 'slot empty'] : [])].join(' · ');
@@ -99,7 +105,8 @@ export function attachLab(changed: (previous: LabState) => void, cartridge?: Car
   group('Battery', [['Off', { battery: null, charging: false }], ['5%', { battery: 5, charging: false }],
     ['Charging', { battery: 75, charging: true }]]);
   group('Sensor policy', [['Allowed', { sensors: true }], ['Blocked', { sensors: false }]]);
-  group('GNSS receiver', [['Off', { gnss: 'off' }], ['Lost signal', { gnss: 'lost' }], ['Fix', { gnss: 'fix' }]]);
+  group('GNSS receiver', [['Off', { gnss: 'off' }], ['Lost signal', { gnss: 'lost' }], ['Fix', { gnss: 'fix' }],
+    ['Rome', { gnss: 'rome' }], ['London', { gnss: 'london' }], ['Tokyo', { gnss: 'tokyo' }]]);
   group('Wi-Fi link', [['Offline', { online: false }], ['Online', { online: true }]]);
   group('Storage', [['Ready', { storage: 'ready' }], ['Full', { storage: 'full' }], ['Unavailable', { storage: 'unavailable' }]]);
   group('Timer service', [['Enabled', { timer: true }], ['Disabled', { timer: false }]]);
