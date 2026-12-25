@@ -219,10 +219,17 @@ async function verify(first, second, path, key) {
     list.expect('01 [x] 01/01 packed', item + '2');
     await list.permission('write');
     await capacity(list);
-    await device.snapshot('reboot');
+  });
+  // Start a fresh emulator on the same protected flash. In addition to the
+  // warm reboot above, verify that no in-memory state is needed for any row.
+  await boot(first, async device => {
     const full = await open(device, packGo, 'launch', saved, 'write');
-    full.expect('01 [ ] 01/16 packed', 'Item2');
-    await full.keys('<');
+    for (let position = 1; position <= 16; position++) {
+      if (position > 1) await full.keys('>');
+      const prefix = String(position).padStart(2, '0');
+      full.expect(prefix + (position === 16 ? ' [x]' : ' [ ]') + ' 01/16 packed', 'Item' + (position + 1));
+    }
+    await full.keys('><');
     full.expect('16 [x] 01/16 packed', 'Item17');
     await convert(device, unitsGo, 'launch', saved);
   });
