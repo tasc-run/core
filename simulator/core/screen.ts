@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 import './scale.ts';
+import { findPanel } from '../find-panel.ts';
 import { createFinder, finderLabels, phonePanel } from '../finder.ts';
 import { connectDisplay } from './display.ts';
 import { startCore, type CoreKind } from '../wasm/driver.ts';
@@ -57,6 +58,8 @@ function powerFlags() {
 }
 let finder: ReturnType<typeof createFinder> | undefined;
 const nearby = element('nearby-lab') as HTMLDetailsElement;
+const findLab = findPanel(element('find-lab') as HTMLDetailsElement, (_, flags, age, hops) =>
+  !loading && device && finder?.view().mesh ? device.findRoute(flags, age, hops) : 0);
 const showPhone = phonePanel(nearby, (action, phone) => {
   if (!device || !finder || loading) return;
   const result = finder.peer(action, phone);
@@ -559,9 +562,14 @@ function feedback() {
     resetFinderSelection();
   const link = finder?.view() ?? { state: 0, blocked: true };
   showPhone(link, loading || !device);
+  findLab.update(!!link.mesh && !link.blocked && !!device, loading);
   if (state?.page === 'Finder') {
     const [caption, first, second] = finderLabels(link);
     element('finder-status').textContent = caption;
+    const mesh = document.querySelector<HTMLButtonElement>('[data-setting=find-mesh]')!;
+    mesh.hidden = link.blocked || (!(link.state % 16 === 3) && !link.mesh);
+    mesh.textContent = link.mesh ? 'Disable LoRa' : 'Enable LoRa';
+    mesh.setAttribute('aria-pressed', String(!!link.mesh));
     document.querySelector('[data-setting=find-first]')!.textContent = first;
     document.querySelector('[data-setting=find-second]')!.textContent = second;
   }
@@ -691,7 +699,7 @@ function render(focus = false) {
     state.page === 'Calendar' ? 'Organizer · ' + (slot.card?.options.organizer ?
       slot.card.options.readOnly ? 'Read-only agenda. Eject to change the access mode.' : 'Portable agenda.' :
       'Device ' + slot.device + '.') + (protection ? ' 32 shared records. Encrypted at rest.' : ' 32 shared records. Use sample data only. Browser storage is unencrypted.') :
-    state.page === 'Finder' ? 'Simulation only. Use Tasc Link · Nearby to try a virtual phone.' :
+    state.page === 'Finder' ? 'Simulation only. Pair in Tasc Link · Nearby. Tap Enable LoRa or press M to try Tasc Find.' :
     state.page === 'Power' ? 'Auto saver starts at 10% or less when unplugged. Saver suspends sensor access.' :
     state.page === 'Device' ? 'Use Prev and Next to inspect all five groups. Virtual inputs and services are listed in Hardware lab.' :
     state.page === 'Timer' && widget ? widget.app.title + ' · ' + versions[widgetLanguage === 'go' ? 1 : 0].replace(' · ', ' ') +
@@ -736,6 +744,7 @@ async function start(kind: CoreKind, appName: string | null = device?.state.page
   calendar = undefined;
   clock = undefined;
   finder = undefined;
+  findLab.update(false);
   loading = true;
   status.textContent = 'Starting WebAssembly…';
   render();
@@ -773,6 +782,10 @@ async function start(kind: CoreKind, appName: string | null = device?.state.page
 
 function send(line: string) {
   if (!device || loading) return;
+  if (finder && device.state.page === 'Finder' && line === 'find-mesh') {
+    finder.toggleMesh();
+    return render(true);
+  }
   if (finder && device.state.page === 'Finder' && ['open', 'find-first', 'find-second'].includes(line)) {
     const second = line === 'open' ? !!device.state.selection : line === 'find-second';
     if (finder.local(second) === 'back') device.command('back');
@@ -921,6 +934,10 @@ document.addEventListener('keydown', event => {
   }
   if (event.target === editor || event.metaKey || event.ctrlKey || event.altKey) return;
   if (event.key === 'Enter' && event.target instanceof Element && event.target.closest('button,a')) return;
+  if (device?.state.page === 'Finder' && event.key.toLowerCase() === 'm') {
+    event.preventDefault();
+    return send('find-mesh');
+  }
   if (widgetKey(event.key)) { event.preventDefault(); return; }
   const key = device && navigate(device.state.page, { source: 'keyboard', key: event.key });
   if (key) { event.preventDefault(); send(key); }

@@ -17,7 +17,32 @@ static bool step(Finder *f, unsigned event, unsigned phone)
     uint32_t next = tasc_find(f->state, event, phone);
     if (next == UINT32_MAX) return false;
     f->state = next;
+    if (phase(f) < NEARBY || phase(f) == PAUSED) f->mesh = false;
     return true;
+}
+
+// Enabling requires local approval with the paired phone present. A user
+// holding the device can always turn the network off after separation.
+bool finder_mesh(Finder *f)
+{
+    if (!f->blocked && (f->mesh || phase(f) == NEARBY)) f->mesh = !f->mesh;
+    return f->mesh;
+}
+
+// Debug transport for the simulator. No positions or secrets on the UART.
+// Arguments are fixed-width decimal fields (flags, seconds, relay count).
+unsigned finder_route(const Finder *f, const char *input)
+{
+    if (!f->mesh || f->blocked || strlen(input) != 9) return 0;
+    unsigned flags = 0, age = 0;
+    for (unsigned i = 0; i < 9; ++i) {
+        if (input[i] < '0' || input[i] > '9') return 0;
+        unsigned digit = (unsigned)(input[i] - '0');
+        if (i < 4) flags = flags * 10 + digit;
+        else if (i < 8) age = age * 10 + digit;
+        else return tasc_find_route(flags, age, digit);
+    }
+    return 0;
 }
 
 bool finder_timed(const Finder *f)

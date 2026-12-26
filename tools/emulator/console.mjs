@@ -61,12 +61,12 @@ export const limit = 512;
 
 // Hex-encoded app output is still private. Parse it for the live UI only.
 export function serialDiagnostic(line) {
-  return !/^(?:LINK |FINDER |link-|CART |AGENDA |cal-type |clk-type |NOTE |CLIP |WIDGET |BRIDGE (?:TX|FIX) |bridge |DEBUG TX |debug |paste-|[0-9a-f]{60}$|PM OK$)/.test(line);
+  return !/^(?:FIND |find-route |LINK |FINDER |link-|CART |AGENDA |cal-type |clk-type |NOTE |CLIP |WIDGET |BRIDGE (?:TX|FIX) |bridge |DEBUG TX |debug |paste-|[0-9a-f]{60}$|PM OK$)/.test(line);
 }
 
 export const linkCommands = new Set(['request', 'scan', 'ring', 'away', 'return', 'safety']
   .flatMap(action => [1, 2].map(phone => 'link-' + action + '-' + phone)));
-for (const command of [...linkCommands, 'finder', 'find-first', 'find-second']) {
+for (const command of [...linkCommands, 'finder', 'find-first', 'find-second', 'find-mesh']) {
   commands.add(command);
   displayWrites.add(command);
 }
@@ -74,15 +74,16 @@ for (const command of [...linkCommands, 'finder', 'find-first', 'find-second']) 
 export function finderReport(lines) {
   const values = lines.filter(line => line.startsWith('FINDER '));
   const result = lines.filter(line => line.startsWith('LINK '));
-  const match = /^FINDER (\d{1,3}) ([01])$/.exec(values[0]);
+  const match = /^FINDER (\d{1,3}) ([01])(?: ([01]))?$/.exec(values[0]);
   const state = Number(match?.[1]), phase = state & 15, owner = (state >> 4) & 3, flags = state >> 6;
   const valid = state < 2 || (owner > 0 && owner < 3 &&
     ((phase === 3 && [0, 2, 3].includes(flags)) || (phase === 5 && flags <= 1) ||
       ([2, 4, 6].includes(phase) && flags === 0)));
-  if (!match || !valid || values.length !== 1 || result.length > 1 ||
+  const mesh = match?.[3] === '1';
+  if (!match || !valid || (mesh && (match[2] !== '0' || phase < 3 || phase > 5)) || values.length !== 1 || result.length > 1 ||
       (result.length && !/^LINK (pending|found|ringing|away|nearby|alert|unavailable)$/.test(result[0])))
     throw Error('Invalid finder report');
-  return { state: +match[1], blocked: match[2] === '1', result: result[0]?.slice(5) };
+  return { state: +match[1], mesh, blocked: match[2] === '1', result: result[0]?.slice(5) };
 }
 
 const pages = ['Splash', 'Home', 'Status', 'About', 'Notes', 'Settings', 'Timer', 'Device', 'Power', 'Sleep', 'Calendar', 'Clock', 'Finder'];
@@ -334,6 +335,15 @@ class Console {
       throw new Error('Unconfirmed app change');
     }
     return state;
+  }
+
+  async findRoute(flags, age, hops) {
+    if (![flags, age, hops].every(v => Number.isInteger(v) && v >= 0) || flags > 4095 || age > 9999 || hops > 9)
+      return 0;
+    this.send('find-route ' + String(flags).padStart(4, '0') + String(age).padStart(4, '0') + hops);
+    const lines = (await this.until('FIND END')).filter(line => line.startsWith('FIND '));
+    if (lines.length !== 1 || !/^FIND [0-7]$/.test(lines[0])) throw Error('Invalid Find decision');
+    return Number(lines[0].slice(5));
   }
 
   async snapshot(command, note) {

@@ -27,6 +27,12 @@ uint32_t tasc_identity(void);
 // 7 = found. Phone zero is local. UINT32_MAX rejects a transition.
 uint32_t tasc_find(uint32_t state, uint32_t event, uint32_t phone);
 
+// Find mesh. Flags by bit: consent, blocked, origin, direct witness, relay,
+// gateway, owner, fresh fix, online, duplicate, queue full, matching session.
+// Exactly one role. Age in seconds. Returns 0 drop, 1 fix, 2 beacon,
+// 3 sighting, 4 forward, 5 queue, 6 deliver or 7 accept.
+uint32_t tasc_find_route(uint32_t flags, uint32_t age, uint32_t hops);
+
 // The system agenda uses 16 fixed-width records. UTC minutes of Unix time,
 // zero when the 16-byte YYYY-MM-DD HH:MM input is invalid (2000 through 2099).
 uint32_t tasc_minute(const uint8_t *stamp);

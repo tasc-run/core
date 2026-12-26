@@ -100,13 +100,13 @@ dialog p{margin:14px 0;font-size:15px}
 #manager-status{margin:16px 0;padding-left:10px;border-left:3px solid #ff5626;overflow-wrap:anywhere}
 #manager-status:empty{border:0}
 #package-preview{padding:16px 0;margin:16px 0;border-block:1px solid var(--line)}
-#nearby-lab summary span{display:block;margin:4px 0 0 1.1em}
-#nearby-lab fieldset{margin:12px 0;min-width:0;border:0;padding:0}
-#nearby-lab legend{padding:0 0 4px;font-weight:600}
-#nearby-lab div{display:flex;flex-wrap:wrap;gap:6px}
-#nearby-lab button{flex:1 1 auto;padding:6px 9px}
-#nearby-lab button[aria-pressed=true]{color:var(--bg);background:var(--fg)}
-#nearby-lab p{font-size:15px}
+:is(#nearby-lab,#find-lab) summary span{display:block;margin:4px 0 0 1.1em}
+:is(#nearby-lab,#find-lab) fieldset{margin:12px 0;min-width:0;border:0;padding:0}
+:is(#nearby-lab,#find-lab) legend{padding:0 0 4px;font-weight:600}
+:is(#nearby-lab,#find-lab) div{display:flex;flex-wrap:wrap;gap:6px}
+:is(#nearby-lab,#find-lab) button{flex:1 1 auto;padding:6px 9px}
+:is(#nearby-lab,#find-lab) button[aria-pressed=true]{color:var(--bg);background:var(--fg)}
+:is(#nearby-lab,#find-lab) p{font-size:15px}
 #package-preview details{margin:12px 0;border:0;padding:0}
 #digest{display:block;overflow-wrap:anywhere;margin-top:8px;font-size:13px}
 #installed{padding:0;margin:10px 0;list-style:none;border-top:1px solid var(--line)}
@@ -140,3 +140,11 @@ body[data-protected] #serial{display:none}
 #profile-picker,#choose-device{flex:1;min-width:0;min-height:44px;background:var(--bg);color:var(--fg);border:1px solid var(--fg);padding:0 12px;font:inherit}
 #unlock-device,#lock-device{color:var(--bg);background:var(--fg)}
 #lock-device{margin-bottom:14px}
+
+#find-lab .find-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; margin-block:12px }
+#find-lab .find-actions button { padding:7px; height:auto }
+#find-lab .find-line { display:flex; align-items:center; gap:5px; margin-block:18px 10px }
+#find-lab .find-line b { flex:1; text-align:center; font:600 14px/32px ui-monospace,monospace; border:1px solid var(--line); border-radius:3px }
+#find-lab .visited { color:var(--bg); background:var(--fg) }
+#find-lab .find-stats { font:13px/1.5 ui-monospace,monospace }
+#find-lab output { display:block; font-size:16px; font-weight:600 }

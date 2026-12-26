@@ -2,6 +2,41 @@
 use super::*;
 
 #[test]
+fn find_mesh_routes_only_live_consented_reports() {
+    let allowed = 1 | 2048;
+    for (flags, age, hops, want) in [
+        (4 | 128, 0, 0, 1),
+        (4, 0, 0, 2),
+        (4, 1, 0, 0),
+        (4, 0, 1, 0),
+        (8 | 128, 899, 0, 3),
+        (8 | 128, 1, 1, 0),
+        (8, 0, 0, 0),
+        (16, 1, 1, 4),
+        (16, 1, 2, 0),
+        (32, 899, 2, 5),
+        (32 | 1024, 0, 0, 0),
+        (32 | 1024 | 256, 899, 2, 6),
+        (64, 899, 2, 7),
+        (64, 900, 2, 0),
+        (64, 0, 3, 0),
+        (64 | 32, 0, 0, 0),
+    ] {
+        let input = flags | allowed;
+        assert_eq!(tasc_find_route(input, age, hops), want);
+        for invalid in [
+            input & !1,
+            input & !2048,
+            input | 2,
+            input | 512,
+            input | 4096,
+        ] {
+            assert_eq!(tasc_find_route(invalid, age, hops), 0);
+        }
+    }
+}
+
+#[test]
 fn capability_masks() {
     let all = u32::MAX;
     let high = 1 << 31;

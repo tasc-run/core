@@ -383,6 +383,20 @@ static bool execute(Shell *shell)
     const EventDriver *e = p->events;
     Calendar *c = &shell->calendar;
     update_finder(shell);
+    if (!strcmp(shell->input, "find-mesh")) {
+        if (shell->core.page == FINDER) {
+            finder_mesh(&shell->finder);
+            screen_draw(shell);
+        }
+        return false;
+    }
+    if (!strncmp(shell->input, "find-route ", 11)) {
+        char result[24];
+        snprintf(result, sizeof result, "FIND %u", finder_route(&shell->finder, shell->input + 11));
+        p->line(result);
+        p->line("FIND END");
+        return false;
+    }
     if (!strcmp(shell->input, "link-guest")) {
         shell->finder.guest = true;
         update_finder(shell);
@@ -468,7 +482,7 @@ static bool execute(Shell *shell)
                  (unsigned)shell->core.selection, (unsigned long)shell->power,
                  (unsigned long)device_ready(), shell->power_error ? "ERROR" : "OK");
         p->line(line);
-        snprintf(line, sizeof line, "FINDER %u %u", (unsigned)shell->finder.state, shell->finder.blocked);
+        snprintf(line, sizeof line, "FINDER %u %u %u", (unsigned)shell->finder.state, shell->finder.blocked, shell->finder.mesh);
         p->line(line);
         const WidgetPage *widget = e && e->widgets ? e->widgets() : NULL;
         if (widget) {

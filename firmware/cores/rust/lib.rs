@@ -256,6 +256,47 @@ pub extern "C" fn tasc_power(flags: u32, battery: u32) -> u32 {
     policy
 }
 
+// Find mesh policy. Adapters supply local consent, session and replay checks.
+// Only direct reception lets a witness report its own approximate position.
+#[no_mangle]
+pub extern "C" fn tasc_find_route(flags: u32, age: u32, hops: u32) -> u32 {
+    const CONSENT: u32 = 1;
+    const BLOCKED: u32 = 2;
+    const ORIGIN: u32 = 4;
+    const WITNESS: u32 = 8;
+    const RELAY: u32 = 16;
+    const GATEWAY: u32 = 32;
+    const OWNER: u32 = 64;
+    const FRESH: u32 = 128;
+    const ONLINE: u32 = 256;
+    const DUPLICATE: u32 = 512;
+    const FULL: u32 = 1024;
+    const SESSION: u32 = 2048;
+    if flags & !0xfff != 0
+        || flags & (CONSENT | SESSION) != (CONSENT | SESSION)
+        || flags & (BLOCKED | DUPLICATE) != 0
+        || age >= 900
+        || hops > 2
+    {
+        return 0;
+    }
+    match flags & (ORIGIN | WITNESS | RELAY | GATEWAY | OWNER) {
+        ORIGIN if age == 0 && hops == 0 => {
+            if flags & FRESH != 0 {
+                1
+            } else {
+                2
+            }
+        }
+        WITNESS if hops == 0 && flags & FRESH != 0 => 3,
+        RELAY if hops < 2 => 4,
+        GATEWAY if flags & ONLINE != 0 => 6,
+        GATEWAY if flags & FULL == 0 => 5,
+        OWNER => 7,
+        _ => 0, // Missing or multiple roles, or no allowed action.
+    }
+}
+
 // Only simulation has two numbered phones. The adapter owns elapsed time
 // and dispatches expiry, but neither a phone nor a timeout can grant consent.
 #[no_mangle]

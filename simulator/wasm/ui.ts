@@ -19,7 +19,7 @@ type Ui = {
   ui_frame(): number;
   ui_adjust(action: number, value: number): number;
   ui_device(selection: number, size: number, supported: number, ready: number, enabled: number): void;
-  ui_finder(selection: number, size: number, state: number, blocked: number): void;
+  ui_finder(selection: number, size: number, state: number, blocked: number, mesh: number): void;
   ui_power(selection: number, size: number, flags: number, battery: number): void;
   ui_sleep(size: number): void;
   ui_timer(remaining: number, duration: number, flags: number, size: number): void;
@@ -93,8 +93,8 @@ export async function createUI(binary: ArrayBuffer) {
     ui.ui_device(selection, size, supported, ready, enabled);
     return pixels;
   }
-  function finder(selection: number, size: number, state: number, blocked: boolean) {
-    ui.ui_finder(selection, size, state, +blocked);
+  function finder(selection: number, size: number, state: number, blocked: boolean, mesh = false) {
+    ui.ui_finder(selection, size, state, +blocked, +mesh);
     return pixels;
   }
   function power(selection: number, size: number, flags: number, battery: number) {

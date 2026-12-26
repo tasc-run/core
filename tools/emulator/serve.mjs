@@ -27,6 +27,8 @@ const assets = new Map([
   ['/simulator/devices.ts', ['text/javascript', stripTypeScriptTypes(read('../../simulator/devices.ts'))]],
   ['/simulator/caret.ts', ['text/javascript', stripTypeScriptTypes(read('../../simulator/caret.ts'))]],
   ['/simulator/widget-input.ts', ['text/javascript', stripTypeScriptTypes(read('../../simulator/widget-input.ts'))]],
+  ...['find-panel', 'find-network', 'find-link', 'find-gateway'].map(name =>
+    ['/simulator/' + name + '.ts', ['text/javascript', stripTypeScriptTypes(read('../../simulator/' + name + '.ts'))]]),
   ['/simulator/finder.ts', ['text/javascript', stripTypeScriptTypes(read('../../simulator/finder.ts'))]],
   ['/simulator/input.ts', ['text/javascript', stripTypeScriptTypes(read('../../simulator/input.ts'))]],
   ['/wordmark.svg', ['image/svg+xml', read('../../simulator/wordmark.svg')]],
@@ -245,6 +247,25 @@ export async function serve({ directory = '/data', port = Number(process.env.POR
       if (command === 'device-a' || command === 'device-b' || /^cart-(?:file-|.*-db$)/.test(command))
         return reply(403);
       if (!['frame','preview'].includes(command)) expire();
+    }
+    if (url === '/find-route') {
+      if (guestDir || headers['x-tasc-revision'] !== revision || headers['content-type'] !== 'text/plain') return reply(403);
+      const input = (await readBody(request, 11))?.toString('utf8') ?? '';
+      if (!/^\d{1,4} \d{1,4} \d$/.test(input)) return reply(400);
+      if (busy) return reply(409);
+      busy = true;
+      try {
+        const decision = await device.findRoute(...input.split(' ').map(Number));
+        return reply(200, 'text/plain', String(decision));
+      } catch {
+        return reply(503);
+      } finally {
+        if (lockRequested) {
+          lockRequested = false;
+          await lock();
+        }
+        busy = false;
+      }
     }
     const target = cores.find(name => command === 'boot-' + name);
     const nextUnit = command === 'device-a' ? 'A' : command === 'device-b' ? 'B' : undefined;

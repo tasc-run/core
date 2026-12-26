@@ -40,7 +40,7 @@ The [device profile](firmware/drivers/) identifies the LILYGO T-Deck Pro. Open *
 
 [Tasc UI](firmware/main/ui.md) draws a 240 × 320 monochrome frame in System Core and local QEMU. Open **Home → Settings** to choose 12, 14, 15 or 17 px for [Tasc Terminal](firmware/fonts/) and a System, Light or Dark theme. Both settings survive restarts and Core switches. Open **Device** to check what an app can use and **Power** to control sensor access or try simulated sleep. Native controls and [Astro components](https://github.com/tasc-run/web/tree/main/src/components) share a [design contract](src/ui/components.json).
 
-[Find my device](https://sim.tasc.run/core/?app=finder) in Settings lets you approve a virtual phone, ring the device and test a separation alert. [Tasc Link · Nearby](docs/nearby.md) runs locally in the browser and QEMU. Real Bluetooth and remote location remain unavailable.
+[Find my device](https://sim.tasc.run/core/?app=finder) in Settings lets you approve a virtual phone, ring the device and test a separation alert. [Tasc Link · Nearby](docs/nearby.md) runs locally in the browser and QEMU. With a phone approved, tap **Enable LoRa** to try [Tasc Find](docs/find-network.md) and its two optional repeaters. [Tasc Node](firmware/relay/) is a separate wired bench target. Real Bluetooth, LoRa delivery and remote location remain unavailable.
 
 ## Virtual cartridges
 
@@ -71,6 +71,8 @@ See the [development guide](docs/index.md) for examples and limitations.
 [Security reporting](https://github.com/tasc-run/.github/blob/main/SECURITY.md) · [Governance](https://github.com/tasc-run/.github/blob/main/GOVERNANCE.md) · [RFCs](https://github.com/tasc-run/specs/tree/main/rfcs)
 
 ## License
+
+The [Link envelope](simulator/find-link.ts) and [Gateway queue](simulator/find-gateway.ts) are synchronized from their upstream Apache-2.0 repositories by Workspace. See [the Apache license](LICENSES/Apache-2.0.txt).
 
 Original Core source, tests, UI contracts, themes and code examples, including
 snippets in documentation, are covered by the [Mozilla Public License 2.0](LICENSE)

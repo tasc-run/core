@@ -9,6 +9,38 @@ import (
 	"unsafe"
 )
 
+func TestFindMeshRoutesOnlyLiveConsentedReports(t *testing.T) {
+	const allowed = 1 | 2048
+	for _, v := range []struct{ flags, age, hops, want uint32 }{
+		{4 | 128, 0, 0, 1},
+		{4, 0, 0, 2},
+		{4, 1, 0, 0},
+		{4, 0, 1, 0},
+		{8 | 128, 899, 0, 3},
+		{8 | 128, 1, 1, 0},
+		{8, 0, 0, 0},
+		{16, 1, 1, 4},
+		{16, 1, 2, 0},
+		{32, 899, 2, 5},
+		{32 | 1024, 0, 0, 0},
+		{32 | 1024 | 256, 899, 2, 6},
+		{64, 899, 2, 7},
+		{64, 900, 2, 0},
+		{64, 0, 3, 0},
+		{64 | 32, 0, 0, 0},
+	} {
+		input := v.flags | allowed
+		if got := coreFindRoute(input, v.age, v.hops); got != v.want {
+			t.Errorf("route %+v returned %d", v, got)
+		}
+		for _, invalid := range []uint32{input &^ 1, input &^ 2048, input | 2, input | 512, input | 4096} {
+			if coreFindRoute(invalid, v.age, v.hops) != 0 {
+				t.Errorf("accepted invalid flags %d for %+v", invalid, v)
+			}
+		}
+	}
+}
+
 func TestCapabilityMasks(t *testing.T) {
 	const all = ^uint32(0)
 	const high = 1 << 31

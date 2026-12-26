@@ -10,7 +10,7 @@ import { unknownBattery } from './power.ts';
 import type { OrganizerView } from './organizer.ts';
 import type { ClockView } from './clock.ts';
 
-type Hardware = { supported: number; ready: number; enabled: number; flags: number; finder?: { state: number; blocked: boolean } };
+type Hardware = { supported: number; ready: number; enabled: number; flags: number; finder?: { state: number; blocked: boolean; mesh?: boolean } };
 
 const surface = document.getElementById('running')!;
 const values = document.getElementById('display-values')!;
@@ -107,7 +107,7 @@ export async function connectDisplay(canvas: HTMLCanvasElement, editor: HTMLText
       : clock && state.page === 'Clock' ? render.clock(clock.stamp, clock.zone, clock.hint, clock.mode, clock.automatic, size)
       : widget && state.page === 'Home' ? render.launcher(state.selection, size, widget.app.title)
       : state.page === 'Device' ? render.device(state.selection, size, hardware.supported, hardware.ready, hardware.enabled)
-      : state.page === 'Finder' ? render.finder(state.selection, size, hardware.finder?.state ?? 0, hardware.finder?.blocked ?? true)
+      : state.page === 'Finder' ? render.finder(state.selection, size, hardware.finder?.state ?? 0, hardware.finder?.blocked ?? true, hardware.finder?.mesh)
       : state.page === 'Power' ? render.power(state.selection, size, hardware.flags, lab.battery ?? unknownBattery)
       : state.page === 'Sleep' ? render.sleep(size)
       : state.page === 'Timer' ? render.timer(timer, size) : state.page === 'Notes' ? render({

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Local simulator only. Never persist phone slots or pass them to a cartridge.
 type Core = { find(state: number, event: number, phone: number): number };
-export type FinderView = { state: number; blocked: boolean; result?: string };
+export type FinderView = { state: number; blocked: boolean; mesh?: boolean; result?: string };
 const owner = (state: number) => (state >> 4) & 3;
 const phase = (state: number) => state & 15;
 const ringing = 64, found = 128;
@@ -11,12 +11,13 @@ const results = { request: 'pending', scan: 'found', ring: 'ringing', away: 'awa
 type PeerAction = keyof typeof results;
 
 export function createFinder(core: Core, clock = () => performance.now()) {
-  let state = 0, blocked = false;
+  let state = 0, blocked = false, mesh = false;
   let opened = 0, left = 0, scanned = 0, rang = 0;
   function step(event: keyof typeof actions, phone = 0) {
     const next = core.find(state, actions[event], phone);
     if (next === 0xffffffff) return false;
     state = next;
+    if (phase(state) < 3 || phase(state) === 6) mesh = false;
     return true;
   }
   function tick(deny = blocked) {
@@ -58,7 +59,12 @@ export function createFinder(core: Core, clock = () => performance.now()) {
     return results[action];
   }
   return {
-    tick, local, peer, view: (): FinderView => ({ state, blocked }),
+    tick, local, peer, view: (): FinderView => ({ state, blocked, mesh }),
+    toggleMesh() {
+      tick();
+      if (!blocked && (mesh || phase(state) === 3)) mesh = !mesh;
+      return mesh;
+    },
     leave() { if ([1, 2].includes(phase(state))) step('cancel'); },
   };
 }

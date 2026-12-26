@@ -42,6 +42,7 @@ export function settingsHit(page: string, size: number, x: number, y: number) {
   if (y < Math.max(44, layout.header)) return x < 48 ? 'back' : x >= 192 ? 'home' : undefined;
   if (x < 12 || x >= 228) return;
   if (page === 'Finder') {
+    if (y >= 216 && y < 256) return 'find-mesh';
     if (y < layout.button || y >= 310) return;
     return x < 116 ? 'find-first' : x >= 124 ? 'find-second' : undefined;
   }

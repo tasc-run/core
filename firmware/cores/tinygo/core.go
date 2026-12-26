@@ -91,6 +91,58 @@ func corePower(flags, battery uint32) uint32 {
 	return policy
 }
 
+// Find mesh policy. Adapters supply local consent, session and replay checks.
+// Only direct reception lets a witness report its own approximate position.
+//
+//export tasc_find_route
+func coreFindRoute(flags, age, hops uint32) uint32 {
+	const (
+		consent = 1 << iota
+		blocked
+		origin
+		witness
+		relay
+		gateway
+		owner
+		fresh
+		online
+		duplicate
+		full
+		session
+	)
+	if flags&^0xfff != 0 || flags&(consent|session) != consent|session ||
+		flags&(blocked|duplicate) != 0 || age >= 900 || hops > 2 {
+		return 0
+	}
+	switch flags & (origin | witness | relay | gateway | owner) {
+	case origin:
+		if age == 0 && hops == 0 {
+			if flags&fresh != 0 {
+				return 1
+			}
+			return 2
+		}
+	case witness:
+		if hops == 0 && flags&fresh != 0 {
+			return 3
+		}
+	case relay:
+		if hops < 2 {
+			return 4
+		}
+	case gateway:
+		if flags&online != 0 {
+			return 6
+		}
+		if flags&full == 0 {
+			return 5
+		}
+	case owner:
+		return 7
+	}
+	return 0
+}
+
 // Like the Rust Core, accept two simulated peer slots. Local controls use
 // phone zero. A peer can request pairing but cannot approve an association.
 //

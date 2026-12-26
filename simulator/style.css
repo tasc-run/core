@@ -212,6 +212,7 @@ h1 { margin:7cqw 0 6cqw; font-size:12cqw; outline:0 }
 #display-settings button:nth-of-type(n+5) { grid-column:1 / -1 }
 #running.raster #power-settings { top:var(--power-top); grid-template-columns:1fr }
 #running.raster :is(#inspector, #finder-controls) button { top:var(--device-actions); height:calc(96.875% - var(--device-actions)); width:43%; overflow:hidden }
+#running.raster #finder-controls [data-setting=find-mesh] { top:67.5%; left:5%; width:90%; height:12.5% }
 #inspector [data-setting=left], #finder-controls [data-setting=find-first] { left:5% }
 #inspector [data-setting=right], #finder-controls [data-setting=find-second] { right:5% }
 #running.raster #wake { inset:0; width:100%; height:100% }
@@ -249,7 +250,14 @@ h1 { margin:7cqw 0 6cqw; font-size:12cqw; outline:0 }
 
 /* Session-only virtual driver controls sit outside the device. */
 .hardware-lab { padding-block:10px; border-bottom:1px solid var(--line); font-size:14px }
-#nearby-lab summary span { display:block; font-size:14px; margin:4px 0 0 1.1em }
+#find-lab .find-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; margin-block:12px }
+#find-lab .find-actions button { padding:7px; height:auto }
+#find-lab .find-line { display:flex; align-items:center; gap:5px; margin-block:18px 10px }
+#find-lab .find-line b { flex:1; text-align:center; font:600 14px/32px ui-monospace,monospace; border:1px solid var(--line); border-radius:3px }
+#find-lab .visited { color:var(--paper); background:var(--ink) }
+#find-lab .find-stats { font:13px/1.5 ui-monospace,monospace }
+#find-lab output { display:block; font-size:16px; font-weight:600 }
+#find-lab summary span, #nearby-lab summary span { display:block; font-size:14px; margin:4px 0 0 1.1em }
 #nearby-lab output { display:block; font-weight:500; margin:8px 0 }
 .hardware-lab p { margin:8px 0 }
 .hardware-lab .lab-readout { color:var(--ink); margin-block:14px; padding-left:12px; border-left:3px solid var(--accent) }

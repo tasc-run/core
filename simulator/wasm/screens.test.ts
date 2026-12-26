@@ -78,7 +78,11 @@ screen('Finder / off', s => ui.finder(0, s, 0, false),
 screen('Finder / pending rejection by default', s => ui.finder(0, s, 2 | 32, false),
   'cbb995c3ecb050f5 4f7272e9a4b8c764 4504df5d851a6f48 3bf7a6877fcadb2f');
 screen('Finder / found', s => ui.finder(0, s, 3 | 16 | 128, false),
-  'b9fa2da6335c99b3 eaee85c2b1ace325 a14fbff7ec87ab8c 46ca62e7ca1de836');
+  '4686b888c4f3dca7 6d60178fe5dea3ef c2d8d43395b982df 07c426f30643d845');
+screen('Finder / LoRa enabled', s => ui.finder(0, s, 19, false, true),
+  '952af06642aa1dd4 ed9175defeb045a2 c669805b2959d2a0 3609417db53bb6a3');
+screen('Finder / disable LoRa during alert', s => ui.finder(0, s, 21, false, true),
+  '2255e1f7aa553f32 3cb5e0d28b876002 421b020922379abd 57ee283d88f0f275');
 screen('Finder / safety alert', s => ui.finder(1, s, 5 | 16, false),
   '3bf7d8ee47727ead e4c8fdb2b4c06352 e5dbacd82100fd5e 233ed28aeedc85b9');
 screen('Finder / Italian safety alert with sound', s => {

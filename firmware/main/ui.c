@@ -687,7 +687,7 @@ void ui_device(unsigned selection, unsigned size, uint32_t supported, uint32_t r
                 pages[selection].rows, supported, ready, enabled, actions);
 }
 
-void ui_finder(unsigned selection, unsigned size, unsigned state, bool blocked)
+void ui_finder(unsigned selection, unsigned size, unsigned state, bool blocked, bool mesh)
 {
     // The local Link lab has two simulated phones. No real device identifiers
     // are stored or displayed. Keep the safety warning visible while ringing.
@@ -726,7 +726,11 @@ void ui_finder(unsigned selection, unsigned size, unsigned state, bool blocked)
     UiRect actions = {12, layout->button, TEXT_WIDTH, 310 - layout->button};
     const char *first = ringing ? "Stop" : views[italian][phase].first;
     if (!italian && (phase == 0 || phase == 7) && layout->size >= 15) first = "Pair";
-    view_Finder(layout, italian ? "Simulazione" : "Simulation only", phone, status, hint, actions,
+    bool paired = phase == 3 || ((phase == 4 || phase == 5) && mesh);
+    const char *route = italian ? (mesh ? "Disattiva LoRa" : "Attiva LoRa") :
+                                  (mesh ? "Disable LoRa" : "Enable LoRa");
+    view_Finder(layout, italian ? "Simulazione" : "Simulation only", phone, status, hint,
+                route, paired, paired && mesh, actions,
                 first, views[italian][phase].second,
                 selection == 0 && phase != 7, phase != 7);
 }

@@ -41,6 +41,9 @@ test('native hit areas respect layout rows, margins and gaps at every size', () 
     const finder = (x: number, y: number) => settingsHit('Finder', size, x, y);
     assert.equal(finder(20, 16), 'back');
     assert.equal(finder(192, 16), 'home');
+    assert.equal(finder(12, 216), 'find-mesh');
+    assert.equal(finder(227, 255), 'find-mesh');
+    assert.equal(finder(12, 256), undefined);
     assert.equal(finder(12, button - 1), undefined);
     assert.equal(finder(12, button), 'find-first');
     assert.equal(finder(115, 309), 'find-first');

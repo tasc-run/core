@@ -13,6 +13,10 @@
 
 An open request is cancelled when access is blocked. Sleep, battery saver and disabling sensors suspend an existing link. Re-enable access and resume explicitly. Cartridge sessions and guests cannot pair. A restart, profile switch or Core change clears the session. A cartridge never carries the phone association.
 
+## Try a simulated LoRa route
+
+After local approval, choose **Enable LoRa** on the device or press **M**. [Tasc Find](find-network.md) opens a separate local experiment with two optional repeaters. Pause or Forget also revokes this opt-in. The virtual phone alone cannot enable it.
+
 ## Local verification
 
 From [Workspace](https://github.com/tasc-run/workspace), build both QEMU images once with `pnpm firmware:test`. Run `pnpm firmware:finder` to test the frozen images. The check compares the 240 × 320 monochrome frames with the WebAssembly renderer, tests the separation delay, restarts each device and checks guest isolation. It uses disposable profiles and verifies that the input images and executables have not changed. Run `node --test` in Core for the state transitions and deadline tests.

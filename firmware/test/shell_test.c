@@ -326,6 +326,12 @@ static void finder_test(void)
     assert(!shell.finder.state);
     send("open\nlink-request-1\nfind-second\nlink-scan-2\nlink-scan-10\nlink-ring-1\n");
     assert(shell.finder.state == 19);
+    assert(!finder_route(&shell.finder, "218100000"));
+    send("find-mesh\n");
+    assert(shell.finder.mesh && finder_route(&shell.finder, "218100000") == 1);
+    assert(!finder_route(&shell.finder, "21810000x"));
+    assert(!finder_route(&shell.finder, "2181000000"));
+    assert(!finder_route(&shell.finder, "218109000"));
     send("link-scan-1\nlink-ring-1\n");
     assert(shell.finder.state == 211);
     gps_tick += 12000;
@@ -342,7 +348,7 @@ static void finder_test(void)
     send("link-ring-2\n");
     assert(shell.finder.state == 85);
     send("back\npower\nsaver-toggle\n");
-    assert(shell.finder.blocked && shell.finder.state == 22);
+    assert(shell.finder.blocked && !shell.finder.mesh && shell.finder.state == 22);
     send("saver-toggle\nlink-scan-1\n");
     assert(!shell.finder.blocked && shell.finder.state == 22);
     send("back\nfinder\nopen\nback\npower\nsleep\n");

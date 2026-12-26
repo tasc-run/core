@@ -90,14 +90,16 @@ export const Device = (title: string, detail: string, position: string, heading:
   </Screen>
 );
 
-export const Finder = (simulation: string, phone: string, status: string, hint: string, actions: Rect, first: string, second: string, focused: boolean, enabled: boolean) => (
+export const Finder = (simulation: string, phone: string, status: string, hint: string, route: string, paired: boolean, mesh: boolean, actions: Rect, first: string, second: string, focused: boolean, enabled: boolean) => (
   <Screen>
     <Toolbar label="Tasc Link" />
     <Text box="12 55 216 28" value={simulation} face="caption" align="center" />
     <Rule y={90} />
     <Text box="12 108 216 30" value={phone} face="body" align="center" />
     <Text box="12 142 216 40" value={status} face="title" align="center" />
-    <Text box="12 193 216 36" value={hint} face="caption" align="center" />
+    <Text when={!paired} box="12 193 216 36" value={hint} face="caption" align="center" />
+    <Text when={paired} box="12 181 216 30" value={hint} face="caption" align="center" />
+    <Button when={paired} box="12 216 216 40" label={route} primary={mesh} />
     <Grid box={actions} columns={2} gap={8}>
       <Button label={first} primary={focused} enabled={enabled} />
       <Button label={second} primary={!focused} />

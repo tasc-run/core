@@ -2,6 +2,7 @@
 import { devices, isDevice, type Device as DeviceId } from '../../simulator/devices.ts';
 import { caretAt, launcherRows, layoutFor } from '../../simulator/caret.ts';
 
+import { findPanel } from '../../simulator/find-panel.ts';
 import { phonePanel, type FinderView } from '../../simulator/finder.ts';
 import { clockHit, navigate, settingsHit } from '../../simulator/input.ts';
 import { confirming, copyAvailable, editField, numericApp, numericKey, textApp } from '../../simulator/widget-input.ts';
@@ -117,6 +118,16 @@ let splash = false;
 let page = 'Home';
 let finderState = 0;
 const nearby = document.getElementById('nearby-lab') as HTMLDetailsElement;
+const findLab = findPanel(document.getElementById('find-lab') as HTMLDetailsElement, async (_, flags, age, hops) => {
+  if (busy || !active || guest) return 0;
+  const response = await fetch('/find-route', {
+    method: 'POST', headers: { 'X-Tasc-Console': '1', 'X-Tasc-Session': session, 'X-Tasc-Revision': revision, 'Content-Type': 'text/plain' },
+    body: [flags, age, hops].join(' '), signal: AbortSignal.timeout(5000),
+  });
+  const result = await response.text();
+  if (!response.ok || !/^[0-7]$/.test(result)) throw Error('Find route unavailable');
+  return +result;
+});
 const showPhone = phonePanel(nearby, (action, phone) => {
   if (!busy && active && !guest && !dirty()) void send('link-' + action + '-' + phone);
 });
@@ -506,7 +517,10 @@ cartSource.onchange = () => {
 };
 
 function updateControls() {
-  if (!active || guest) showPhone({ state: 0, blocked: true }, true);
+  if (!active || guest) {
+    showPhone({ state: 0, blocked: true }, true);
+    findLab.update(false);
+  }
   const asleep = page === 'Sleep';
   const mounted = mediaState?.cartridge.mounted;
   document.querySelector<HTMLSelectElement>('#choose-device')!.disabled = busy || !!mounted || !active;
@@ -765,6 +779,7 @@ async function send(key: string, payload?: string | File | ArrayBuffer, digest?:
     if (frame.finder.state === 1 && finderState !== 1) nearby.open = true;
     finderState = frame.finder.state;
     showPhone(frame.finder, guest);
+    findLab.update(!!frame.finder.mesh && !frame.finder.blocked && !guest);
     page = frame.runtime.page;
     if (protectedMode && page === 'Sleep') return lockMonitor();
     renderAgenda(frame.calendar);
@@ -828,7 +843,7 @@ async function send(key: string, payload?: string | File | ArrayBuffer, digest?:
 dataAccess.onclick = () => guestInput(active?.event?.access === 'write' ? 'event-read' : 'event-write');
 timerAccess.onclick = () => send(active?.event?.access === 'write' ? 'event-read' : 'event-write');
 function refreshClock() {
-  if (!active || busy || manager.open || document.hidden) return;
+  if (!active || busy || findLab.busy() || manager.open || document.hidden) return;
   const minute = Math.floor(Date.now() / 60000);
   // The AGENDA slot is the Organizer page. Only a guest (1) can run a
   // stopwatch. A minute refresh also lets the monitor observe scheduled wake.
@@ -1095,6 +1110,10 @@ document.addEventListener('keydown', event => {
     return;
   }
   if (event.altKey || event.ctrlKey || event.metaKey) return;
+  if (page === 'Finder' && !event.repeat && event.key.toLowerCase() === 'm') {
+    event.preventDefault();
+    return void send('find-mesh');
+  }
   if (home && event.key.toLowerCase() === 'n') {
     event.preventDefault();
     notes.click();

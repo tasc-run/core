@@ -2,6 +2,8 @@
 
 ESP-IDF application for Espressif's ESP32-S3 QEMU target. This early build starts a serial shell, queries the heap, initializes the default NVS partition and renders a monochrome screen in RAM. The display, keyboard, radios and power circuitry of a physical T-Deck Pro are untested. The example uses a virtual 4 MiB flash layout. Keep it off physical devices. Follow the [first-board protocol](../docs/hardware/t-deck-pro.md) when a board becomes available.
 
+The [Tasc Node serial bench](relay/) is a separate, smaller ESP32-S3 build for testing the [Tasc Find](../docs/find-network.md) packet path. It starts with forwarding off and runs only in local QEMU.
+
 ## Protected local profiles
 
 Use [Secure Storage](../docs/secure-storage.md) on the separate loopback monitor at port 4179. Both firmware cores protect private values and database pages. The firmware authenticates and rewrites the complete encrypted cartridge on a disposable FAT volume in PSRAM. A guest receives a disposable device in RAM. The regular devices on port 4178 stay unencrypted.

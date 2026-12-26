@@ -18,6 +18,7 @@ type CoreExports = {
   _initialize?: () => void;
   tasc_identity(): number;
   tasc_find(state: number, event: number, phone: number): number;
+  tasc_find_route(flags: number, age: number, hops: number): number;
   tasc_enabled(supported: number, ready: number, allowed: number): number;
   tasc_missing(enabled: number, required: number): number;
   tasc_power(flags: number, battery: number): number;
@@ -108,6 +109,10 @@ export async function startCore(kind: CoreKind, storage?: DeviceStorage, binary?
       // Prevent Wasm integer coercion turning a malformed input into consent.
       if (![state, event, phone].every(n => Number.isInteger(n) && n >= 0 && n <= 0xffffffff)) return 0xffffffff;
       return wasm.tasc_find(state, event, phone) >>> 0;
+    },
+    findRoute(flags: number, age: number, hops: number) {
+      if (![flags, age, hops].every(n => Number.isInteger(n) && n >= 0 && n <= 0xffffffff)) return 0;
+      return wasm.tasc_find_route(flags, age, hops) >>> 0;
     },
     minute(stamp: string) {
       if (stamp.length !== 16 || /[^ -~]/.test(stamp)) return 0;

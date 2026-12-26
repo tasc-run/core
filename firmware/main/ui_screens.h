@@ -80,14 +80,16 @@ static void view_Device(const Layout *layout, const char *title, const char *det
     }
 }
 
-static void view_Finder(const Layout *layout, const char *simulation, const char *phone, const char *status, const char *hint, UiRect actions, const char *first, const char *second, bool focused, bool enabled)
+static void view_Finder(const Layout *layout, const char *simulation, const char *phone, const char *status, const char *hint, const char *route, bool paired, bool mesh, UiRect actions, const char *first, const char *second, bool focused, bool enabled)
 {
     toolbar(layout, "Tasc Link", true);
     ui_text((UiRect){12, 55, 216, 28}, simulation, layout->caption, UI_CENTER, true);
     rectangle(12, 90, TEXT_WIDTH, 1, true);
     ui_text((UiRect){12, 108, 216, 30}, phone, layout->body, UI_CENTER, true);
     ui_text((UiRect){12, 142, 216, 40}, status, layout->title, UI_CENTER, true);
-    ui_text((UiRect){12, 193, 216, 36}, hint, layout->caption, UI_CENTER, true);
+    if (!paired) ui_text((UiRect){12, 193, 216, 36}, hint, layout->caption, UI_CENTER, true);
+    if (paired) ui_text((UiRect){12, 181, 216, 30}, hint, layout->caption, UI_CENTER, true);
+    if (paired) ui_button(layout, (UiRect){12, 216, 216, 40}, route, mesh, true);
     {
         UiRect TascBounds = actions;
         ui_button(layout, ui_grid(TascBounds, 2, 1, 8, 0), first, focused, enabled);

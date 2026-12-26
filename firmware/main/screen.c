@@ -39,7 +39,7 @@ static void draw_page(const Shell *shell)
         return;
     }
     if (state->page == FINDER) {
-        ui_finder(state->selection, shell->text_size, shell->finder.state, shell->finder.blocked);
+        ui_finder(state->selection, shell->text_size, shell->finder.state, shell->finder.blocked, shell->finder.mesh);
         return;
     }
     if (state->page == DEVICE) {

@@ -45,7 +45,10 @@ test('the monitor accepts one known device and a subset of its supported feature
 });
 
 test('Finder accepts one bounded state and only fixed phone replies', () => {
-  assert.deepEqual(finderReport(['FINDER 147 0', 'LINK found']), { state: 147, blocked: false, result: 'found' });
+  assert.deepEqual(finderReport(['FINDER 147 0', 'LINK found']), { state: 147, mesh: false, blocked: false, result: 'found' });
+  assert.ok(finderReport(['FINDER 19 0 1']).mesh);
+  assert.throws(() => finderReport(['FINDER 0 0 1']));
+  assert.throws(() => finderReport(['FINDER 19 1 1']));
   assert.equal(runtimeReport(['RUNTIME 12 1 0 0000303f OK']).page, 'Finder');
   assert.throws(() => runtimeReport(['RUNTIME 12 2 0 0000303f OK']));
   for (const lines of [[], ['FINDER 256 0'], ['FINDER 15 0'], ['FINDER 3 0'], ['FINDER 83 0'], ['FINDER 3 -1'], ['FINDER 1 0', 'FINDER 0 1'],

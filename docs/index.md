@@ -9,6 +9,7 @@ Early development — establishing the foundations.
 | Goal | Start here |
 | --- | --- |
 | Run apps without installing tools | [System Core](https://sim.tasc.run/core/) runs the Rust or TinyGo Core, native renderer and reviewed WebAssembly apps in the browser. [Simulator controls](../simulator/) |
+| Test two repeaters | [Tasc Find](find-network.md) models local and delayed delivery. [Tasc Node](../firmware/relay/) forwards encrypted envelopes over a QEMU serial console. |
 | Locate a virtual device | [Tasc Link · Nearby](nearby.md) tests local approval, ringing and a separation warning with two virtual phones. |
 | Test GPS and LoRa offline | [Field lab](field-lab.md) connects two virtual devices. [Find Me](../examples/find-me/) sends synthetic coordinates. |
 | Understand the modular OS | Compare [Core implementations](../experiments/), [device capabilities](../firmware/drivers/) and the [services available to apps](../sdk/#organizer-services). |
