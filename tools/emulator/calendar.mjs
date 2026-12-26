@@ -96,6 +96,7 @@ async function test(primary) {
     assert.equal((await send('home')).calendar.now, 0);
     sync('2028-02-29 08:00');
     await send('settings');
+    assert.equal((await send('up')).runtime.selection, 6); // Find my device
     assert.equal((await send('up')).runtime.selection, 5);
     assert.equal((await send('up')).runtime.selection, 4);
     assert.equal((await send('open')).runtime.page, 'Clock');
