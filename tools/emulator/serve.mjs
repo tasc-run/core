@@ -4,7 +4,7 @@ import { constants, copyFileSync, existsSync, mkdtempSync, readFileSync, renameS
 import { createServer } from 'node:http';
 import { stripTypeScriptTypes } from 'node:module';
 import { once } from 'node:events';
-import { commands, displayWrites, inspect, limit, maxPackageBytes, panel, startDevice } from './console.mjs';
+import { commands, linkCommands, displayWrites, inspect, limit, maxPackageBytes, panel, startDevice } from './console.mjs';
 import { buildImage, cores, selectCore } from './flash.mjs';
 import { cartridge, encryptedExport, importProtected, MAX_MEDIA_BYTES, selectedDatabase, parseKey, secureOverhead } from './cartridge.mjs';
 import { validateOptions } from '../../simulator/media.ts';
@@ -27,6 +27,7 @@ const assets = new Map([
   ['/simulator/devices.ts', ['text/javascript', stripTypeScriptTypes(read('../../simulator/devices.ts'))]],
   ['/simulator/caret.ts', ['text/javascript', stripTypeScriptTypes(read('../../simulator/caret.ts'))]],
   ['/simulator/widget-input.ts', ['text/javascript', stripTypeScriptTypes(read('../../simulator/widget-input.ts'))]],
+  ['/simulator/finder.ts', ['text/javascript', stripTypeScriptTypes(read('../../simulator/finder.ts'))]],
   ['/simulator/input.ts', ['text/javascript', stripTypeScriptTypes(read('../../simulator/input.ts'))]],
   ['/wordmark.svg', ['image/svg+xml', read('../../simulator/wordmark.svg')]],
 ]);
@@ -82,6 +83,10 @@ export async function serve({ directory = '/data', port = Number(process.env.POR
   }
 
   function supervise(current) {
+    if (guestDir) {
+      current.guestSession = true;
+      current.send('link-guest');
+    }
     void current.closed.then(() => {
       if (device === current && !switching) shutdown('QEMU stopped unexpectedly');
     });
@@ -168,6 +173,21 @@ export async function serve({ directory = '/data', port = Number(process.env.POR
     const { host, origin } = headers;
     if (method !== 'POST' || ![`127.0.0.1:${port}`, `localhost:${port}`].includes(host)
         || origin !== 'http://' + host || headers['x-tasc-console'] !== '1') return reply(403);
+    // The local Link CLI acts as a virtual phone. It cannot navigate,
+    // approve enrollment, fetch screens or access protected/guest sessions.
+    if (url === '/nearby') {
+      if (protectedMode || headers['content-type'] !== 'text/plain') return reply(403);
+      const input = (await readBody(request, 20))?.toString('utf8');
+      if (!linkCommands.has(input)) return reply(400);
+      if (busy) return reply(409);
+      busy = true;
+      try {
+        const { result } = (await device.snapshot(input)).finder;
+        return reply(200, 'application/json', JSON.stringify({ result: result ?? 'unavailable' }));
+      } catch {
+        return reply(503);
+      } finally { busy = false; }
+    }
     const command = url.slice(7);
     if (protectedMode && (command === 'unlock' || command === 'guest')) {
       if (busy || device) return reply(409, 'text/plain', 'Lock the active monitor session first.');

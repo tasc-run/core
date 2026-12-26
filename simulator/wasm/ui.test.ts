@@ -77,9 +77,9 @@ test('Home focus, hit regions and system bars follow the same scale on every pag
     assert.ok(!Buffer.from(about).equals(status));
     const settings = render.system({ ...state, page: 'Settings' }, size).slice();
     const rows = settingsRows(size);
-    for (const selection of [0, 1, 2, 3, 4] as const) {
+    for (const selection of [0, 1, 2, 3, 4, 5, 6] as const) {
       const screen = render.system({ ...state, page: 'Settings', selection }, size);
-      for (const row of [0, 1, 2, 3, 4]) for (let y = 0; y < rows.height; y++) {
+      for (const row of [0, 1, 2, 3, 4, 5, 6]) for (let y = 0; y < rows.height; y++) {
         assert.equal(ink(screen, 17, rows.top + row * rows.step + y),
           row === selection || y === 0 || y === rows.height - 1);
       }
@@ -98,6 +98,26 @@ test('Home focus, hit regions and system bars follow the same scale on every pag
       assert.ok(!Buffer.from(status).equals(render.system({ ...browser, ...change }, size)));
     assert.ok(!Buffer.from(status).equals(render.system(browser, size, { detail: '98765 B', target: 'esp32s3' })));
   }
+});
+
+test('Finder keeps its simulation label, state, guidance and action focus legible at every size', () => {
+  for (const { size, button } of layouts) for (const italian of [false, true]) {
+    render.language(italian);
+    for (const state of [0, 1, 2 | 32, 3 | 16, 3 | 16 | 128, 3 | 16 | 192, 4 | 16, 5 | 16, 5 | 16 | 64, 6 | 16]) {
+      for (const selection of [0, 1]) {
+        const frame = render.finder(selection, size, state, false);
+        // ui_text omits oversize text. Check the four label bands separately.
+        for (const [top, bottom] of [[55, 83], [108, 138], [142, 182], [193, 229]]) {
+          assert.ok(frame.subarray(top * 30, bottom * 30).some(Boolean), [size, italian, state, top].join('/'));
+        }
+        assert.equal(ink(frame, 32, button + 4), selection === 0);
+        assert.equal(ink(frame, 144, button + 4), selection === 1);
+      }
+    }
+    const blocked = render.finder(0, size, 0, true).slice();
+    assert.deepEqual(render.finder(1, size, 3 | 32 | 192, true), blocked);
+  }
+  render.language(false);
 });
 
 test('Settings cycles both ways and reports unconfirmed storage on screen', () => {

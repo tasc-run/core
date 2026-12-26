@@ -61,14 +61,36 @@ export const limit = 512;
 
 // Hex-encoded app output is still private. Parse it for the live UI only.
 export function serialDiagnostic(line) {
-  return !/^(?:CART |AGENDA |cal-type |clk-type |NOTE |CLIP |WIDGET |BRIDGE (?:TX|FIX) |bridge |DEBUG TX |debug |paste-|[0-9a-f]{60}$|PM OK$)/.test(line);
+  return !/^(?:LINK |FINDER |link-|CART |AGENDA |cal-type |clk-type |NOTE |CLIP |WIDGET |BRIDGE (?:TX|FIX) |bridge |DEBUG TX |debug |paste-|[0-9a-f]{60}$|PM OK$)/.test(line);
 }
 
-const pages = ['Splash', 'Home', 'Status', 'About', 'Notes', 'Settings', 'Timer', 'Device', 'Power', 'Sleep', 'Calendar', 'Clock'];
+export const linkCommands = new Set(['request', 'scan', 'ring', 'away', 'return', 'safety']
+  .flatMap(action => [1, 2].map(phone => 'link-' + action + '-' + phone)));
+for (const command of [...linkCommands, 'finder', 'find-first', 'find-second']) {
+  commands.add(command);
+  displayWrites.add(command);
+}
+
+export function finderReport(lines) {
+  const values = lines.filter(line => line.startsWith('FINDER '));
+  const result = lines.filter(line => line.startsWith('LINK '));
+  const match = /^FINDER (\d{1,3}) ([01])$/.exec(values[0]);
+  const state = Number(match?.[1]), phase = state & 15, owner = (state >> 4) & 3, flags = state >> 6;
+  const valid = state < 2 || (owner > 0 && owner < 3 &&
+    ((phase === 3 && [0, 2, 3].includes(flags)) || (phase === 5 && flags <= 1) ||
+      ([2, 4, 6].includes(phase) && flags === 0)));
+  if (!match || !valid || values.length !== 1 || result.length > 1 ||
+      (result.length && !/^LINK (pending|found|ringing|away|nearby|alert|unavailable)$/.test(result[0])))
+    throw Error('Invalid finder report');
+  return { state: +match[1], blocked: match[2] === '1', result: result[0]?.slice(5) };
+}
+
+const pages = ['Splash', 'Home', 'Status', 'About', 'Notes', 'Settings', 'Timer', 'Device', 'Power', 'Sleep', 'Calendar', 'Clock', 'Finder'];
 export function runtimeReport(lines) {
   const reports = lines.filter(line => line.startsWith('RUNTIME '));
-  const fields = /^RUNTIME ([0-9]|10|11) ([0-5]) (\d{1,2}) ([0-9a-f]{8}) (OK|ERROR)$/.exec(reports[0]);
+  const fields = /^RUNTIME ([0-9]|10|11|12) ([0-6]) (\d{1,2}) ([0-9a-f]{8}) (OK|ERROR)$/.exec(reports[0]);
   if (reports.length !== 1 || !fields || +fields[3] > 63 ||
+      (+fields[2] === 6 && fields[1] !== '5') || (fields[1] === '12' && +fields[2] > 1) ||
       (parseInt(fields[4], 16) & ~featureMask(board.supported))) throw Error('Invalid runtime report');
   return { page: pages[fields[1]], selection: +fields[2], power: +fields[3], ready: parseInt(fields[4], 16),
     saved: fields[5] === 'OK' };
@@ -360,6 +382,7 @@ class Console {
       if (command.startsWith('gps-') && this.receiver && this.hostClock) this.send('fixutc ' + this.hostClock());
       if (command === 'reboot') {
         await this.boot();
+        if (this.guestSession) this.send('link-guest');
         if (this.hostClock) this.send('sync ' + this.hostClock());
       }
     }
@@ -394,7 +417,7 @@ class Console {
     }
     if (select && pkg?.id !== 'notes-' + command.slice(4)) throw new Error('Unconfirmed app selection');
     const state = { core: this.core, app: wasm?.app ?? 'none', wasm, package: pkg,
-      apps: inventory(log, pkg), access: pkg?.access ?? 'read', display: displayReport(log), device: deviceReport(log), runtime: runtimeReport(log),
+      apps: inventory(log, pkg), access: pkg?.access ?? 'read', display: displayReport(log), device: deviceReport(log), runtime: runtimeReport(log), finder: finderReport(log),
       calendar: calendarReport(log.find(line => line.startsWith('AGENDA '))),
       boot: this.banner, pixels: rows.join(''), output: [] };
     const launcher = log.find(line => line.startsWith('LAUNCHER '));

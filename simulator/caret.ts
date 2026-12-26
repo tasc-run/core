@@ -21,9 +21,9 @@ export function launcherRows(size: number) {
   return { top: Math.floor((320 - 6 * height) / 2), height, step: height };
 }
 
-// Settings fits six actions. Power keeps one status row and three controls.
+// Settings fits seven actions. Power keeps one status row and three controls.
 export function settingsRows(_size: number) {
-  return { top: 54, height: 34, step: 36 };
+  return { top: 54, height: 29, step: 31 };
 }
 export function powerRows(size: number) {
   const { top, height, step } = homeRows(size);

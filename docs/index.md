@@ -9,6 +9,7 @@ Early development — establishing the foundations.
 | Goal | Start here |
 | --- | --- |
 | Run apps without installing tools | [System Core](https://sim.tasc.run/core/) runs the Rust or TinyGo Core, native renderer and reviewed WebAssembly apps in the browser. [Simulator controls](../simulator/) |
+| Locate a virtual device | [Tasc Link · Nearby](nearby.md) tests local approval, ringing and a separation warning with two virtual phones. |
 | Test GPS and LoRa offline | [Field lab](field-lab.md) connects two virtual devices. [Find Me](../examples/find-me/) sends synthetic coordinates. |
 | Understand the modular OS | Compare [Core implementations](../experiments/), [device capabilities](../firmware/drivers/) and the [services available to apps](../sdk/#organizer-services). |
 | Build a declarative interface | Compare [Calculator’s TSX](../examples/calculator/ui.tsx) with [HTML and native pixels](https://ui.tasc.run/) and [build an event app](#build-an-event-app). |
@@ -107,7 +108,7 @@ The development server reloads your local browser preview on edits. With the [QE
 
 The [driver](../firmware/drivers/) describes the board. Rust and TinyGo combine its capabilities with runtime readiness and policy. Open **Device & display** to check availability. A [package](../firmware/apps/) can require a feature or query an optional one during execution. App permissions remain separate.
 
-Home, Status, About, Notes, Settings, Date & time, Calendar, Device, Power, Sleep, Timer, Calculator, Ledger and Contacts use native Tasc UI. The menu, field values, actions, headers and status lines share one system text setting. [The renderer](../firmware/main/ui.c) draws a 240 × 320 one-bit frame on both firmware targets and as a separate freestanding WebAssembly module in the browser. TypeScript maps pointer coordinates and UTF-16 selections to the same [layout](../simulator/caret.ts) and UTF-8 boundaries. See [Tasc Terminal](../firmware/fonts/) for type sizes and calibration.
+Home, Status, About, Notes, Settings, Find my device, Date & time, Calendar, Device, Power, Sleep, Timer, Calculator, Ledger and Contacts use native Tasc UI. The menu, field values, actions, headers and status lines share one system text setting. [The renderer](../firmware/main/ui.c) draws a 240 × 320 one-bit frame on both firmware targets and as a separate freestanding WebAssembly module in the browser. TypeScript maps pointer coordinates and UTF-16 selections to the same [layout](../simulator/caret.ts) and UTF-8 boundaries. See [Tasc Terminal](../firmware/fonts/) for type sizes and calibration.
 
 The [Core simulator](https://sim.tasc.run/core/) runs the [Rust and TinyGo sources compiled to WebAssembly](../simulator/wasm/). On either engine, open **Home → Settings** to change text size and theme. Open **Device** in Settings for feature states or **Power** to change sensor policy. The [panel adapter](../firmware/main/panel.md) converts the logical frame for a display driver. Open Status to check the Core identity. Save a note, switch engines, then reopen Notes. Browser storage and the QEMU flash are separate.
 

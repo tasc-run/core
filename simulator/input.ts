@@ -26,7 +26,7 @@ export function navigate(page: string, input: InputEvent): Navigation | undefine
   if (!action) return;
   if (page === 'Sleep') return 'wake';
   if (action === 'back' || action === 'home') return action;
-  if (!['Home', 'Settings', 'Power', 'Device', 'Timer', 'Calendar', 'Clock'].includes(page)) return;
+  if (!['Home', 'Settings', 'Power', 'Device', 'Finder', 'Timer', 'Calendar', 'Clock'].includes(page)) return;
   if (page === 'Home' && (action === 'left' || action === 'right')) {
     if (input.source === 'trackball') return action === 'left' ? 'up' : 'down';
     return;
@@ -41,13 +41,17 @@ export function settingsHit(page: string, size: number, x: number, y: number) {
   const layout = layoutFor(size);
   if (y < Math.max(44, layout.header)) return x < 48 ? 'back' : x >= 192 ? 'home' : undefined;
   if (x < 12 || x >= 228) return;
+  if (page === 'Finder') {
+    if (y < layout.button || y >= 310) return;
+    return x < 116 ? 'find-first' : x >= 124 ? 'find-second' : undefined;
+  }
   if (page === 'Device') return y >= layout.button && y < 310 ? x < 120 ? 'left' : 'right' : undefined;
   if (page !== 'Settings' && page !== 'Power') return;
   const { top, height, step } = page === 'Power' ? powerRows(size) : settingsRows(size);
   if (y < top || (y - top) % step >= height) return;
   const row = Math.floor((y - top) / step);
   if (page === 'Power') return ['saver-toggle', 'sensors-toggle', 'sleep'][row];
-  if (row > 1) return ['device', 'power', 'clock', 'preferences'][row - 2];
+  if (row > 1) return ['device', 'power', 'clock', 'preferences', 'finder'][row - 2];
   return (row === 0 ? 'text' : 'theme') + (x < 120 ? '-prev' : '-next');
 }
 

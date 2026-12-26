@@ -38,6 +38,10 @@ static void draw_page(const Shell *shell)
         clock_screen(&shell->calendar, shell->text_size);
         return;
     }
+    if (state->page == FINDER) {
+        ui_finder(state->selection, shell->text_size, shell->finder.state, shell->finder.blocked);
+        return;
+    }
     if (state->page == DEVICE) {
         ui_device(state->selection, shell->text_size, BOARD_SUPPORTED, device_ready(), device_enabled());
         return;

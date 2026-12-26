@@ -45,13 +45,14 @@ export const About = (runtimeLabel: string, runtime: string, model: string, pane
 export const Settings = (selection: number, scale: string, palette: string, clock: boolean, saved: string) => (
   <Screen>
     <Toolbar label="Settings" it="Impostazioni" />
-    <Stack box="12 54 216 214" gap={2}>
+    <Stack box="12 54 216 215" gap={2}>
       <Select label="Size" it="Corpo" value={scale} focus={selection} />
       <Select label="Theme" it="Tema" value={palette} focus={selection} />
       <LinkRow label="Device" it="Dispositivo" focus={selection} />
       <LinkRow label="Power" it="Energia" focus={selection} />
       <LinkRow label="Date &amp; time" it="Data e ora" focus={selection} />
       <LinkRow label="Preferences" it="Preferenze" focus={selection} />
+      <LinkRow label="Find my device" it="Trova Tasc" focus={selection} />
     </Stack>
     <Footer when={clock} left="Clock" right="Save to apply" />
     <Footer when={!clock} left="Display" right={saved} />
@@ -85,6 +86,21 @@ export const Device = (title: string, detail: string, position: string, heading:
     <Grid box={actions} columns={2} gap={8}>
       <Button label="Prev" />
       <Button label="Next" primary={true} />
+    </Grid>
+  </Screen>
+);
+
+export const Finder = (simulation: string, phone: string, status: string, hint: string, actions: Rect, first: string, second: string, focused: boolean, enabled: boolean) => (
+  <Screen>
+    <Toolbar label="Tasc Link" />
+    <Text box="12 55 216 28" value={simulation} face="caption" align="center" />
+    <Rule y={90} />
+    <Text box="12 108 216 30" value={phone} face="body" align="center" />
+    <Text box="12 142 216 40" value={status} face="title" align="center" />
+    <Text box="12 193 216 36" value={hint} face="caption" align="center" />
+    <Grid box={actions} columns={2} gap={8}>
+      <Button label={first} primary={focused} enabled={enabled} />
+      <Button label={second} primary={!focused} />
     </Grid>
   </Screen>
 );

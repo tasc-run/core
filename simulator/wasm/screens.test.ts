@@ -28,7 +28,7 @@ const agenda = sheet('Organizer', '  Calendar', '> Clock', '  Tasks', '  Notific
 const alert = sheet('Notifications', '', 'Calendar', 'Caffè con Alessandra e Marco',
   '', '25/12 16:45', '', '', '1 / 1', '', 'Dismiss', 'History');
 
-// SHA-256 prefixes of complete 240 × 320 monochrome frames from pre-TSX Core f22aeca.
+// SHA-256 prefixes of complete 240 × 320 monochrome frames.
 // Render and hash immediately. Every call borrows the same framebuffer, including overlays.
 function screen(name: string, draw: (size: number) => Uint8Array, expected: string) {
   test('native pixels / ' + name, () => {
@@ -64,12 +64,30 @@ screen('About / firmware', s => ui.system({ ...state, page: 'About' }, s,
   { detail: 'test build', target: 'esp32s3' }),
   '80e0a6abcc81eb5f ae9c62c348198b23 4250af1e9b70a8fb c7061acdbfbaf99c');
 screen('Settings / clock', s => ui.system({ ...state, page: 'Settings', selection: 4 }, s),
-  '95bdab320a10f122 2b099978ff1882c9 aa294b46ad6c0250 519748598ed65978');
+  '12d364d121133e15 90d875b339ed24d8 b0da2284a4d1fa82 a879365086275993');
 screen('Settings / Italian error', s => {
   ui.language(true);
   return ui.system({ ...state, page: 'Settings', selection: 1 }, s, undefined, { theme: 'dark', saved: false });
 },
-  '16d263bd5306261c 498a05ee3422454a 59a52142bd804d82 6c2dd70083e13cb7');
+  'ab9dfb4b807973f8 b614307fbd20bfb7 016f16283f0523c0 3bdea0393a4c0d0f');
+
+screen('Settings / find my device', s => ui.system({ ...state, page: 'Settings', selection: 6 }, s),
+  '616a5736400afdd0 f43a76abc5af6a31 1124f9646b7fb56c 71c4157fb8e7aded');
+screen('Finder / off', s => ui.finder(0, s, 0, false),
+  '99055fe696acd077 d81a51b16b6ef0a8 a9739159b92436fb 486ccd2fab47c2d1');
+screen('Finder / pending rejection by default', s => ui.finder(0, s, 2 | 32, false),
+  'cbb995c3ecb050f5 4f7272e9a4b8c764 4504df5d851a6f48 3bf7a6877fcadb2f');
+screen('Finder / found', s => ui.finder(0, s, 3 | 16 | 128, false),
+  'b9fa2da6335c99b3 eaee85c2b1ace325 a14fbff7ec87ab8c 46ca62e7ca1de836');
+screen('Finder / safety alert', s => ui.finder(1, s, 5 | 16, false),
+  '3bf7d8ee47727ead e4c8fdb2b4c06352 e5dbacd82100fd5e 233ed28aeedc85b9');
+screen('Finder / Italian safety alert with sound', s => {
+  ui.language(true);
+  return ui.finder(0, s, 5 | 16 | 64, false);
+},
+  'bd021c05ec1aef9f 4868413847f31d9a 86d55432fd96e97f a0d4bb51e8a4f5f0');
+screen('Finder / blocked', s => ui.finder(0, s, 5 | 16, true),
+  '599c9f1a5b490a9c c45976f1493e5712 310aa58b177d1512 92c3a630d610f918');
 
 screen('Device / display', s => ui.device(0, s, featureMask(['display', 'epaper']), 0, 0),
   '77d18d5bb6a0cb95 9b88a4cbc91fe9d5 5a4ef7be1c710b06 27ebc40b0cbb7f7e');

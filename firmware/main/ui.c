@@ -687,6 +687,50 @@ void ui_device(unsigned selection, unsigned size, uint32_t supported, uint32_t r
                 pages[selection].rows, supported, ready, enabled, actions);
 }
 
+void ui_finder(unsigned selection, unsigned size, unsigned state, bool blocked)
+{
+    // The local Link lab has two simulated phones. No real device identifiers
+    // are stored or displayed. Keep the safety warning visible while ringing.
+    static const struct { const char *status, *hint, *first, *second; } views[][8] = {
+        {
+            {"Off", "Pair a phone nearby", "Pair phone", "Back"},
+            {"Pairing", "Request from phone", "Cancel", "Back"},
+            {"Pair request", "Allow this phone?", "Reject", "Allow"},
+            {"Nearby", "Scan from phone", "Pause", "Forget"},
+            {"Away", "Owner out of range", "Pause", "Forget"},
+            {"Safety alert", "Unwanted tracking?", "Pause", "Forget"},
+            {"Paused", "Discovery off", "Resume", "Forget"},
+            {"Unavailable", "Check device access", "Pair phone", "Back"}
+        }, {
+            {"Spento", "Abbina un telefono", "Abbina", "Indietro"},
+            {"In attesa", "Richiedi dal telefono", "Annulla", "Indietro"},
+            {"Richiesta", "Consenti accesso?", "Rifiuta", "Consenti"},
+            {"Vicino", "Cerca dal telefono", "Pausa", "Rimuovi"},
+            {"Lontano", "Telefono fuori zona", "Pausa", "Rimuovi"},
+            {"Avviso", "Tracciamento ignoto?", "Pausa", "Rimuovi"},
+            {"In pausa", "Ricerca sospesa", "Riprendi", "Rimuovi"},
+            {"Bloccato", "Verifica accesso", "Abbina", "Indietro"}
+        }
+    };
+    unsigned phase = state & 15, owner = (state >> 4) & 3;
+    if (blocked || phase > 6) phase = 7;
+    bool ringing = (phase == 3 || phase == 5) && (state & 64);
+    bool found = phase == 3 && (state & 128);
+    const char *phone = phase < 2 || phase == 7 ? (italian ? "Trova Tasc" : "Find my device") :
+        owner == 1 ? (italian ? "Telefono 1" : "Phone 1") : (italian ? "Telefono 2" : "Phone 2");
+    const char *status = ringing ? (italian ? "Suona" : "Ringing") :
+        found ? (italian ? "Trovato" : "Found") : views[italian][phase].status;
+    const char *hint = phase == 3 && ringing ? (italian ? "Suono simulato" : "Simulated sound") :
+        found ? (italian ? "Avvia il suono" : "Ring from phone") : views[italian][phase].hint;
+    const Layout *layout = ui_begin(size);
+    UiRect actions = {12, layout->button, TEXT_WIDTH, 310 - layout->button};
+    const char *first = ringing ? "Stop" : views[italian][phase].first;
+    if (!italian && (phase == 0 || phase == 7) && layout->size >= 15) first = "Pair";
+    view_Finder(layout, italian ? "Simulazione" : "Simulation only", phone, status, hint, actions,
+                first, views[italian][phase].second,
+                selection == 0 && phase != 7, phase != 7);
+}
+
 void ui_power(unsigned selection, unsigned size, unsigned flags, unsigned battery)
 {
     const Layout *layout = ui_begin(size);

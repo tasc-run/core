@@ -5,7 +5,7 @@ import { layouts, powerRows, settingsRows } from './caret.ts';
 import { calendarHit, clockHit, navigate, settingsHit } from './input.ts';
 
 test('keyboard, buttons and trackball agree on navigation, preserve typing and wake without opening', () => {
-  for (const page of ['Home', 'Power', 'Device', 'Settings', 'Timer', 'Calendar', 'Clock']) {
+  for (const page of ['Home', 'Power', 'Device', 'Finder', 'Settings', 'Timer', 'Calendar', 'Clock']) {
     assert.equal(navigate(page, { source: 'keyboard', key: 'Enter' }), 'open');
     assert.equal(navigate(page, { source: 'button', action: 'open' }), 'open');
     assert.equal(navigate(page, { source: 'trackball', x: -1, y: 1, pressed: true }), 'open');
@@ -36,6 +36,19 @@ test('native hit areas respect layout rows, margins and gaps at every size', () 
     assert.equal(hit(13, top + step * 3), 'power');
     assert.equal(hit(13, top + step * 4), 'clock');
     assert.equal(hit(13, top + step * 5), 'preferences');
+    assert.equal(hit(13, top + step * 6), 'finder');
+    assert.equal(hit(13, top + step * 7), undefined);
+    const finder = (x: number, y: number) => settingsHit('Finder', size, x, y);
+    assert.equal(finder(20, 16), 'back');
+    assert.equal(finder(192, 16), 'home');
+    assert.equal(finder(12, button - 1), undefined);
+    assert.equal(finder(12, button), 'find-first');
+    assert.equal(finder(115, 309), 'find-first');
+    assert.equal(finder(116, button), undefined);
+    assert.equal(finder(123, button), undefined);
+    assert.equal(finder(124, button), 'find-second');
+    assert.equal(finder(227, 309), 'find-second');
+    assert.equal(finder(227, 310), undefined);
     assert.equal(hit(228, top + step * 3), undefined);
     assert.equal(settingsHit('Device', size, 90, button), 'left');
     assert.equal(settingsHit('Device', size, 170, button), 'right');

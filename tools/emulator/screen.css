@@ -100,6 +100,13 @@ dialog p{margin:14px 0;font-size:15px}
 #manager-status{margin:16px 0;padding-left:10px;border-left:3px solid #ff5626;overflow-wrap:anywhere}
 #manager-status:empty{border:0}
 #package-preview{padding:16px 0;margin:16px 0;border-block:1px solid var(--line)}
+#nearby-lab summary span{display:block;margin:4px 0 0 1.1em}
+#nearby-lab fieldset{margin:12px 0;min-width:0;border:0;padding:0}
+#nearby-lab legend{padding:0 0 4px;font-weight:600}
+#nearby-lab div{display:flex;flex-wrap:wrap;gap:6px}
+#nearby-lab button{flex:1 1 auto;padding:6px 9px}
+#nearby-lab button[aria-pressed=true]{color:var(--bg);background:var(--fg)}
+#nearby-lab p{font-size:15px}
 #package-preview details{margin:12px 0;border:0;padding:0}
 #digest{display:block;overflow-wrap:anywhere;margin-top:8px;font-size:13px}
 #installed{padding:0;margin:10px 0;list-style:none;border-top:1px solid var(--line)}

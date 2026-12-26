@@ -3,6 +3,7 @@
 
 #include <stdbool.h>
 #include "core.h"
+#include "finder.h"
 #include "calendar.h"
 #include "widget_page.h"
 
@@ -53,6 +54,7 @@ typedef struct {
 typedef struct {
     const Platform *platform;
     CoreState core;
+    Finder finder;
     Calendar calendar;
     uint8_t text_size;
     uint8_t preferred_size;

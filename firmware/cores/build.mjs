@@ -41,7 +41,7 @@ if (core === 'rust') {
     '--add-section', '.note.GNU-stack=/dev/null', '--set-section-flags', '.note.GNU-stack=noload,readonly',
     '--redefine-sym', '_binary_zones_bin_start=embed/file_' + digest, 'zones.bin', zones);
   run('xtensa-esp32s3-elf-ld', '-r', '--gc-sections', '-u', 'tasc_identity',
-    '-u', 'tasc_step', '-u', 'tasc_enabled', '-u', 'tasc_missing', '-u', 'tasc_power',
+    '-u', 'tasc_step', '-u', 'tasc_enabled', '-u', 'tasc_missing', '-u', 'tasc_power', '-u', 'tasc_find',
     '-u', 'tasc_minute', '-u', 'tasc_stamp', '-u', 'tasc_zone', '-u', 'tasc_agenda', '-o', object, sections, zones);
   run('xtensa-esp32s3-elf-objcopy', '--strip-unneeded', object);
   const imports = execFileSync('xtensa-esp32s3-elf-nm', ['-u', object], { encoding: 'utf8' });

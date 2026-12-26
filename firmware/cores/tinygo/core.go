@@ -28,6 +28,7 @@ const (
 	sleep
 	calendar
 	clock
+	finder
 )
 
 var menu = [...]byte{status, about, notes, settings, timer, calendar}
@@ -88,6 +89,76 @@ func corePower(flags, battery uint32) uint32 {
 		policy |= sensorsBlocked
 	}
 	return policy
+}
+
+// Like the Rust Core, accept two simulated peer slots. Local controls use
+// phone zero. A peer can request pairing but cannot approve an association.
+//
+//export tasc_find
+func coreFind(state, event, phone uint32) uint32 {
+	const (
+		ring    = 64
+		found   = 128
+		invalid = ^uint32(0)
+	)
+	phase, owner, flags := state&15, (state>>4)&3, state>>6
+	var valid bool
+	switch phase {
+	case 0, 1:
+		valid = owner == 0 && flags == 0
+	case 2, 4, 6:
+		valid = (owner == 1 || owner == 2) && flags == 0
+	case 3:
+		valid = (owner == 1 || owner == 2) && (flags == 0 || flags == 2 || flags == 3)
+	case 5:
+		valid = (owner == 1 || owner == 2) && flags <= 1
+	}
+	if !valid || phone > 2 {
+		return invalid
+	}
+	bound := owner << 4
+	if phone != 0 {
+		switch {
+		case event == 2 && phase == 1:
+			return (phone << 4) | 2
+		case event == 8 && phone == owner && (phase == 4 || phase == 5):
+			return bound | 3
+		case event == 9 && phone == owner && phase == 3:
+			return bound | 4
+		case event == 10 && phone == owner && phase == 3:
+			return state | found
+		case event == 11 && state&ring == 0 && ((phone == owner && state&found != 0) ||
+			(phone != owner && phase == 5)):
+			return state | ring
+		}
+		return invalid
+	}
+	switch {
+	case event == 1 && phase == 0:
+		return 1
+	case event == 3 && phase == 2:
+		return bound | 3
+	case (event == 4 || event == 13) && (phase == 1 || phase == 2):
+		return 0
+	case event == 5 && phase >= 3 && phase <= 5:
+		return bound | 6
+	case event == 6 && phase == 6:
+		return bound | 3
+	case event == 7 && phase >= 3:
+		return 0
+	case event == 12 && state&ring != 0:
+		return state &^ ring
+	case event == 13 && phase == 4:
+		return bound | 5
+	case event == 14:
+		if phase < 3 {
+			return 0
+		}
+		return bound | 6
+	case event == 15 && phase == 3:
+		return bound | 3
+	}
+	return invalid
 }
 
 // Every fourth year in 2000..2099 is leap, including 2000.
@@ -416,7 +487,7 @@ func coreStep(event uint32, state *coreState, input *byte, length uint32, draft 
 		}
 		copy(state.note[:], data)
 		clear(state.note[len(data):])
-		state.page = notes
+		enterNotes(state)
 		return saved
 	default:
 		return failure
@@ -467,6 +538,13 @@ func is(data []byte, text string) bool {
 	return len(data) == len(text) && prefix(data, text)
 }
 
+func enterNotes(state *coreState) {
+	state.page = notes
+	if state.selection >= menuSize {
+		state.selection = notes - status
+	}
+}
+
 func dispatch(state *coreState, line []byte, draft *byte) uint32 {
 	switch {
 	case is(line, "help"):
@@ -485,6 +563,8 @@ func dispatch(state *coreState, line []byte, draft *byte) uint32 {
 		state.page = timer
 	case is(line, "calendar"):
 		state.page = calendar
+	case is(line, "finder"):
+		state.page, state.selection = finder, 0
 	case is(line, "clock"):
 		state.page, state.selection = clock, 0
 	case is(line, "settings"):
@@ -497,12 +577,14 @@ func dispatch(state *coreState, line []byte, draft *byte) uint32 {
 		state.page, state.selection = sleep, 0
 	case is(line, "status"):
 		state.page = status
+	case is(line, "back") && state.page == finder:
+		state.page, state.selection = settings, 6
 	case is(line, "back") && state.page == clock:
 		state.page, state.selection = settings, 4
 	case is(line, "back") && (state.page == device || state.page == power):
 		state.page, state.selection = settings, 2+state.page-device
 	case is(line, "back"), is(line, "home"):
-		if state.page == settings || state.page == device || state.page == power || state.page == clock {
+		if state.page == settings || state.page == device || state.page == power || state.page == clock || state.page == finder {
 			state.selection = settings - status
 		} else if state.page == timer {
 			state.selection = timer - status
@@ -531,6 +613,12 @@ func dispatch(state *coreState, line []byte, draft *byte) uint32 {
 		}
 	case state.page == settings:
 		return settingsCommand(state, line)
+	case state.page == finder:
+		if is(line, "left") || is(line, "right") || is(line, "up") || is(line, "down") {
+			state.selection ^= 1
+		} else if !is(line, "open") {
+			return unknown
+		}
 	case state.page == device && (is(line, "left") || is(line, "up")):
 		state.selection = (state.selection + 4) % 5
 	case state.page == device && (is(line, "right") || is(line, "down") || is(line, "open")):
@@ -540,16 +628,19 @@ func dispatch(state *coreState, line []byte, draft *byte) uint32 {
 	default:
 		return unknown
 	}
+	if state.page != settings && state.selection >= menuSize {
+		state.selection = 0
+	}
 	return show
 }
 
 func settingsCommand(state *coreState, line []byte) uint32 {
 	switch {
 	case is(line, "up"):
-		state.selection = (state.selection + 5) % 6
+		state.selection = (state.selection + 6) % 7
 		return show
 	case is(line, "down"):
-		state.selection = (state.selection + 1) % 6
+		state.selection = (state.selection + 1) % 7
 		return show
 	case is(line, "text-prev"):
 		state.selection = 0
@@ -585,6 +676,8 @@ func settingsCommand(state *coreState, line []byte) uint32 {
 			state.page, state.selection = clock, 0
 		case 5:
 			state.page = calendar
+		case 6:
+			state.page, state.selection = finder, 0
 		default:
 			return unknown
 		}
@@ -656,7 +749,7 @@ func edit(state *coreState, line, draft []byte) uint32 {
 		return failure
 	}
 	if matches(state.note[:], draft[:n]) {
-		state.page = notes
+		enterNotes(state)
 		return saved
 	}
 	return write

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 import './scale.ts';
+import { createFinder, finderLabels, phonePanel } from '../finder.ts';
 import { connectDisplay } from './display.ts';
 import { startCore, type CoreKind } from '../wasm/driver.ts';
 import { attachKeyboard } from '../keyboard.ts';
@@ -54,6 +55,24 @@ function powerFlags() {
   const flags = device ? prefs.current(device, device.state.page === 'Sleep', lab) : 0;
   return flags | (lab.sensors ? 0 : power.sensorsOff);
 }
+let finder: ReturnType<typeof createFinder> | undefined;
+const nearby = element('nearby-lab') as HTMLDetailsElement;
+const showPhone = phonePanel(nearby, (action, phone) => {
+  if (!device || !finder || loading) return;
+  const result = finder.peer(action, phone);
+  if (result === 'pending') resetFinderSelection();
+  render();
+  showPhone({ ...finder.view(), result }, false);
+});
+function resetFinderSelection() {
+  if (device?.state.page === 'Finder' && device.state.selection) device.command('left');
+}
+window.setInterval(() => {
+  if (finder && !loading && finder.view().state && finder.tick()) {
+    resetFinderSelection();
+    render();
+  }
+}, 250);
 const fieldBus = virtualDevices(() => slot.device);
 const lab = attachLab(previous => {
   if (previous.gnss !== lab.gnss || previous.sensors !== lab.sensors) {
@@ -535,6 +554,17 @@ function feedback() {
   const state = device?.state;
   const services = profile();
   const flags = powerFlags();
+  if (state?.page !== 'Finder') finder?.leave();
+  if (finder?.tick(!!protection?.guest || !!slot.card || !!(flags & (power.asleep | power.saving | power.sensorsOff))))
+    resetFinderSelection();
+  const link = finder?.view() ?? { state: 0, blocked: true };
+  showPhone(link, loading || !device);
+  if (state?.page === 'Finder') {
+    const [caption, first, second] = finderLabels(link);
+    element('finder-status').textContent = caption;
+    document.querySelector('[data-setting=find-first]')!.textContent = first;
+    document.querySelector('[data-setting=find-second]')!.textContent = second;
+  }
   if (state && !loading) showFeatures(services);
   lab.setPolicy(!!(flags & power.sensorsOff) && lab.sensors, !!(flags & power.asleep));
   element('running').classList.toggle('no-touch', !lab.touch);
@@ -574,7 +604,7 @@ function feedback() {
   reminder.hidden = !agenda?.reminder || !['Home', 'Status', 'About', 'Device'].includes(state!.page);
   const announcement = agenda?.reminder ? 'Reminder · ' + agenda.reminder.title + ' ' + agenda.reminder.stamp : '';
   if (reminder.textContent !== announcement) reminder.textContent = announcement;
-  display?.update(loading ? undefined : state && { ...state, storage: state.storage && lab.storage === 'ready' }, timer, { ...services.masks, flags }, widget, agenda, time);
+  display?.update(loading ? undefined : state && { ...state, storage: state.storage && lab.storage === 'ready' }, timer, { ...services.masks, flags, finder: link }, widget, agenda, time);
 }
 
 function render(focus = false) {
@@ -641,6 +671,7 @@ function render(focus = false) {
   element('widget-app').hidden = state.page !== 'Timer' || !widget;
   element('display-settings').hidden = state.page !== 'Settings';
   element('power-settings').hidden = state.page !== 'Power';
+  element('finder-controls').hidden = state.page !== 'Finder';
   element('inspector').hidden = state.page !== 'Device';
   element('wake').hidden = state.page !== 'Sleep';
   const details = element('details');
@@ -660,6 +691,7 @@ function render(focus = false) {
     state.page === 'Calendar' ? 'Organizer · ' + (slot.card?.options.organizer ?
       slot.card.options.readOnly ? 'Read-only agenda. Eject to change the access mode.' : 'Portable agenda.' :
       'Device ' + slot.device + '.') + (protection ? ' 32 shared records. Encrypted at rest.' : ' 32 shared records. Use sample data only. Browser storage is unencrypted.') :
+    state.page === 'Finder' ? 'Simulation only. Use Tasc Link · Nearby to try a virtual phone.' :
     state.page === 'Power' ? 'Auto saver starts at 10% or less when unplugged. Saver suspends sensor access.' :
     state.page === 'Device' ? 'Use Prev and Next to inspect all five groups. Virtual inputs and services are listed in Hardware lab.' :
     state.page === 'Timer' && widget ? widget.app.title + ' · ' + versions[widgetLanguage === 'go' ? 1 : 0].replace(' · ', ' ') +
@@ -703,6 +735,7 @@ async function start(kind: CoreKind, appName: string | null = device?.state.page
   guest = undefined;
   calendar = undefined;
   clock = undefined;
+  finder = undefined;
   loading = true;
   status.textContent = 'Starting WebAssembly…';
   render();
@@ -714,6 +747,7 @@ async function start(kind: CoreKind, appName: string | null = device?.state.page
     store = protection ? protection.store : storageReady(storage) ? storage : undefined;
     if (slot.card && !store) throw Error('Storage unavailable. Eject this cartridge and restart Core.');
     device = await startCore(kind, slot.card && store ? slot.card.notes(store) : store);
+    finder = createFinder(device);
     clock = openClock(device, store, () => profile().enabled.includes('gnss')
       ? samples(lab, Math.floor(Date.now() / 60000)).gnss?.fix ?? null : null);
     calendar = await organizer(device, store, clock, () => lab.storage === 'ready', undefined, slot.card);
@@ -727,6 +761,10 @@ async function start(kind: CoreKind, appName: string | null = device?.state.page
     return;
   }
   loading = false;
+  if (appName === 'finder') {
+    nearby.open = true;
+    return send('finder');
+  }
   if (appName === 'clock') return send('alarms');
   if (appName && ['organizer','calendar','tasks','notifications','preferences'].includes(appName)) return send(appName);
   if (isWidgetName(appName)) return selectApp(appName, widgetLanguage);
@@ -735,6 +773,13 @@ async function start(kind: CoreKind, appName: string | null = device?.state.page
 
 function send(line: string) {
   if (!device || loading) return;
+  if (finder && device.state.page === 'Finder' && ['open', 'find-first', 'find-second'].includes(line)) {
+    const second = line === 'open' ? !!device.state.selection : line === 'find-second';
+    if (finder.local(second) === 'back') device.command('back');
+    else resetFinderSelection();
+    if (finder.view().state === 1) nearby.open = true;
+    return render(true);
+  }
   if (isWidgetName(line)) return void selectApp(line, widgetLanguage);
   if (device.state.page === 'Clock' && ['up', 'down', 'left', 'right', 'open'].includes(line))
     return clockAction(line);
@@ -757,7 +802,7 @@ function send(line: string) {
     suspend();
   }
   if (['up', 'down', 'open', 'left', 'right'].includes(line) &&
-      !['Home', 'Settings', 'Power', 'Device', 'Sleep'].includes(device.state.page)) return;
+      !['Home', 'Settings', 'Power', 'Device', 'Finder', 'Sleep'].includes(device.state.page)) return;
   device.command(target ? 'calendar' : line, action => {
     if (action === 13 || action === 14) prefs.toggle(action, lab.storage === 'ready');
     else display?.adjust(action);

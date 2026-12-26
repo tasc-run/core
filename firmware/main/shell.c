@@ -4,6 +4,9 @@
 #include "capabilities.h"
 #include "peripherals.h"
 #include "screen.h"
+#ifdef ESP_PLATFORM
+#include "cartridge.h"
+#endif
 #include "ui.h"
 
 #include <stdio.h>
@@ -109,6 +112,27 @@ static bool receiver_clock(Shell *shell)
         offset != clock_offset(c, c->now);
 }
 
+static uint32_t finder_now(const Shell *shell)
+{
+    return shell->platform->events ? shell->platform->events->millis() : 0;
+}
+
+static void update_finder(Shell *shell)
+{
+    // A package launch may leave Settings outside the normal navigation path.
+    if (shell->core.page != FINDER) finder_leave(&shell->finder);
+    bool blocked = (shell->power & (POWER_SLEEPING | POWER_SAVING | POWER_SENSORS_BLOCKED)) != 0;
+#ifdef ESP_PLATFORM
+    // A cartridge session never owns the host. A physical port needs a
+    // reviewed Bluetooth driver before device recovery can be enabled.
+    blocked = blocked || cart_flags() != 0 || TASC_BOARD_REV != 0;
+#endif
+    if (finder_tick(&shell->finder, finder_now(shell), blocked) && shell->core.page == FINDER) {
+        shell->core.selection = 0;
+        screen_draw(shell);
+    }
+}
+
 static void apply_power(Shell *shell)
 {
     uint32_t flags = shell->power_prefs;
@@ -116,6 +140,7 @@ static void apply_power(Shell *shell)
     // QEMU has no physical battery gauge. An unknown reading is never zero.
     shell->power = tasc_power(flags, UINT32_MAX);
     device_power(shell->power);
+    update_finder(shell);
     peripherals_power(shell->power);
     receiver_clock(shell);
     bool allowed = (device_enabled() & FEATURE_GNSS) != 0;
@@ -168,6 +193,10 @@ static void show(Shell *shell)
         p->line(shell->core.selection == 3 ? "> Power" : "  Power");
         p->line(shell->core.selection == 4 ? "> Date & time" : "  Date & time");
         p->line(shell->core.selection == 5 ? "> Preferences" : "  Preferences");
+        p->line(shell->core.selection == 6 ? "> Find my device" : "  Find my device");
+        break;
+    case FINDER:
+        p->line("Find my device / Simulation");
         break;
     case DEVICE:
         p->line("Device");
@@ -329,6 +358,7 @@ static void refresh_clock(Shell *shell)
 // fractional seconds when a slow display or a background tab skips a frame.
 void shell_poll(Shell *shell)
 {
+    update_finder(shell);
     peripherals_poll();
     bool changed = receiver_clock(shell);
     const EventDriver *e = shell->platform->events;
@@ -352,6 +382,31 @@ static bool execute(Shell *shell)
     const Platform *p = shell->platform;
     const EventDriver *e = p->events;
     Calendar *c = &shell->calendar;
+    update_finder(shell);
+    if (!strcmp(shell->input, "link-guest")) {
+        shell->finder.guest = true;
+        update_finder(shell);
+        return false;
+    }
+    if (!strncmp(shell->input, "link-", 5)) {
+        const char *result = finder_peer(&shell->finder, finder_now(shell), shell->input + 5);
+        p->line(result);
+        if (shell->core.page == FINDER) {
+            if (!strcmp(result, "LINK pending")) shell->core.selection = 0;
+            screen_draw(shell);
+        }
+        return false;
+    }
+    if (shell->core.page == FINDER && (!strcmp(shell->input, "open") ||
+        !strcmp(shell->input, "find-first") || !strcmp(shell->input, "find-second"))) {
+        unsigned choice = !strcmp(shell->input, "open") ? shell->core.selection :
+            !strcmp(shell->input, "find-second");
+        if (finder_action(&shell->finder, finder_now(shell), choice))
+            tasc_step(COMMAND, &shell->core, (const uint8_t *)"back", 4, shell->draft);
+        else shell->core.selection = 0;
+        show(shell);
+        return false;
+    }
     if (peripherals_command(shell->input, p->line)) {
         if (receiver_clock(shell)) refresh_clock(shell);
         return false;
@@ -412,6 +467,8 @@ static bool execute(Shell *shell)
         snprintf(line, sizeof line, "RUNTIME %u %u %lu %08lx %s", (unsigned)shell->core.page,
                  (unsigned)shell->core.selection, (unsigned long)shell->power,
                  (unsigned long)device_ready(), shell->power_error ? "ERROR" : "OK");
+        p->line(line);
+        snprintf(line, sizeof line, "FINDER %u %u", (unsigned)shell->finder.state, shell->finder.blocked);
         p->line(line);
         const WidgetPage *widget = e && e->widgets ? e->widgets() : NULL;
         if (widget) {
@@ -587,6 +644,7 @@ static bool execute(Shell *shell)
     uint8_t last_page = shell->core.page;
     uint32_t action = tasc_step(COMMAND, &shell->core, (const uint8_t *)shell->input,
                                 shell->used, shell->draft);
+    if (last_page == FINDER && shell->core.page != FINDER) finder_leave(&shell->finder);
     if (action == WRITE) {
         // The app must accept the edit before committing. The core checks
         // readback and decides whether storage can still be used.

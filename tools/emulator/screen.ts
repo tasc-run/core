@@ -2,6 +2,7 @@
 import { devices, isDevice, type Device as DeviceId } from '../../simulator/devices.ts';
 import { caretAt, launcherRows, layoutFor } from '../../simulator/caret.ts';
 
+import { phonePanel, type FinderView } from '../../simulator/finder.ts';
 import { clockHit, navigate, settingsHit } from '../../simulator/input.ts';
 import { confirming, copyAvailable, editField, numericApp, numericKey, textApp } from '../../simulator/widget-input.ts';
 import type { MountOptions, MediaFile } from '../../simulator/media.ts';
@@ -40,7 +41,7 @@ type Device = {
 };
 type Display = { size: number; theme: 'system' | 'light' | 'dark'; saved: boolean };
 type Runtime = { page: string; selection: number; power: number; ready: number; saved: boolean };
-type Frame = Device & { clipboard?: string; runtime: Runtime; display: Display; pixels: string; boot: string[]; output: string[]; revision: string; note?: string };
+type Frame = Device & { finder: FinderView; clipboard?: string; runtime: Runtime; display: Display; pixels: string; boot: string[]; output: string[]; revision: string; note?: string };
 const shortcutNames = new Map([['notes-rust', 'Rust'], ['notes-go', 'Go']]);
 const canvas = document.querySelector('canvas')!;
 const ctx = canvas.getContext('2d')!;
@@ -114,6 +115,11 @@ let home = false;
 let selection = 0;
 let splash = false;
 let page = 'Home';
+let finderState = 0;
+const nearby = document.getElementById('nearby-lab') as HTMLDetailsElement;
+const showPhone = phonePanel(nearby, (action, phone) => {
+  if (!busy && active && !guest && !dirty()) void send('link-' + action + '-' + phone);
+});
 let display: Display;
 let displayed = '';
 let previewTimer: number | undefined;
@@ -500,6 +506,7 @@ cartSource.onchange = () => {
 };
 
 function updateControls() {
+  if (!active || guest) showPhone({ state: 0, blocked: true }, true);
   const asleep = page === 'Sleep';
   const mounted = mediaState?.cartridge.mounted;
   document.querySelector<HTMLSelectElement>('#choose-device')!.disabled = busy || !!mounted || !active;
@@ -755,6 +762,9 @@ async function send(key: string, payload?: string | File | ArrayBuffer, digest?:
     output.textContent = protectedMode ? '' : [...boot, ...lines].join('\n');
     output.scrollTop = output.scrollHeight;
     const editing = Boolean(active.package) && typeof text === 'string';
+    if (frame.finder.state === 1 && finderState !== 1) nearby.open = true;
+    finderState = frame.finder.state;
+    showPhone(frame.finder, guest);
     page = frame.runtime.page;
     if (protectedMode && page === 'Sleep') return lockMonitor();
     renderAgenda(frame.calendar);
@@ -822,7 +832,8 @@ function refreshClock() {
   const minute = Math.floor(Date.now() / 60000);
   // The AGENDA slot is the Organizer page. Only a guest (1) can run a
   // stopwatch. A minute refresh also lets the monitor observe scheduled wake.
-  if (active.event?.running || (page === 'Calendar' && active.calendar.slot === 1 && !active.calendar.mode) ||
+  if (page === 'Finder' || (finderState && editor.hidden && nearby.open) ||
+      active.event?.running || (page === 'Calendar' && active.calendar.slot === 1 && !active.calendar.mode) ||
       minute !== refreshMinute) {
     refreshMinute = minute;
     if (!editor.hidden) schedulePreview();
@@ -1004,7 +1015,7 @@ canvas.addEventListener('click', async event => {
   const x = Math.floor((event.clientX - bounds.left) * canvas.width / bounds.width);
   const y = Math.floor((event.clientY - bounds.top) * canvas.height / bounds.height);
   if (y >= 272 && !reminder.hidden) return reminder.click();
-  if (['Settings', 'Power', 'Device', 'Sleep'].includes(page)) {
+  if (['Settings', 'Power', 'Device', 'Finder', 'Sleep'].includes(page)) {
     const action = settingsHit(page, display.size, x, y);
     if (action) await send(action);
     return;

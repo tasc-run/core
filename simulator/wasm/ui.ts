@@ -19,6 +19,7 @@ type Ui = {
   ui_frame(): number;
   ui_adjust(action: number, value: number): number;
   ui_device(selection: number, size: number, supported: number, ready: number, enabled: number): void;
+  ui_finder(selection: number, size: number, state: number, blocked: number): void;
   ui_power(selection: number, size: number, flags: number, battery: number): void;
   ui_sleep(size: number): void;
   ui_timer(remaining: number, duration: number, flags: number, size: number): void;
@@ -92,6 +93,10 @@ export async function createUI(binary: ArrayBuffer) {
     ui.ui_device(selection, size, supported, ready, enabled);
     return pixels;
   }
+  function finder(selection: number, size: number, state: number, blocked: boolean) {
+    ui.ui_finder(selection, size, state, +blocked);
+    return pixels;
+  }
   function power(selection: number, size: number, flags: number, battery: number) {
     ui.ui_power(selection, size, flags, battery);
     return pixels;
@@ -146,7 +151,7 @@ export async function createUI(binary: ArrayBuffer) {
     ui.ui_clock(calendarText(0, stamp, 16), calendarText(17, zone, 9), calendarText(27, hint, 19), mode, +automatic, size);
     return pixels;
   }
-  return Object.assign(notes, { widgets, launcher, system, sheet, language, adjust, timer, device, power, sleep, calendar, pending, reminder, clock });
+  return Object.assign(notes, { widgets, launcher, system, sheet, language, adjust, timer, device, finder, power, sleep, calendar, pending, reminder, clock });
 }
 
 export type TimerView = {

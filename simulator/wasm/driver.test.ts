@@ -93,10 +93,21 @@ for (const kind of ['rust', 'tinygo'] as const) {
       assert.equal(state.note, 'Keep this');
     }
     expect('settings', 'Settings', 0);
+    expect('up', 'Settings', 6);
+    expect('right', 'Finder', 0);
+    expect('up', 'Finder', 1);
+    expect('down', 'Finder', 0);
+    expect('right', 'Finder', 1);
+    expect('open', 'Finder', 1);
+    expect('left', 'Finder', 0);
+    expect('back', 'Settings', 6);
     expect('up', 'Settings', 5);
     expect('right', 'Calendar', 5);
     expect('home', 'Home', 5);
+    expect('finder', 'Finder', 0);
+    expect('home', 'Home', 3);
     expect('settings', 'Settings', 0);
+    expect('up', 'Settings', 6);
     expect('up', 'Settings', 5);
     expect('up', 'Settings', 4);
     expect('open', 'Clock', 0);
@@ -122,6 +133,7 @@ for (const kind of ['rust', 'tinygo'] as const) {
     expect('back', 'Settings', 3);
     expect('down', 'Settings', 4);
     expect('down', 'Settings', 5);
+    expect('down', 'Settings', 6);
     expect('down', 'Settings', 0);
     expect('device', 'Device', 0);
     expect('home', 'Home', 3);

@@ -35,13 +35,14 @@ static void view_Settings(const Layout *layout, unsigned selection, const char *
 {
     toolbar(layout, italian ? "Impostazioni" : "Settings", true);
     {
-        UiRect TascBounds = (UiRect){12, 54, 216, 214};
-        ui_select(layout, ui_stack(TascBounds, 6, 2, 0), italian ? "Corpo" : "Size", scale, selection == 0);
-        ui_select(layout, ui_stack(TascBounds, 6, 2, 1), italian ? "Tema" : "Theme", palette, selection == 1);
-        navigation_row(layout, ui_stack(TascBounds, 6, 2, 2), italian ? "Dispositivo" : "Device", selection == 2);
-        navigation_row(layout, ui_stack(TascBounds, 6, 2, 3), italian ? "Energia" : "Power", selection == 3);
-        navigation_row(layout, ui_stack(TascBounds, 6, 2, 4), italian ? "Data e ora" : "Date & time", selection == 4);
-        navigation_row(layout, ui_stack(TascBounds, 6, 2, 5), italian ? "Preferenze" : "Preferences", selection == 5);
+        UiRect TascBounds = (UiRect){12, 54, 216, 215};
+        ui_select(layout, ui_stack(TascBounds, 7, 2, 0), italian ? "Corpo" : "Size", scale, selection == 0);
+        ui_select(layout, ui_stack(TascBounds, 7, 2, 1), italian ? "Tema" : "Theme", palette, selection == 1);
+        navigation_row(layout, ui_stack(TascBounds, 7, 2, 2), italian ? "Dispositivo" : "Device", selection == 2);
+        navigation_row(layout, ui_stack(TascBounds, 7, 2, 3), italian ? "Energia" : "Power", selection == 3);
+        navigation_row(layout, ui_stack(TascBounds, 7, 2, 4), italian ? "Data e ora" : "Date & time", selection == 4);
+        navigation_row(layout, ui_stack(TascBounds, 7, 2, 5), italian ? "Preferenze" : "Preferences", selection == 5);
+        navigation_row(layout, ui_stack(TascBounds, 7, 2, 6), italian ? "Trova Tasc" : "Find my device", selection == 6);
     }
     if (clock) system_footer(layout, "Clock", "Save to apply");
     if (!clock) system_footer(layout, "Display", saved);
@@ -76,6 +77,21 @@ static void view_Device(const Layout *layout, const char *title, const char *det
         UiRect TascBounds = actions;
         ui_button(layout, ui_grid(TascBounds, 2, 1, 8, 0), "Prev", false, true);
         ui_button(layout, ui_grid(TascBounds, 2, 1, 8, 1), "Next", true, true);
+    }
+}
+
+static void view_Finder(const Layout *layout, const char *simulation, const char *phone, const char *status, const char *hint, UiRect actions, const char *first, const char *second, bool focused, bool enabled)
+{
+    toolbar(layout, "Tasc Link", true);
+    ui_text((UiRect){12, 55, 216, 28}, simulation, layout->caption, UI_CENTER, true);
+    rectangle(12, 90, TEXT_WIDTH, 1, true);
+    ui_text((UiRect){12, 108, 216, 30}, phone, layout->body, UI_CENTER, true);
+    ui_text((UiRect){12, 142, 216, 40}, status, layout->title, UI_CENTER, true);
+    ui_text((UiRect){12, 193, 216, 36}, hint, layout->caption, UI_CENTER, true);
+    {
+        UiRect TascBounds = actions;
+        ui_button(layout, ui_grid(TascBounds, 2, 1, 8, 0), first, focused, enabled);
+        ui_button(layout, ui_grid(TascBounds, 2, 1, 8, 1), second, !focused, true);
     }
 }
 

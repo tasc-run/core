@@ -14,7 +14,7 @@ if [ -n "${IDF_PATH:-}" ] && [ -f /project/test/media_crypto.c ] && [ -f /simula
 fi
 run_suite() {
     "${CC:-cc}" -std=c17 -Wall -Wextra -Werror -pedantic -Imain -DEXPECTED_ID="$1" \
-        main/shell.c main/organizer.c test/organizer_stubs.c main/calendar.c main/screen.c main/ui.c main/panel.c main/capabilities.c main/peripherals.c drivers/gnss/nmea.c test/shell_test.c "$out/$2.a" -lpthread -ldl -lm -o "$out/check"
+        main/shell.c main/finder.c main/organizer.c test/organizer_stubs.c main/calendar.c main/screen.c main/ui.c main/panel.c main/capabilities.c main/peripherals.c drivers/gnss/nmea.c test/shell_test.c "$out/$2.a" -lpthread -ldl -lm -o "$out/check"
     "$out/check"
     "${CC:-cc}" -std=c17 -Wall -Wextra -Werror -pedantic -Imain \
         main/capabilities.c main/peripherals.c drivers/gnss/nmea.c test/peripherals_test.c "$out/$2.a" -lpthread -ldl -lm -o "$out/peripherals"

@@ -27,6 +27,7 @@ const POWER: u8 = 8;
 const SLEEP: u8 = 9;
 const CALENDAR: u8 = 10;
 const CLOCK: u8 = 11;
+const FINDER: u8 = 12;
 const MENU: [u8; 6] = [STATUS, ABOUT, NOTES, SETTINGS, TIMER, CALENDAR];
 
 const BOOT: u32 = 0;
@@ -97,6 +98,13 @@ fn edit(line: &[u8], draft: &mut Note) -> Option<usize> {
     valid(&draft[..len]).then_some(len)
 }
 
+fn enter_notes(state: &mut CoreState) {
+    state.page = NOTES;
+    if state.selection >= MENU.len() as u8 {
+        state.selection = NOTES - STATUS;
+    }
+}
+
 fn command(state: &mut CoreState, line: &[u8]) -> u32 {
     state.page = match line {
         b"help" => return HELP,
@@ -107,17 +115,18 @@ fn command(state: &mut CoreState, line: &[u8]) -> u32 {
             HOME
         }
         _ if state.page == SLEEP => return SHOW,
-        b"back" if matches!(state.page, DEVICE | POWER | CLOCK) => {
+        b"back" if matches!(state.page, DEVICE | POWER | CLOCK | FINDER) => {
             state.selection = match state.page {
                 DEVICE => 2,
                 POWER => 3,
+                FINDER => 6,
                 _ => 4,
             };
             state.page = SETTINGS;
             return SHOW;
         }
         b"home" | b"back" => {
-            if matches!(state.page, SETTINGS | DEVICE | POWER | CLOCK) {
+            if matches!(state.page, SETTINGS | DEVICE | POWER | CLOCK | FINDER) {
                 state.selection = SETTINGS - STATUS;
             } else if state.page == TIMER {
                 state.selection = TIMER - STATUS;
@@ -133,6 +142,7 @@ fn command(state: &mut CoreState, line: &[u8]) -> u32 {
         b"timer" => TIMER,
         b"calendar" => CALENDAR,
         b"clock" => CLOCK,
+        b"finder" => FINDER,
         b"device" => DEVICE,
         b"power" => POWER,
         b"sleep" if matches!(state.page, HOME | POWER) => SLEEP,
@@ -151,7 +161,13 @@ fn command(state: &mut CoreState, line: &[u8]) -> u32 {
         b"open" | b"right" if state.page == SETTINGS && state.selection == 3 => POWER,
         b"open" | b"right" if state.page == SETTINGS && state.selection == 4 => CLOCK,
         b"open" | b"right" if state.page == SETTINGS && state.selection == 5 => CALENDAR,
+        b"open" | b"right" if state.page == SETTINGS && state.selection == 6 => FINDER,
         _ if state.page == SETTINGS => return settings_command(state, line),
+        b"up" | b"down" | b"left" | b"right" if state.page == FINDER => {
+            state.selection ^= 1;
+            return SHOW;
+        }
+        b"open" if state.page == FINDER => return SHOW,
         b"left" | b"up" if state.page == DEVICE => {
             state.selection = (state.selection + 4) % 5;
             return SHOW;
@@ -164,7 +180,11 @@ fn command(state: &mut CoreState, line: &[u8]) -> u32 {
         _ if state.page == POWER => return power_command(state, line),
         _ => return UNKNOWN,
     };
-    if matches!(state.page, SETTINGS | DEVICE | POWER | SLEEP | CLOCK) {
+    if matches!(
+        state.page,
+        SETTINGS | DEVICE | POWER | SLEEP | CLOCK | FINDER
+    ) || state.selection >= MENU.len() as u8
+    {
         state.selection = 0;
     }
     SHOW
@@ -172,8 +192,8 @@ fn command(state: &mut CoreState, line: &[u8]) -> u32 {
 
 fn settings_command(state: &mut CoreState, line: &[u8]) -> u32 {
     let (row, action) = match line {
-        b"up" => ((state.selection + 5) % 6, SHOW),
-        b"down" => ((state.selection + 1) % 6, SHOW),
+        b"up" => ((state.selection + 6) % 7, SHOW),
+        b"down" => ((state.selection + 1) % 7, SHOW),
         b"text-prev" => (0, TEXT_PREV),
         b"text-next" => (0, TEXT_NEXT),
         b"theme-prev" => (1, THEME_PREV),
@@ -234,6 +254,61 @@ pub extern "C" fn tasc_power(flags: u32, battery: u32) -> u32 {
         policy |= SENSORS_BLOCKED;
     }
     policy
+}
+
+// Only simulation has two numbered phones. The adapter owns elapsed time
+// and dispatches expiry, but neither a phone nor a timeout can grant consent.
+#[no_mangle]
+pub extern "C" fn tasc_find(state: u32, event: u32, phone: u32) -> u32 {
+    const RING: u32 = 64;
+    const FOUND: u32 = 128;
+    let phase = state & 15;
+    let owner = (state >> 4) & 3;
+    let flags = state >> 6;
+    let valid = match phase {
+        0 | 1 => owner == 0 && flags == 0,
+        2 | 4 | 6 => (1..=2).contains(&owner) && flags == 0,
+        3 => (1..=2).contains(&owner) && matches!(flags, 0 | 2 | 3),
+        5 => (1..=2).contains(&owner) && flags <= 1,
+        _ => false,
+    };
+    if !valid || phone > 2 {
+        return u32::MAX;
+    }
+    let bound = owner << 4;
+    if phone != 0 {
+        return match event {
+            2 if phase == 1 => (phone << 4) | 2, // Request
+            8 if phone == owner && matches!(phase, 4 | 5) => bound | 3,
+            9 if phone == owner && phase == 3 => bound | 4,
+            10 if phone == owner && phase == 3 => state | FOUND,
+            11 if state & RING == 0
+                && ((phone == owner && state & FOUND != 0) || (phone != owner && phase == 5)) =>
+            {
+                state | RING
+            }
+            _ => u32::MAX,
+        };
+    }
+    match event {
+        1 if phase == 0 => 1,                  // Open the pairing window
+        3 if phase == 2 => bound | 3,          // Approve
+        4 | 13 if matches!(phase, 1 | 2) => 0, // Cancel or expire
+        5 if (3..=5).contains(&phase) => bound | 6,
+        6 if phase == 6 => bound | 3,
+        7 if phase >= 3 => 0, // Forget
+        12 if state & RING != 0 => state & !RING,
+        13 if phase == 4 => bound | 5, // Safety alert
+        14 => {
+            if phase < 3 {
+                0
+            } else {
+                bound | 6
+            }
+        }
+        15 if phase == 3 => bound | 3, // Forget scan and stop ringing
+        _ => u32::MAX,
+    }
 }
 
 /// # Safety
@@ -297,7 +372,7 @@ pub unsafe extern "C" fn tasc_step(
             if state.note[..=len] != draft[..=len] {
                 return WRITE;
             }
-            state.page = NOTES;
+            enter_notes(state);
             SAVED
         }
         READBACK => {
@@ -306,7 +381,7 @@ pub unsafe extern "C" fn tasc_step(
             }) {
                 if valid(text) && draft[text.len()] == 0 && draft[..text.len()] == *text {
                     state.note.copy_from_slice(draft);
-                    state.page = NOTES;
+                    enter_notes(state);
                     return SAVED;
                 }
             }

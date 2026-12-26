@@ -315,6 +315,7 @@ void app_main(void)
             shell_poll(&shell);
         }
         TickType_t wait = peripherals_active() ? pdMS_TO_TICKS(100) :
+            finder_timed(&shell.finder) ? pdMS_TO_TICKS(200) :
             shell.core.page == TIMER ? pdMS_TO_TICKS(poll_ms) :
             shell.calendar.now ? pdMS_TO_TICKS(1000) : portMAX_DELAY;
         if (console_read(&byte, wait) != 1) {

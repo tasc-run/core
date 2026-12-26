@@ -15,6 +15,7 @@ enum { UI_SYSTEM, UI_LIGHT, UI_DARK };
 enum { UI_POWER_ERROR = 64 };
 unsigned ui_adjust(unsigned action, unsigned value);
 void ui_device(unsigned selection, unsigned size, uint32_t supported, uint32_t ready, uint32_t enabled);
+void ui_finder(unsigned selection, unsigned size, unsigned state, bool blocked);
 void ui_power(unsigned selection, unsigned size, unsigned flags, unsigned battery);
 void ui_sleep(unsigned size);
 void ui_widgets(const WidgetLayout *keys, const char *value, const char *caption, unsigned focus, unsigned size);

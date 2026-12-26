@@ -302,6 +302,57 @@ static bool remove_app(char *args, const char *current, char *restored)
 static uint32_t gps_tick;
 static uint32_t receiver_ticks(void) { return gps_tick; }
 
+static void finder_test(void)
+{
+    device_configure(QEMU_READY, FEATURE_ALL);
+    power_prefs = 0;
+    const EventDriver events = {.millis = receiver_ticks};
+    Platform board = platform;
+    board.events = &events;
+    gps_tick = UINT32_MAX - 1000;
+    reset_output();
+    shell_boot(&shell, &board);
+    send("settings\nup\nopen\nopen\n");
+    assert(shell.core.page == FINDER && shell.finder.state == 1);
+    gps_tick += 59999;
+    send("right\nlink-request-2\n");
+    assert(shell.finder.state == 34 && !shell.core.selection);
+    gps_tick++;
+    shell_poll(&shell);
+    assert(!shell.finder.state);
+    send("open\nlink-request-1\nback\n");
+    assert(!shell.finder.state && shell.core.page == SETTINGS && shell.core.selection == 6);
+    send("open\nopen\nlink-request-1\nopen\n");
+    assert(!shell.finder.state);
+    send("open\nlink-request-1\nfind-second\nlink-scan-2\nlink-scan-10\nlink-ring-1\n");
+    assert(shell.finder.state == 19);
+    send("link-scan-1\nlink-ring-1\n");
+    assert(shell.finder.state == 211);
+    gps_tick += 12000;
+    shell_poll(&shell);
+    assert(shell.finder.state == 147);
+    gps_tick += 3000;
+    send("link-ring-1\n");
+    assert(shell.finder.state == 19);
+    send("link-away-1\n");
+    gps_tick += 29999;
+    send("link-ring-2\n");
+    assert(shell.finder.state == 20);
+    gps_tick++;
+    send("link-ring-2\n");
+    assert(shell.finder.state == 85);
+    send("back\npower\nsaver-toggle\n");
+    assert(shell.finder.blocked && shell.finder.state == 22);
+    send("saver-toggle\nlink-scan-1\n");
+    assert(!shell.finder.blocked && shell.finder.state == 22);
+    send("back\nfinder\nopen\nback\npower\nsleep\n");
+    assert(shell.finder.blocked && shell.finder.state == 22);
+    send("wake\nfinder\nopen\nlink-guest\nlink-scan-1\n");
+    assert(shell.finder.blocked && shell.finder.state == 22);
+    gps_tick = 0;
+    reset_output();
+}
+
 static void receiver_clock_test(void)
 {
     device_configure(QEMU_READY, FEATURE_ALL);
@@ -383,7 +434,7 @@ static void settings(void)
     assert(strstr(output, "> Timer\n"));
     send("up\nopen\n");
     assert(!strcmp(output, "Home\n  Status\n  About\n  Notes\n> Settings\n  Timer\n  Organizer\n"
-                           "Settings\n> Text size\n  Theme\n  Device\n  Power\n  Date & time\n  Preferences\n"));
+                           "Settings\n> Text size\n  Theme\n  Device\n  Power\n  Date & time\n  Preferences\n  Find my device\n"));
     send("left\ndown\n");
     assert(strstr(output, "Settings\n  Text size\n> Theme\n"));
     send("left\n");
@@ -569,6 +620,7 @@ int main(void)
 
     calendar_test();
     notes();
+    finder_test();
     receiver_clock_test();
     device_power_test();
     settings();

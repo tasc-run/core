@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { calendarReport, contactChunks, deviceReport, displayReport, previewCommand, runtimeReport, serialDiagnostic, widgetReport } from './console.mjs';
+import { calendarReport, contactChunks, deviceReport, displayReport, finderReport, previewCommand, runtimeReport, serialDiagnostic, widgetReport } from './console.mjs';
 
 test('calendar UART reports contain metadata only and constrain input to device ranges', () => {
   const valid = 'AGENDA 16 15 4 2 30000000 -720 0 3 1 1 0';
@@ -42,6 +42,16 @@ test('the monitor accepts one known device and a subset of its supported feature
     [report.replace('00097fff', '00000aff')]]) {
     assert.throws(() => deviceReport(lines), /Invalid device/);
   }
+});
+
+test('Finder accepts one bounded state and only fixed phone replies', () => {
+  assert.deepEqual(finderReport(['FINDER 147 0', 'LINK found']), { state: 147, blocked: false, result: 'found' });
+  assert.equal(runtimeReport(['RUNTIME 12 1 0 0000303f OK']).page, 'Finder');
+  assert.throws(() => runtimeReport(['RUNTIME 12 2 0 0000303f OK']));
+  for (const lines of [[], ['FINDER 256 0'], ['FINDER 15 0'], ['FINDER 3 0'], ['FINDER 83 0'], ['FINDER 3 -1'], ['FINDER 1 0', 'FINDER 0 1'],
+    ['FINDER 0 0', 'LINK found', 'LINK found'], ['FINDER 0 0', 'LINK secret']])
+    assert.throws(() => finderReport(lines));
+  for (const line of ['FINDER 1 0', 'LINK found', 'link-scan-1']) assert.equal(serialDiagnostic(line), false);
 });
 
 test('runtime report preserves focus, readiness and power without hiding failed persistence', () => {

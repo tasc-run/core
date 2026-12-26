@@ -4,7 +4,7 @@
 
 // Shared, allocation-free ABI. A single firmware image links exactly one core.
 enum { NOTE_BYTES = 512, CORE_RUST = 1, CORE_TINYGO = 2 };
-typedef enum { SPLASH, HOME, STATUS, ABOUT, NOTES, SETTINGS, TIMER, DEVICE, POWER, SLEEP, CALENDAR, CLOCK_PAGE } Page;
+typedef enum { SPLASH, HOME, STATUS, ABOUT, NOTES, SETTINGS, TIMER, DEVICE, POWER, SLEEP, CALENDAR, CLOCK_PAGE, FINDER } Page;
 typedef enum { BOOT, COMMAND, WRITE_RESULT } Event;
 typedef enum { SHOW = 1, HELP, FRAME, REBOOT, UNKNOWN, WRITE, SAVED, ERROR_NOTE,
                TEXT_PREV, TEXT_NEXT, THEME_PREV, THEME_NEXT, SAVER_TOGGLE, SENSORS_TOGGLE } Action;
@@ -22,6 +22,10 @@ typedef struct {
 _Static_assert(sizeof(CoreState) == 516, "Core ABI size mismatch");
 
 uint32_t tasc_identity(void);
+
+// Finder simulation. Low nibble = phase, bits 4-5 = phone, 6 = ringing,
+// 7 = found. Phone zero is local. UINT32_MAX rejects a transition.
+uint32_t tasc_find(uint32_t state, uint32_t event, uint32_t phone);
 
 // The system agenda uses 16 fixed-width records. UTC minutes of Unix time,
 // zero when the 16-byte YYYY-MM-DD HH:MM input is invalid (2000 through 2099).

@@ -79,6 +79,7 @@
               <button data-setting="power">Power</button>
               <button data-setting="clock">Date &amp; time</button>
               <button data-setting="preferences">Preferences and permissions</button>
+              <button data-setting="finder">Find my device</button>
               <output id="display-values" aria-live="polite"></output>
             </section>
             <section id="clock-app" hidden data-navigation aria-labelledby="page">
@@ -92,6 +93,11 @@
               <button data-clock="clk-cancel">Cancel</button>
               <button data-clock="clk-bk">Backspace</button>
               <button data-clock="clk-save">Save</button>
+            </section>
+            <section hidden id="finder-controls" data-navigation aria-label="Find my device">
+              <output id="finder-status" aria-live="polite"></output>
+              <button data-setting="find-first">Pair</button>
+              <button data-setting="find-second">Back</button>
             </section>
             <section hidden id="inspector" data-navigation aria-label="Device inspector">
               <output id="device-values" aria-live="polite"></output>
@@ -237,6 +243,7 @@
       <p id="trail-help" hidden>Lat and Lon read a sample from Field lab. GPS refreshes the current view. Samples expire after 30 seconds.</p>
       <p id="mesh-help" hidden>Msh selects Meshtastic, Cor selects MeshCore. New starts a short message. OK reviews, S sends. Use Field lab for delivery, then R on the other device for each part.</p>
       <p id="find-me-help" hidden>Simulation only. This cannot summon help. Select Meshtastic (M) or MeshCore (C), then Arm to review latitude and longitude. SOS queues one test message. Esc cancels. Log checks the latest alert status.</p>
+      <details class="hardware-lab" id="nearby-lab"></details>
       <details class="hardware-lab" id="field-lab">
         <summary>Field lab</summary>
         <p>Virtual GPS and LoRa only. Samples and messages stay in this tab. Debug off clears both radios.</p>
