@@ -4,7 +4,7 @@
 
 Core is the modular operating system behind [Tasc](https://tasc.run/). Run [System Core](https://sim.tasc.run/core/) in your browser or boot the [ESP32-S3 firmware](firmware/) in local QEMU.
 
-[Project page](https://core.tasc.run/) · [Documentation](docs/index.md) · [Roadmap](https://github.com/orgs/tasc-run/projects/1) · [Discussions](https://github.com/tasc-run/.github/discussions) · [Contributing](https://github.com/tasc-run/.github/blob/main/CONTRIBUTING.md)
+[Project page](https://core.tasc.run/) · [Documentation](docs/index.md) · [Roadmap](https://github.com/orgs/tasc-run/projects/1) · [Discussions](https://github.com/tasc-run/.github/discussions) · [Contributing](https://github.com/tasc-run/.github/blob/main/CONTRIBUTING.md) · [Contributors](CONTRIBUTORS.md)
 
 ## Project status
 
